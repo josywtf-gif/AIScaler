@@ -36,6 +36,21 @@ final class Ui {
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=settings.getInt(key,def);if(bar.getProgress()!=v)bar.setProgress(v);}};
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(p.getInt(key,def));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
+    static void scaling(LinearLayout l){
+        Context c=l.getContext();SharedPreferences p=prefs(c);
+        l.addView(heading(c,"Апскейлинг",15));space(l,8);
+        LinearLayout row=row(c);TextView[] buttons=new TextView[3];String[] labels={"Быстро","Баланс","Качество"};
+        Runnable sync=()->{int mode=p.getInt("scaleMode",1);for(int j=0;j<3;j++)if(buttons[j]!=null)styleButton(buttons[j],mode==j);};
+        for(int j=0;j<3;j++){final int mode=j;buttons[j]=button(c,labels[j],false,()->{p.edit().putInt("scaleMode",mode).apply();sync.run();});
+            buttons[j].setTextSize(12);buttons[j].setPadding(dp(c,4),dp(c,10),dp(c,4),dp(c,10));
+            if(j>0)horizontalSpace(row,5);row.addView(buttons[j],new LinearLayout.LayoutParams(0,-2,1));}
+        l.addView(row);space(l,8);Switch stretch=new Switch(c);stretch.setText("Растянуть на весь экран");stretch.setTextColor(TEXT);stretch.setTextSize(14);
+        stretch.setThumbTintList(ColorStateList.valueOf(ACCENT));stretch.setTrackTintList(ColorStateList.valueOf(LINE));stretch.setChecked(p.getBoolean("stretch",false));stretch.setMinHeight(dp(c,44));
+        stretch.setOnCheckedChangeListener((b,v)->{if(p.getBoolean("stretch",false)!=v)p.edit().putBoolean("stretch",v).apply();});l.addView(stretch);
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if("scaleMode".equals(key))sync.run();if("stretch".equals(key))stretch.setChecked(settings.getBoolean("stretch",false));};
+        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();stretch.setChecked(p.getBoolean("stretch",false));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
+        sync.run();space(l,8);
+    }
     static void filters(LinearLayout l){slider(l,"Резкость","sharp",30,100,"%");slider(l,"Насыщенность","sat",100,200,"%");slider(l,"Контраст","contrast",100,200,"%");}
-    static void reset(Context c){prefs(c).edit().putInt("sharp",30).putInt("sat",100).putInt("contrast",100).apply();}
+    static void reset(Context c){prefs(c).edit().putInt("scaleMode",1).putBoolean("stretch",false).putInt("sharp",30).putInt("sat",100).putInt("contrast",100).apply();}
 }

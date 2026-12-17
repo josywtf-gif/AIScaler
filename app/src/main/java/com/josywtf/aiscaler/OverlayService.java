@@ -65,10 +65,10 @@ public final class OverlayService extends Service {
             LinearLayout content=Ui.col(this);Ui.pad(content,18);content.setClickable(true);scroll.addView(content);
             LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",23),new LinearLayout.LayoutParams(0,-2,1));TextView badge=Ui.text(this,"ADB",11,Ui.ACCENT);Ui.pad(badge,8);badge.setBackground(Ui.bg(this,0xff432532,14));title.addView(badge);content.addView(title);Ui.space(content,5);
             content.addView(Ui.text(this,"Настройки изображения",13,Ui.MUTED));Ui.space(content,16);
-            LinearLayout filters=Ui.card(content,14);filters.setBackground(Ui.bg(this,Ui.INNER,22));Ui.filters(filters);filters.addView(Ui.button(this,"Сбросить",false,()->Ui.reset(this)));Ui.space(content,12);
-            content.addView(Ui.text(this,"Игровой апскейлинг и генерация кадров пока недоступны.",12,Ui.MUTED));
+            LinearLayout filters=Ui.card(content,14);filters.setBackground(Ui.bg(this,Ui.INNER,22));Ui.scaling(filters);Ui.filters(filters);filters.addView(Ui.button(this,"Сбросить",false,()->Ui.reset(this)));Ui.space(content,12);
+            content.addView(Ui.text(this,"Настройки действуют в игровом режиме AIScaler. Генерация кадров ещё не включена.",12,Ui.MUTED));
             int panelW=Math.min(Ui.dp(this,336),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,40)));
-            int panelH=Math.min(Ui.dp(this,390),Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,88)));
+            int panelH=Math.min(Ui.dp(this,540),Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,88)));
             FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(panelW,panelH,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));p.setMargins(Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8));scrim.addView(scroll,p);window=scrim;sheet=scroll;
         }
         try{wm.addView(window,lp);running=true;if(open&&sheet!=null){sheet.setAlpha(0f);sheet.setTranslationX(left?-Ui.dp(this,90):Ui.dp(this,90));sheet.animate().alpha(1f).translationX(0).setDuration(210).setInterpolator(new DecelerateInterpolator()).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
