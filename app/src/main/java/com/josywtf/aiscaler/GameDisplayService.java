@@ -25,7 +25,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
         check();long token=Binder.clearCallingIdentity();
         try{
             release();
-            if(surface==null||!surface.isValid()||width<320||height<240||width>2560||height>1440||density<120||density>480)throw new IllegalArgumentException("Invalid surface");
+            if(surface==null||!surface.isValid()||width<320||height<240||width>2560||height>1440||density<72||density>480)throw new IllegalArgumentException("Invalid surface");
             TaskTransfer.Task task=TaskTransfer.decode(flat);
             if(task.user!=owner/100000||task.pkg.equals(app.getPackageName())||!TaskTransfer.at(task,0))throw new SecurityException("Активная задача изменилась");
             Context shell=app.createPackageContext("com.android.shell",0);

@@ -21,6 +21,7 @@ public final class GamePlayerActivity extends Activity {
     static boolean isActive(){return active!=null&&!active.closed;}
     static void stopActive(){if(active!=null)active.requestExit();}
     private long lastFrame,lastMove;private int fps;
+    private int sourceWidth,sourceHeight,sourceDensity;
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&lastFrame>0&&SystemClock.elapsedRealtime()-lastFrame>2200)hud.setText("Кадры: 0/с"+(inputReady?"":" • ввод недоступен"));main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
@@ -33,10 +34,24 @@ public final class GamePlayerActivity extends Activity {
         super.onCreate(b);component=getIntent().getStringExtra("task");
         if(component==null||!MainActivity.authorized()){finish();return;}
         active=this;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);immersive();
-        root=new FrameLayout(this);root.setBackgroundColor(0xff000000);setContentView(root);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WindowManager.LayoutParams windowParams=getWindow().getAttributes();
+        windowParams.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(windowParams);
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        immersive();
+        android.util.DisplayMetrics physical=new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(physical);
+        int displayW=Math.max(physical.widthPixels,physical.heightPixels);
+        int displayH=Math.max(1,Math.min(physical.widthPixels,physical.heightPixels));
+        // Keep the physical aspect and logical dp dimensions. Scale only the pixel budget.
+        double scale=Math.min(1.0,Math.min(720.0/displayH,2560.0/displayW));
+        sourceWidth=Math.max(320,2*(int)Math.round(displayW*scale/2.0));
+        sourceHeight=Math.max(240,2*(int)Math.round(displayH*scale/2.0));
+        sourceDensity=Math.max(72,Math.min(480,(int)Math.round(physical.densityDpi*scale)));
+        root=new FrameLayout(this);root.setFitsSystemWindows(false);root.setPadding(0,0,0,0);root.setBackgroundColor(0xff000000);setContentView(root);
         gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);gl.setPreserveEGLContextOnPause(true);
-        renderer=new GameRenderer(gl,Ui.prefs(this),new GameRenderer.Listener(){
+        renderer=new GameRenderer(gl,Ui.prefs(this),sourceWidth,sourceHeight,new GameRenderer.Listener(){
             public void surface(Surface s){runOnUiThread(()->{if(closed)return;if(inputSurface!=null&&inputSurface!=s){showError("Поверхность изменилась. Перезапустите игру.");return;}inputSurface=s;maybeOpen();});}
             public void frame(int count){runOnUiThread(()->{if(closed)return;lastFrame=SystemClock.elapsedRealtime();fps=count;hud.setText("Кадры: "+(count==0?"—":count+"/с")+(inputReady?"":" • ввод недоступен"));});}
             public void error(String msg){runOnUiThread(()->showError(msg));}
@@ -45,28 +60,28 @@ public final class GamePlayerActivity extends Activity {
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0201a20,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
         TextView exit=Ui.button(this,"Выход",false,this::requestExit);exit.setTextSize(12);exit.setMinHeight(Ui.dp(this,36));FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(Ui.dp(this,76),Ui.dp(this,36),Gravity.TOP|Gravity.RIGHT);ep.setMargins(0,Ui.dp(this,8),Ui.dp(this,12),0);root.addView(exit,ep);
         Ui.prefs(this).registerOnSharedPreferenceChangeListener(settings);Shizuku.addBinderDeadListener(dead);
-        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(2);
+        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(3);
         try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
-    private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
+    private void immersive(){if(Build.VERSION.SDK_INT>=30){WindowInsetsController c=getWindow().getInsetsController();if(c!=null){c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);c.hide(WindowInsets.Type.systemBars());}}getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
     private void maybeOpen(){
         if(closed||exiting||failed||opening||opened||remote==null||inputSurface==null)return;
         opening=true;final IGameDisplay service=remote;final Surface surface=inputSurface;final String name=component;
         worker.execute(()->{
             String result;
-            try{result=service.open(surface,name,GameRenderer.WIDTH,GameRenderer.HEIGHT,240);}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
+            try{result=service.open(surface,name,sourceWidth,sourceHeight,sourceDensity);}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
             final String output=result;
-            runOnUiThread(()->{if(closed||exiting||failed)return;opening=false;main.removeCallbacks(timeout);if(output==null||!output.startsWith("OK|")){showError(output==null?"Пустой ответ":output.replace("ERROR|",""));return;}opened=true;inputReady=output.endsWith("|INPUT");hud.setText("Ожидание кадра"+(inputReady?"":" • ввод недоступен"));});
+            runOnUiThread(()->{if(closed||exiting||failed)return;opening=false;main.removeCallbacks(timeout);if(output==null||!output.startsWith("OK|")){showError(output==null?"Пустой ответ":output.replace("ERROR|",""));return;}opened=true;inputReady=output.endsWith("|INPUT");hud.setText("Ожидание кадра • "+sourceWidth+"×"+sourceHeight+(inputReady?"":" • ввод недоступен"));});
         });
     }
     private boolean touch(MotionEvent original){
         IGameDisplay service=remote;if(!opened||!inputReady||service==null)return true;
-        int action=original.getActionMasked();Rect r=GameRenderer.fit(gl.getWidth(),gl.getHeight(),Ui.prefs(this).getBoolean("stretch",false));
+        int action=original.getActionMasked();Rect r=GameRenderer.fit(gl.getWidth(),gl.getHeight(),sourceWidth,sourceHeight,Ui.prefs(this).getBoolean("stretch",false));
         if(action==MotionEvent.ACTION_DOWN)touchActive=r.contains((int)original.getX(),(int)original.getY());
         if(!touchActive||r.width()<=0||r.height()<=0)return true;
         long now=SystemClock.uptimeMillis();if(action==MotionEvent.ACTION_MOVE&&now-lastMove<8)return true;if(action==MotionEvent.ACTION_MOVE)lastMove=now;
-        MotionEvent e=MotionEvent.obtainNoHistory(original);Matrix matrix=new Matrix();matrix.setRectToRect(new android.graphics.RectF(r),new android.graphics.RectF(0,0,GameRenderer.WIDTH,GameRenderer.HEIGHT),Matrix.ScaleToFit.FILL);e.transform(matrix);
+        MotionEvent e=MotionEvent.obtainNoHistory(original);Matrix matrix=new Matrix();matrix.setRectToRect(new android.graphics.RectF(r),new android.graphics.RectF(0,0,sourceWidth,sourceHeight),Matrix.ScaleToFit.FILL);e.transform(matrix);
         try{service.touch(e);}catch(Exception ignored){}finally{e.recycle();}
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)touchActive=false;return true;
     }

@@ -12,7 +12,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 // GPU-only external texture pipeline. The latest producer buffer wins.
 final class GameRenderer implements GLSurfaceView.Renderer {
-    static final int WIDTH=1280,HEIGHT=720;
+    private final int sourceWidth,sourceHeight;
     interface Listener {void surface(Surface surface);void frame(int fps);void error(String message);}
     private final GLSurfaceView view;private final SharedPreferences prefs;private final Listener listener;
     private final AtomicBoolean pending=new AtomicBoolean();
@@ -34,7 +34,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         "else{vec3 blur=(fetch(vUV+vec2(uStep.x,0.))+fetch(vUV-vec2(uStep.x,0.))+fetch(vUV+vec2(0.,uStep.y))+fetch(vUV-vec2(0.,uStep.y)))*0.25;"+
         "if(uMode==2){vec3 b=cubic(vUV);result=b+(c-blur)*uSharp*0.45;}else{result=c+(c-blur)*uSharp*0.6;}}"+
         "float l=dot(result,vec3(0.2126,0.7152,0.0722));result=mix(vec3(l),result,uSat);result=(result-0.5)*uContrast+0.5;gl_FragColor=vec4(clamp(result,0.,1.),1.);}";
-    GameRenderer(GLSurfaceView v,SharedPreferences p,Listener l){view=v;prefs=p;listener=l;quad.put(new float[]{-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1}).position(0);}
+    GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;listener=l;quad.put(new float[]{-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1}).position(0);}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
         try{
             release();valid=false;first=false;count=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();
@@ -43,7 +43,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);tex=ids[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,tex);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-            texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(WIDTH,HEIGHT);texture.setOnFrameAvailableListener(t->{pending.set(true);view.requestRender();});
+            texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{pending.set(true);view.requestRender();});
             surface=new Surface(texture);valid=true;listener.surface(surface);
         }catch(RuntimeException e){listener.error("OpenGL: "+e.getMessage());}
     }
@@ -54,10 +54,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         try{
             if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){lastTimestamp=ts;count++;long now=SystemClock.elapsedRealtime();if(!first){first=true;listener.frame(0);}else if(now-since>=1000){listener.frame(Math.round(count*1000f/(now-since)));since=now;count=0;}}}
             if(!first)return;
-            android.graphics.Rect r=fit(outW,outH,prefs.getBoolean("stretch",false));
+            android.graphics.Rect r=fit(outW,outH,sourceWidth,sourceHeight,prefs.getBoolean("stretch",false));
             GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());GLES20.glUseProgram(program);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,tex);GLES20.glUniform1i(uniform("image"),0);
-            GLES20.glUniformMatrix4fv(transform,1,false,matrix,0);GLES20.glUniform2f(step,1f/WIDTH,1f/HEIGHT);
+            GLES20.glUniformMatrix4fv(transform,1,false,matrix,0);GLES20.glUniform2f(step,1f/sourceWidth,1f/sourceHeight);
             GLES20.glUniform1i(mode,Math.max(0,Math.min(2,prefs.getInt("scaleMode",1))));
             GLES20.glUniform1f(sharp,prefs.getInt("sharp",30)/100f);GLES20.glUniform1f(sat,prefs.getInt("sat",100)/100f);GLES20.glUniform1f(contrast,prefs.getInt("contrast",100)/100f);
             quad.position(0);GLES20.glEnableVertexAttribArray(position);GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,16,quad);
@@ -65,9 +65,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(position);GLES20.glDisableVertexAttribArray(uv);
         }catch(RuntimeException e){valid=false;listener.error("GPU: "+e.getMessage());}
     }
-    static android.graphics.Rect fit(int width,int height,boolean stretch){
+    static android.graphics.Rect fit(int width,int height,int sourceWidth,int sourceHeight,boolean stretch){
         if(stretch||width<=0||height<=0)return new android.graphics.Rect(0,0,width,height);
-        float s=Math.min(width/(float)WIDTH,height/(float)HEIGHT);int w=Math.round(WIDTH*s),h=Math.round(HEIGHT*s);
+        float s=Math.min(width/(float)sourceWidth,height/(float)sourceHeight);int w=Math.round(sourceWidth*s),h=Math.round(sourceHeight*s);
         return new android.graphics.Rect((width-w)/2,(height-h)/2,(width-w)/2+w,(height-h)/2+h);
     }
     private int uniform(String name){return GLES20.glGetUniformLocation(program,name);}
