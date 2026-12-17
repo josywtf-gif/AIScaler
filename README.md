@@ -1,6 +1,11 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.6.0 — simplified UI and unified processing
+- Main tab contains start/stop and status; Settings tab contains handle side/height, in-app updater and diagnostics. Tabs preserve updater state while switching. Removed preview and preset controls.
+- Floating panel: processing toggle action, quality Off/1–5, saturation, fullscreen stretch, reset. Compact content height with scrolling in landscape. Burgundy soft-glass-inspired gradients, rounded controls, capsule slider thumbs and switch; no live background blur or extra rendering dependencies.
+- Single GPU filter based on former Balanced: bilinear resampling with adaptive directional luminance sharpening at levels 1–5. Off bypasses the extra samples and sharpening; saturation/stretch remain independent. Old scaleMode preference is ignored. No resolution, capture, input or rotation changes.
+
 ## 0.5.6 — discrete quality levels
 - Six positions: Off, 1, 2, 3, 4, 5. Off disables all additional detail boost; the selected spatial resampling preset and saturation remain active. Five levels increase gain linearly, with level 5 retaining the previous maximum. The new qualityLevel preference defaults to Off; the old percentage setting is not reused. Main screen, overlay and preview share this setting.
 

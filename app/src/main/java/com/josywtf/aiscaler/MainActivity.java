@@ -13,45 +13,54 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
     private TextView status, start, left, right;
-    private PreviewView preview;
+    private LinearLayout homePage,settingsPage;
+    private TextView homeTab,settingsTab;private int selectedTab;
     private AppUpdater updater;
     private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){if(resumed){refresh();main.postDelayed(this,450);}}};
-    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{if(preview!=null && ("qualityLevel".equals(k)||"sat".equals(k)||"scaleMode".equals(k)))preview.refresh();};
     private final Shizuku.OnBinderReceivedListener received=()->refresh();
     private final Shizuku.OnBinderDeadListener dead=()->{pendingStart=false;waitingShizuku=false;refresh();};
     private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{if(code==SHIZUKU){waitingShizuku=false;if(grant==PackageManager.PERMISSION_GRANTED&&pendingStart){if(resumed)advance();}else{pendingStart=false;refresh();}}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(Ui.BG);
-        LinearLayout l=Ui.col(this);Ui.pad(l,20);scroll.addView(l);setContentView(scroll);
-        LinearLayout header=Ui.row(this);TextView mark=Ui.heading(this,"A",23);mark.setGravity(Gravity.CENTER);mark.setBackground(Ui.bg(this,Ui.PRIMARY,18));header.addView(mark,new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48)));Ui.horizontalSpace(header,12);
-        LinearLayout names=Ui.col(this);names.addView(Ui.heading(this,"AIScaler",27));names.addView(Ui.text(this,"Графика • Shizuku",12,Ui.MUTED));header.addView(names,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.text(this,BuildConfig.VERSION_NAME,12,Ui.ACCENT));l.addView(header);Ui.space(l,24);
-        LinearLayout hero=Ui.card(l,20);hero.setBackground(Ui.gradient(this,30));hero.addView(Ui.text(this,"УПРАВЛЕНИЕ",11,Ui.ACCENT));Ui.space(hero,9);hero.addView(Ui.heading(this,"Игровая панель",25));Ui.space(hero,8);
-        status=Ui.text(this,"",14,Ui.MUTED);hero.addView(status);Ui.space(hero,18);
-        start=Ui.button(this,"Запустить AIScaler",true,this::toggle);hero.addView(start);Ui.space(hero,9);hero.addView(Ui.text(this,"Откройте игру и включите обработку через боковую шторку.",13,Ui.MUTED));Ui.space(l,22);
-        Ui.section(l,"Боковая панель");LinearLayout position=Ui.card(l,16);
-        position.addView(Ui.heading(this,"Расположение",17));Ui.space(position,5);position.addView(Ui.text(this,"Свайп от ручки к центру",13,Ui.MUTED));Ui.space(position,12);
-        LinearLayout sides=Ui.row(this);left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,8);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота","position",50,100,"%");Ui.space(l,22);
-        Ui.section(l,"Изображение");LinearLayout image=Ui.card(l,16);image.addView(Ui.heading(this,"Настройки обработки",17));Ui.space(image,5);image.addView(Ui.text(this,"Применяется в игровом режиме AIScaler",12,Ui.MUTED));Ui.space(image,12);
-        if(Build.VERSION.SDK_INT>=33){preview=new PreviewView(this);image.addView(preview,new LinearLayout.LayoutParams(-1,Ui.dp(this,116)));Ui.space(image,15);}
-        Ui.scaling(image);Ui.filters(image);image.addView(Ui.button(this,"По умолчанию",false,()->Ui.reset(this)));Ui.space(l,22);
-        String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.section(l,"Последняя ошибка");LinearLayout report=Ui.card(l,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,8);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(l,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);recreate();}));Ui.space(l,22);}
-        Ui.section(l,"Приложение");LinearLayout updates=Ui.card(l,16);LinearLayout updateHeader=Ui.row(this);updateHeader.addView(Ui.heading(this,"Обновления",17),new LinearLayout.LayoutParams(0,-2,1));updateHeader.addView(Ui.text(this,"Сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updates.addView(updateHeader);Ui.space(updates,12);
-        updater=new AppUpdater(this,updates);Ui.space(l,16);
-        TextView foot=Ui.text(this,"AIScaler  •  Development",11,Ui.MUTED);foot.setGravity(Gravity.CENTER);l.addView(foot);
+        LinearLayout shell=Ui.col(this);shell.setBackground(Ui.pageBackground(this));shell.setPadding(Ui.dp(this,18),Ui.dp(this,14),Ui.dp(this,18),Ui.dp(this,12));setContentView(shell);
+        LinearLayout header=Ui.row(this);TextView mark=Ui.heading(this,"A",22);mark.setGravity(Gravity.CENTER);mark.setBackground(Ui.glass(this,true,22));header.addView(mark,new LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));Ui.horizontalSpace(header,12);
+        LinearLayout names=Ui.col(this);names.addView(Ui.heading(this,"AIScaler",26));names.addView(Ui.text(this,"Игровая графика",12,Ui.MUTED));header.addView(names,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.text(this,"v"+BuildConfig.VERSION_NAME,12,Ui.MUTED));shell.addView(header);Ui.space(shell,20);
+        FrameLayout pages=new FrameLayout(this);shell.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
+        homePage=page(pages);settingsPage=page(pages);
+        LinearLayout hero=Ui.card(homePage,22);
+        TextView glyph=Ui.heading(this,"⏻",34);glyph.setGravity(Gravity.CENTER);glyph.setTextColor(Ui.ACCENT);glyph.setBackground(Ui.glass(this,false,40));
+        LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72));gp.gravity=Gravity.CENTER_HORIZONTAL;hero.addView(glyph,gp);Ui.space(hero,18);
+        TextView heroTitle=Ui.heading(this,"Игровая панель",23);heroTitle.setGravity(Gravity.CENTER);hero.addView(heroTitle);Ui.space(hero,10);
+        status=Ui.text(this,"",14,Ui.MUTED);status.setGravity(Gravity.CENTER);hero.addView(status);Ui.space(hero,22);
+        start=Ui.button(this,"Запустить AIScaler",true,this::toggle);hero.addView(start);Ui.space(hero,12);
+        TextView hint=Ui.text(this,"Откройте игру и включите обработку свайпом от боковой ручки.",13,Ui.MUTED);hint.setGravity(Gravity.CENTER);hero.addView(hint);
+        Ui.section(settingsPage,"Боковая панель");LinearLayout position=Ui.card(settingsPage,16);
+        position.addView(Ui.heading(this,"Сторона экрана",15));Ui.space(position,10);
+        LinearLayout sides=Ui.row(this);sides.setBackground(Ui.bg(this,Ui.BG,30));Ui.pad(sides,4);
+        left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
+        sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
+        Ui.section(settingsPage,"Приложение");LinearLayout updates=Ui.card(settingsPage,16);
+        LinearLayout updateHeader=Ui.row(this);LinearLayout version=Ui.col(this);version.addView(Ui.heading(this,"Обновления",17));Ui.space(version,4);version.addView(Ui.text(this,"Версия "+BuildConfig.VERSION_NAME+" • сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updateHeader.addView(version,new LinearLayout.LayoutParams(0,-2,1));updates.addView(updateHeader);Ui.space(updates,14);updater=new AppUpdater(this,updates);
+        String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.space(settingsPage,20);Ui.section(settingsPage,"Диагностика");LinearLayout report=Ui.card(settingsPage,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,10);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(report,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);report.setVisibility(View.GONE);}));}
+        Ui.space(shell,12);LinearLayout tabs=Ui.row(this);tabs.setBackground(Ui.glass(this,false,36));Ui.pad(tabs,5);
+        homeTab=Ui.button(this,"Главная",false,()->selectTab(0));settingsTab=Ui.button(this,"Настройки",false,()->selectTab(1));homeTab.setMinHeight(Ui.dp(this,44));settingsTab.setMinHeight(Ui.dp(this,44));tabs.addView(homeTab,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(tabs,5);tabs.addView(settingsTab,new LinearLayout.LayoutParams(0,-2,1));shell.addView(tabs);
         if(b!=null){pendingStart=b.getBoolean("pendingStart");waitingOverlay=b.getBoolean("waitingOverlay");waitingShizuku=b.getBoolean("waitingShizuku");updater.restore(b);}
+        selectTab(b==null?0:b.getInt("tab",0));
         Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);Shizuku.addRequestPermissionResultListener(permission);refresh();
     }
+    private LinearLayout page(FrameLayout parent){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=Ui.col(this);content.setPadding(Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,10));scroll.addView(content);parent.addView(scroll,new FrameLayout.LayoutParams(-1,-1));return content;}
+    private void selectTab(int tab){selectedTab=tab==1?1:0;((View)homePage.getParent()).setVisibility(selectedTab==0?View.VISIBLE:View.GONE);((View)settingsPage.getParent()).setVisibility(selectedTab==1?View.VISIBLE:View.GONE);Ui.styleTab(homeTab,selectedTab==0);Ui.styleTab(settingsTab,selectedTab==1);}
+    @Override public void onBackPressed(){if(selectedTab==1)selectTab(0);else super.onBackPressed();}
     private void setSide(String side){Ui.prefs(this).edit().putString("side",side).apply();updateSide();}
-    private void updateSide(){boolean isLeft="left".equals(Ui.prefs(this).getString("side","right"));Ui.styleButton(left,isLeft);Ui.styleButton(right,!isLeft);}
+    private void updateSide(){boolean isLeft="left".equals(Ui.prefs(this).getString("side","right"));Ui.styleTab(left,isLeft);Ui.styleTab(right,!isLeft);}
     static boolean authorized(){try{return Shizuku.pingBinder()&&!Shizuku.isPreV11()&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED&&Shizuku.getUid()==2000;}catch(RuntimeException e){return false;}}
     private void refresh(){
         if(status==null)return;
         String s;
         try{if(!Shizuku.pingBinder())s="Shizuku не запущен";else if(Shizuku.isPreV11())s="Обновите Shizuku";else if(Shizuku.getUid()!=2000)s="Нужен режим ADB";else if(!authorized())s="Требуется разрешение Shizuku";else s="Shizuku подключён • ADB";}catch(RuntimeException e){s="Shizuku недоступен";}
-        if(OverlayService.running)s+="\nПанель активна";
+        if(OverlayService.running)s+="\nПанель активна"+(GamePlayerActivity.isActive()?" • обработка включена":"");
         else if(OverlayService.connecting)s+="\nПодключение…";
         else if(OverlayService.error!=null)s+="\n"+OverlayService.error;
         status.setText(s);
@@ -76,8 +85,8 @@ public final class MainActivity extends Activity {
         refresh();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
-    @Override protected void onResume(){super.onResume();resumed=true;Ui.prefs(this).registerOnSharedPreferenceChangeListener(listener);if(preview!=null)preview.refresh();refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
-    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);super.onPause();}
-    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("pendingStart",pendingStart);b.putBoolean("waitingOverlay",waitingOverlay);b.putBoolean("waitingShizuku",waitingShizuku);if(updater!=null)updater.save(b);}
+    @Override protected void onResume(){super.onResume();resumed=true;refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
+    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);super.onPause();}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",selectedTab);b.putBoolean("pendingStart",pendingStart);b.putBoolean("waitingOverlay",waitingOverlay);b.putBoolean("waitingShizuku",waitingShizuku);if(updater!=null)updater.save(b);}
     @Override protected void onDestroy(){Shizuku.removeBinderReceivedListener(received);Shizuku.removeBinderDeadListener(dead);Shizuku.removeRequestPermissionResultListener(permission);if(updater!=null)updater.close();super.onDestroy();}
 }

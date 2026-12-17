@@ -80,7 +80,7 @@ public final class OverlayService extends Service {
         WindowManager.LayoutParams lp=new WindowManager.LayoutParams(open?-1:width,open?-1:height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         lp.gravity=Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT);lp.y=open?0:Math.max(0,(bounds.height()-height-Ui.dp(this,72))*Ui.prefs(this).getInt("position",50)/100);
         if(!open){
-            FrameLayout hit=new FrameLayout(this);View strip=new View(this);strip.setBackground(Ui.bg(this,Ui.ACCENT,8));FrameLayout.LayoutParams sl=new FrameLayout.LayoutParams(Ui.dp(this,5),Ui.dp(this,54),Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));hit.addView(strip,sl);
+            FrameLayout hit=new FrameLayout(this);View strip=new View(this);strip.setBackground(Ui.glass(this,true,12));FrameLayout.LayoutParams sl=new FrameLayout.LayoutParams(Ui.dp(this,5),Ui.dp(this,54),Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));hit.addView(strip,sl);
             hit.setContentDescription("Открыть AIScaler свайпом к центру");hit.setOnClickListener(v->show(true));
             hit.addOnLayoutChangeListener((v,a,b,c,d,e,f,g,h)->v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0,0,v.getWidth(),v.getHeight()))));
             hit.setOnTouchListener(new View.OnTouchListener(){float x,y;boolean fired;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){
@@ -91,15 +91,15 @@ public final class OverlayService extends Service {
             window=hit;
         }else{
             FrameLayout scrim=new FrameLayout(this);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
-            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(Ui.outlined(this,Ui.CARD,28));scroll.setClipToOutline(true);scroll.setClickable(true);scroll.setOnClickListener(v->{});
-            LinearLayout content=Ui.col(this);Ui.pad(content,18);content.setClickable(true);scroll.addView(content);
-            LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",23),new LinearLayout.LayoutParams(0,-2,1));TextView badge=Ui.text(this,"ADB",11,Ui.ACCENT);Ui.pad(badge,8);badge.setBackground(Ui.bg(this,0xff432532,14));title.addView(badge);content.addView(title);Ui.space(content,5);
-            content.addView(Ui.text(this,"Настройки изображения",13,Ui.MUTED));Ui.space(content,12);
+            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(Ui.panel(this));scroll.setClipToOutline(true);scroll.setClickable(true);scroll.setOnClickListener(v->{});
+            LinearLayout content=Ui.col(this);Ui.pad(content,16);content.setClickable(true);scroll.addView(content);
+            LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",21),new LinearLayout.LayoutParams(0,-2,1));TextView badge=Ui.text(this,GamePlayerActivity.isActive()?"ВКЛ":"ВЫКЛ",11,Ui.ACCENT);Ui.pad(badge,8);badge.setBackground(Ui.glass(this,false,20));title.addView(badge);content.addView(title);Ui.space(content,5);
+            content.addView(Ui.text(this,"Обработка изображения",12,Ui.MUTED));Ui.space(content,12);
             TextView launch=Ui.button(this,GamePlayerActivity.isActive()?"Выключить обработку":"Включить обработку",true,this::toggleProcessing);content.addView(launch);Ui.space(content,12);
-            LinearLayout filters=Ui.card(content,14);filters.setBackground(Ui.bg(this,Ui.INNER,22));Ui.scaling(filters);Ui.filters(filters);filters.addView(Ui.button(this,"Сбросить",false,()->Ui.reset(this)));Ui.space(content,12);
-            content.addView(Ui.text(this,"Откройте игру обычным способом, затем включите обработку.",12,Ui.MUTED));
+            LinearLayout filters=Ui.card(content,14);Ui.filters(filters);Ui.space(filters,8);Ui.line(filters);Ui.stretch(filters);Ui.space(content,12);TextView reset=Ui.button(this,"Сбросить настройки",false,()->Ui.reset(this));reset.setMinHeight(Ui.dp(this,42));content.addView(reset);
             int panelW=Math.min(Ui.dp(this,336),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,40)));
-            int panelH=Math.min(Ui.dp(this,580),Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,88)));
+            int panelH=Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,32));
+            scroll.measure(View.MeasureSpec.makeMeasureSpec(panelW,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(panelH,View.MeasureSpec.AT_MOST));panelH=Math.min(panelH,scroll.getMeasuredHeight());
             FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(panelW,panelH,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));p.setMargins(Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8));scrim.addView(scroll,p);window=scrim;sheet=scroll;
         }
         try{wm.addView(window,lp);running=true;if(open&&sheet!=null){sheet.setAlpha(0f);sheet.setTranslationX(left?-Ui.dp(this,90):Ui.dp(this,90));sheet.animate().alpha(1f).translationX(0).setDuration(210).setInterpolator(new DecelerateInterpolator()).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
