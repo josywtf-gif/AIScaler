@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
     private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){if(resumed){refresh();main.postDelayed(this,450);}}};
-    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{if(preview!=null && ("sharp".equals(k)||"sat".equals(k)||"contrast".equals(k)))preview.refresh();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{if(preview!=null && ("quality".equals(k)||"sat".equals(k)||"scaleMode".equals(k)))preview.refresh();};
     private final Shizuku.OnBinderReceivedListener received=()->refresh();
     private final Shizuku.OnBinderDeadListener dead=()->{pendingStart=false;waitingShizuku=false;refresh();};
     private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{if(code==SHIZUKU){waitingShizuku=false;if(grant==PackageManager.PERMISSION_GRANTED&&pendingStart){if(resumed)advance();}else{pendingStart=false;refresh();}}};

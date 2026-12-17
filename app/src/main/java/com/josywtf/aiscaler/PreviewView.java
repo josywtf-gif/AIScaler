@@ -20,8 +20,8 @@ final class PreviewView extends View {
     private static class Api33 {
         static void apply(PreviewView v){
             SharedPreferences p=Ui.prefs(v.getContext());
-            RuntimeShader shader=new RuntimeShader("uniform shader image; uniform float sharp; uniform float sat; uniform float contrast; half4 main(float2 p){half4 c=image.eval(p); half3 b=(image.eval(p+float2(2,0)).rgb+image.eval(p-float2(2,0)).rgb+image.eval(p+float2(0,2)).rgb+image.eval(p-float2(0,2)).rgb)*0.25; float3 rgb=c.rgb+(c.rgb-b)*sharp; float y=dot(rgb,float3(0.2126,0.7152,0.0722)); rgb=mix(float3(y),rgb,sat); rgb=(rgb-0.5)*contrast+0.5; return half4(clamp(rgb,0.0,1.0),c.a);}");
-            shader.setFloatUniform("sharp",p.getInt("sharp",30)/100f);shader.setFloatUniform("sat",p.getInt("sat",100)/100f);shader.setFloatUniform("contrast",p.getInt("contrast",100)/100f);
+            RuntimeShader shader=new RuntimeShader("uniform shader image; uniform float quality; uniform float sat; uniform float mode; half4 main(float2 p){half4 c=image.eval(p); float3 luma=float3(0.2126,0.7152,0.0722); float y=dot(c.rgb,luma); float a=dot(image.eval(p+float2(2,0)).rgb,luma); float b=dot(image.eval(p-float2(2,0)).rgb,luma); float t=dot(image.eval(p+float2(0,2)).rgb,luma); float d=dot(image.eval(p-float2(0,2)).rgb,luma); float span=max(y,max(max(a,b),max(t,d)))-min(y,min(min(a,b),min(t,d))); float wx=(abs(t-d)+0.025)/(abs(a-b)+abs(t-d)+0.05); float blur=mode<0.5?(a+b)*0.5:mode<1.5?mix((t+d)*0.5,(a+b)*0.5,wx):(a+b+t+d)*0.25; float gain=mode<0.5?0.18+1.65*quality:mode<1.5?0.45+1.85*quality:0.55+1.95*quality; float lim=min(0.20,0.012+span*(0.25+0.40*quality)); float3 rgb=c.rgb+float3(clamp((y-blur)*gain,-lim,lim)); rgb=mix(float3(dot(rgb,luma)),rgb,sat); return half4(clamp(rgb,0.0,1.0),c.a);}");
+            shader.setFloatUniform("quality",ImageQuality.amount(p));shader.setFloatUniform("sat",ImageQuality.saturation(p));shader.setFloatUniform("mode",ImageQuality.mode(p));
             v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader,"image"));
         }
     }
