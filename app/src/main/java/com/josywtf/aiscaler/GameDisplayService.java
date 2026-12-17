@@ -25,7 +25,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
         check();long token=Binder.clearCallingIdentity();
         try{
             release();
-            if(surface==null||!surface.isValid()||width<320||height<240||width>2560||height>1440||density<72||density>480)throw new IllegalArgumentException("Invalid surface");
+            if(surface==null||!surface.isValid()||!validSize(width,height,density))throw new IllegalArgumentException("Invalid surface");
             TaskTransfer.Task task=TaskTransfer.decode(flat);
             if(task.user!=owner/100000||task.pkg.equals(app.getPackageName())||!TaskTransfer.at(task,0))throw new SecurityException("Активная задача изменилась");
             Context shell=app.createPackageContext("com.android.shell",0);
@@ -57,6 +57,19 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             return "OK|"+displayId+"|"+(inject!=null?"INPUT":"VIEW");
         }catch(Exception e){release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
+    }
+    private static boolean validSize(int width,int height,int density){
+        return Math.min(width,height)>=240&&Math.max(width,height)>=320&&Math.max(width,height)<=2560&&Math.min(width,height)<=1440&&density>=72&&density<=480;
+    }
+    @Override public synchronized String reconfigure(Surface surface,int width,int height,int density,boolean replaceSurface){
+        check();long token=Binder.clearCallingIdentity();boolean retained=false;
+        try{
+            if(display==null||displayId<=0||!validSize(width,height,density)||surface==null||!surface.isValid())throw new IllegalStateException("Нет действующего игрового экрана");
+            display.resize(width,height,density);
+            if(replaceSurface){display.setSurface(surface);Surface old=target;target=surface;retained=true;if(old!=null)old.release();}
+            return "OK";
+        }catch(Exception e){return "ERROR|"+e.getClass().getSimpleName()+": "+e.getMessage();}
+        finally{if(!retained&&surface!=null)surface.release();Binder.restoreCallingIdentity(token);}
     }
     private void prepareInput(){
         input=null;inject=null;setDisplay=null;

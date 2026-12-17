@@ -9,7 +9,7 @@ public final class EngineSession extends IEngineSession.Stub {
     @Override public int uid(){check();return android.os.Process.myUid();}
     @Override public String foreground(){
         check();long id=Binder.clearCallingIdentity();
-        try{return "OK|"+TaskTransfer.current(owner/100000,app.getPackageName()).token();}
+        try{TaskTransfer.Task t=TaskTransfer.current(owner/100000,app.getPackageName());return "OK|"+t.token()+"|"+t.activity;}
         catch(Exception e){return "ERROR|"+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(id);}
     }

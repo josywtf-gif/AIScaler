@@ -7,5 +7,6 @@ interface IGameDisplay {
     oneway void touch(in MotionEvent event) = 1;
     oneway void key(in KeyEvent event) = 2;
     void close() = 3;
+    String reconfigure(in Surface surface, int width, int height, int density, boolean replaceSurface) = 4;
     void destroy() = 16777114;
 }

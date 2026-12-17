@@ -12,7 +12,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 // GPU-only external texture pipeline. The latest producer buffer wins.
 final class GameRenderer implements GLSurfaceView.Renderer {
-    private final int sourceWidth,sourceHeight;
+    private int sourceWidth,sourceHeight;private boolean resizing;
     interface Listener {void surface(Surface surface);void frame(int fps);void error(String message);}
     private final GLSurfaceView view;private final SharedPreferences prefs;private final Listener listener;
     private final AtomicBoolean pending=new AtomicBoolean();
@@ -50,7 +50,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceChanged(GL10 gl,int width,int height){outW=width;outH=height;}
     @Override public void onDrawFrame(GL10 gl){
         GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        if(!valid||texture==null)return;
+        if(!valid||texture==null||resizing)return;
         try{
             if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){lastTimestamp=ts;count++;long now=SystemClock.elapsedRealtime();if(!first){first=true;listener.frame(0);}else if(now-since>=1000){listener.frame(Math.round(count*1000f/(now-since)));since=now;count=0;}}}
             if(!first)return;
@@ -65,6 +65,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(position);GLES20.glDisableVertexAttribArray(uv);
         }catch(RuntimeException e){valid=false;listener.error("GPU: "+e.getMessage());}
     }
+    // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
+    void prepareResize(int w,int h){
+        resizing=true;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);
+        lastTimestamp=Long.MIN_VALUE;count=0;since=SystemClock.elapsedRealtime();
+        if(texture!=null)texture.setDefaultBufferSize(w,h);
+    }
+    void completeResize(){resizing=false;view.requestRender();}
     static android.graphics.Rect fit(int width,int height,int sourceWidth,int sourceHeight,boolean stretch){
         if(stretch||width<=0||height<=0)return new android.graphics.Rect(0,0,width,height);
         float s=Math.min(width/(float)sourceWidth,height/(float)sourceHeight);int w=Math.round(sourceWidth*s),h=Math.round(sourceHeight*s);

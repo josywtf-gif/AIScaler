@@ -1,6 +1,11 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.5.2 — orientation
+- Remove forced landscape; capture the active activity's declared orientation and original physical dimensions when enabling processing. Respect fixed portrait/landscape, sensor and user rotation policies. Unspecified uses normal Android policy.
+- On physical configuration/layout changes, debounce and resize the existing virtual display; update SurfaceTexture dimensions, GPU sampling and touch mapping together, cancel an active gesture during resize. Reattach a recreated output surface without transferring the task again.
+- Runtime orientation overrides inside the game and ROM-specific virtual display rotation behavior are not guaranteed to match the physical display. Device testing is required; a game may recreate its own Activity when resized.
+
 ## 0.5.1 — fullscreen geometry fix
 - Derive virtual display dimensions from the physical landscape aspect ratio, with a 720-pixel short-edge cap, instead of forcing 16:9. Scale density with resolution to preserve logical layout. Allow rendering into the physical display cutout, hide system bars, and use matching source dimensions in texture sampling, viewport and touch mapping. Original game-internal letterboxing is not cropped automatically. Device verification required.
 

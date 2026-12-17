@@ -8,9 +8,9 @@ import java.util.*;
 final class TaskTransfer {
     private static final Pattern ROOT=Pattern.compile("(?m)^[ \\t]*(?:RootTask|Stack) id=(\\d+)[^\\r\\n]*?displayId=(\\d+)[^\\r\\n]*");
     private static final Pattern CHILD=Pattern.compile("(?m)^[ \\t]*taskId=(\\d+):[ \\t]*([^\\s]+)[^\\r\\n]*");
-    private static final Pattern TOP=Pattern.compile("(?m)^[ \\t]*(?:topResumedActivity|mResumedActivity)[ \\t]*[:=][ \\t]*ActivityRecord\\{[^\\r\\n]*?\\bu(\\d+)\\s+([A-Za-z0-9_.$]+)/(?:[^\\s}]+)[^\\r\\n]*?\\bt(\\d+)\\b");
+    private static final Pattern TOP=Pattern.compile("(?m)^[ \\t]*(?:topResumedActivity|mResumedActivity)[ \\t]*[:=][ \\t]*ActivityRecord\\{[^\\r\\n]*?\\bu(\\d+)\\s+([A-Za-z0-9_.$]+)/([^\\s}]+)[^\\r\\n]*?\\bt(\\d+)\\b");
     static final class Task {
-        final int root,child,display,user;final String pkg;
+        final int root,child,display,user;final String pkg;String activity;
         Task(int r,int c,int d,int u,String p){root=r;child=c;display=d;user=u;pkg=p;}
         String token(){return root+":"+child+":"+user+":"+pkg;}
     }
@@ -42,11 +42,11 @@ final class TaskTransfer {
         String activities=command("/system/bin/dumpsys","activity","activities");
         List<Task> tasks=parse(stacks());Matcher top=TOP.matcher(activities);
         while(top.find()){
-            int u=Integer.parseInt(top.group(1)),child=Integer.parseInt(top.group(3));String pkg=top.group(2);
+            int u=Integer.parseInt(top.group(1)),child=Integer.parseInt(top.group(4));String pkg=top.group(2);
             if(u!=user)continue;
             for(Task t:tasks)if(t.display==0&&t.child==child&&t.user==u&&t.pkg.equals(pkg)){
                 if(pkg.equals(self)||pkg.equals("com.android.systemui")||pkg.equals("com.android.settings")||pkg.contains("permissioncontroller")||pkg.equals("android"))throw new IllegalStateException("Откройте игру перед включением");
-                return t;
+                t.activity=top.group(3);return t;
             }
         }
         throw new IllegalStateException("Не найдена активная одиночная задача на основном экране");
