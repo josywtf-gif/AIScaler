@@ -50,20 +50,34 @@ final class Ui {
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=ImageQuality.clamp(settings.getInt(key,def),min,max);if(bar.getProgress()!=v)bar.setProgress(v);}};
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
-    static void stretch(LinearLayout l){
-        Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText("Растянуть на весь экран");toggle.setTextColor(TEXT);toggle.setTextSize(14);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
+    static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран","stretch");}
+    static void switchSetting(LinearLayout l,String label,String key){
+        Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(14);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff8eff3,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,PRIMARY,20),off=bg(c,0xff151016,20);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        toggle.setChecked(p.getBoolean("stretch",false));toggle.setOnCheckedChangeListener((b,v)->{if(p.getBoolean("stretch",false)!=v)p.edit().putBoolean("stretch",v).apply();});l.addView(toggle);
-        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if("stretch".equals(key))toggle.setChecked(settings.getBoolean("stretch",false));};
-        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(p.getBoolean("stretch",false));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
+        toggle.setChecked(p.getBoolean(key,false));toggle.setOnCheckedChangeListener((b,v)->{if(p.getBoolean(key,false)!=v)p.edit().putBoolean(key,v).apply();});l.addView(toggle);
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(settings.getBoolean(key,false));};
+        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(p.getBoolean(key,false));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
+    static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
+        Context c=l.getContext();SharedPreferences p=prefs(c);l.addView(heading(c,title,14));space(l,8);
+        LinearLayout row=row(c);row.setBackground(bg(c,BG,28));pad(row,4);TextView[] buttons=new TextView[values.length];
+        Runnable sync=()->{int chosen=p.getInt(key,def);for(int i=0;i<values.length;i++)if(buttons[i]!=null)styleTab(buttons[i],chosen==values[i]);};
+        for(int i=0;i<values.length;i++){final int value=values[i];TextView button=button(c,names[i],false,()->{p.edit().putInt(key,value).apply();sync.run();});button.setTextSize(13);button.setMinHeight(dp(c,38));button.setPadding(dp(c,4),dp(c,8),dp(c,4),dp(c,8));buttons[i]=button;if(i>0)horizontalSpace(row,3);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));}
+        l.addView(row);SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))sync.run();};
+        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
+    }
+    static void generation(LinearLayout l){
+        options(l,"Генерация кадров","frameMultiplier",0,new int[]{0,2,3,4},new String[]{"Выкл.","×2","×3","×4"});space(l,10);
+        options(l,"Целевой FPS","frameTarget",60,new int[]{60,120},new String[]{"60","120"});space(l,8);
+        switchSetting(l,"Статистика FPS","fpsHud");
+    }
     static void filters(LinearLayout l){
         slider(l,"Качество","qualityLevel",0,ImageQuality.MIN,ImageQuality.MAX,"");
         Context c=l.getContext();LinearLayout labels=row(c);labels.setPadding(dp(c,0),0,dp(c,0),0);
         for(int i=0;i<=5;i++){TextView label=text(c,ImageQuality.levelLabel(i),11,MUTED);label.setGravity(Gravity.CENTER);labels.addView(label,new LinearLayout.LayoutParams(0,-2,1));}
         l.addView(labels);space(l,10);slider(l,"Насыщенность","sat",100,200,"%");
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",false).putInt("frameMultiplier",0).putInt("frameTarget",60).putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
 }

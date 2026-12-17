@@ -1,6 +1,12 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.7.0 — experimental frame generation
+- Off / 2x / 3x / 4x and target 60/120 FPS in the overlay. Target is a cap for generation, not a guarantee or a game simulation FPS setting. Physical refresh rate also caps generated output. Request the target refresh rate from Android; the system may decline it.
+- GPU-only two-frame midpoint block matching, reduced-resolution motion field, motion-compensated interpolation with confidence fallback to nearest source, no CPU readback. The existing adaptive detail enhancement and saturation apply to both source and interpolated frames. Interpolation introduces about one source-frame interval of latency; fast movement and scene cuts may produce artifacts. No neural model is included.
+- FPS HUD is off by default; reports acquired unique source buffers, logical rendered outputs and intermediate shader outputs, not hardware presentation or game-engine FPS. On failure disable generation and keep direct rendering. No exit button over the game; stop via overlay or Back.
+- Source/target combinations may require fewer interpolated slots. Frame generation and quality need device benchmarks; no claim of guaranteed 60/120 FPS.
+
 ## 0.6.0 — simplified UI and unified processing
 - Main tab contains start/stop and status; Settings tab contains handle side/height, in-app updater and diagnostics. Tabs preserve updater state while switching. Removed preview and preset controls.
 - Floating panel: processing toggle action, quality Off/1–5, saturation, fullscreen stretch, reset. Compact content height with scrolling in landscape. Burgundy soft-glass-inspired gradients, rounded controls, capsule slider thumbs and switch; no live background blur or extra rendering dependencies.

@@ -96,7 +96,7 @@ public final class OverlayService extends Service {
             LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",21),new LinearLayout.LayoutParams(0,-2,1));TextView badge=Ui.text(this,GamePlayerActivity.isActive()?"ВКЛ":"ВЫКЛ",11,Ui.ACCENT);Ui.pad(badge,8);badge.setBackground(Ui.glass(this,false,20));title.addView(badge);content.addView(title);Ui.space(content,5);
             content.addView(Ui.text(this,"Обработка изображения",12,Ui.MUTED));Ui.space(content,12);
             TextView launch=Ui.button(this,GamePlayerActivity.isActive()?"Выключить обработку":"Включить обработку",true,this::toggleProcessing);content.addView(launch);Ui.space(content,12);
-            LinearLayout filters=Ui.card(content,14);Ui.filters(filters);Ui.space(filters,8);Ui.line(filters);Ui.stretch(filters);Ui.space(content,12);TextView reset=Ui.button(this,"Сбросить настройки",false,()->Ui.reset(this));reset.setMinHeight(Ui.dp(this,42));content.addView(reset);
+            LinearLayout filters=Ui.card(content,14);Ui.filters(filters);Ui.space(filters,8);Ui.line(filters);Ui.stretch(filters);Ui.space(content,10);LinearLayout generation=Ui.card(content,14);Ui.generation(generation);Ui.space(content,12);TextView reset=Ui.button(this,"Сбросить настройки",false,()->Ui.reset(this));reset.setMinHeight(Ui.dp(this,42));content.addView(reset);
             int panelW=Math.min(Ui.dp(this,336),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,40)));
             int panelH=Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,32));
             scroll.measure(View.MeasureSpec.makeMeasureSpec(panelW,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(panelH,View.MeasureSpec.AT_MOST));panelH=Math.min(panelH,scroll.getMeasuredHeight());
