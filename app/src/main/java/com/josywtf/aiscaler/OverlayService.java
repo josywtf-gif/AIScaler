@@ -16,12 +16,13 @@ public final class OverlayService extends Service {
     static volatile boolean running, connecting;
     static volatile String error;
     private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
+    private IEngineSession engine;private boolean activating;private final java.util.concurrent.ExecutorService taskWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Shizuku.UserServiceArgs args; private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable timeout=()->fail("Нет ответа службы Shizuku");
     private final Shizuku.OnBinderDeadListener dead=()->fail("Shizuku отключён");
     private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{if(("side".equals(k)||"position".equals(k))&&running)show(expanded);};
     private final ServiceConnection connection=new ServiceConnection(){
-        @Override public void onServiceConnected(ComponentName n,IBinder b){if(destroyed)return;handler.removeCallbacks(timeout);try{if(IEngineSession.Stub.asInterface(b).uid()!=2000){fail("Неверный UID Shizuku");return;}connecting=false;show(false);}catch(Exception e){fail("Не удалось открыть сессию Shizuku");}}
+        @Override public void onServiceConnected(ComponentName n,IBinder b){if(destroyed)return;handler.removeCallbacks(timeout);try{engine=IEngineSession.Stub.asInterface(b);if(engine.uid()!=2000){fail("Неверный UID Shizuku");return;}connecting=false;show(false);}catch(Exception e){fail("Не удалось открыть сессию Shizuku");}}
         @Override public void onServiceDisconnected(ComponentName n){fail("Служба Shizuku отключена");}
     };
     @Override public IBinder onBind(Intent i){return null;}
@@ -34,8 +35,30 @@ public final class OverlayService extends Service {
         startForeground(12,new Notification.Builder(this,"overlay").setSmallIcon(R.drawable.ic_app).setContentTitle("AIScaler").setContentText("Сессия боковой панели").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build());
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Требуются разрешения");return START_NOT_STICKY;}
         if(bound)return START_NOT_STICKY;
-        try{error=null;connecting=true;args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(1);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
+        try{error=null;connecting=true;args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(2);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
         return START_NOT_STICKY;
+    }
+    private void toggleProcessing(){
+        if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}
+        if(activating||engine==null||!MainActivity.authorized())return;
+        activating=true;final IEngineSession session=engine;
+        taskWorker.execute(()->{
+            String result;try{result=session.foreground();}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
+            final String answer=result;
+            handler.post(()->{
+                activating=false;if(destroyed||!running||!expanded)return;
+                if(answer==null||!answer.startsWith("OK|")){Toast.makeText(this,answer==null?"Игра не найдена":answer.replace("ERROR|",""),Toast.LENGTH_LONG).show();return;}
+                try{
+                    String token=answer.substring(3);TaskTransfer.Task task=TaskTransfer.decode(token);
+                    android.content.pm.PackageManager pm=getPackageManager();
+                    Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+                    for(android.content.pm.ResolveInfo info:pm.queryIntentActivities(home,0))if(info.activityInfo!=null&&task.pkg.equals(info.activityInfo.packageName))throw new IllegalStateException("Откройте игру, а не рабочий стол");
+                    if(pm.getLaunchIntentForPackage(task.pkg)==null)throw new IllegalStateException("Откройте обычное игровое приложение");
+                    Intent player=new Intent(this,GamePlayerActivity.class).putExtra("task",token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+                    startActivity(player);collapse();
+                }catch(RuntimeException e){Toast.makeText(this,"Не удалось включить: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+            });
+        });
     }
     private void fail(String reason){if(destroyed)return;error=reason;connecting=false;running=false;stopSelf();}
     private void remove(){if(window!=null){if(sheet!=null)sheet.animate().cancel();try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}window=null;sheet=null;}closing=false;}
@@ -64,15 +87,16 @@ public final class OverlayService extends Service {
             ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(Ui.outlined(this,Ui.CARD,28));scroll.setClipToOutline(true);scroll.setClickable(true);scroll.setOnClickListener(v->{});
             LinearLayout content=Ui.col(this);Ui.pad(content,18);content.setClickable(true);scroll.addView(content);
             LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",23),new LinearLayout.LayoutParams(0,-2,1));TextView badge=Ui.text(this,"ADB",11,Ui.ACCENT);Ui.pad(badge,8);badge.setBackground(Ui.bg(this,0xff432532,14));title.addView(badge);content.addView(title);Ui.space(content,5);
-            content.addView(Ui.text(this,"Настройки изображения",13,Ui.MUTED));Ui.space(content,16);
+            content.addView(Ui.text(this,"Настройки изображения",13,Ui.MUTED));Ui.space(content,12);
+            TextView launch=Ui.button(this,GamePlayerActivity.isActive()?"Выключить обработку":"Включить обработку",true,this::toggleProcessing);content.addView(launch);Ui.space(content,12);
             LinearLayout filters=Ui.card(content,14);filters.setBackground(Ui.bg(this,Ui.INNER,22));Ui.scaling(filters);Ui.filters(filters);filters.addView(Ui.button(this,"Сбросить",false,()->Ui.reset(this)));Ui.space(content,12);
-            content.addView(Ui.text(this,"Настройки действуют в игровом режиме AIScaler. Генерация кадров ещё не включена.",12,Ui.MUTED));
+            content.addView(Ui.text(this,"Откройте игру обычным способом, затем включите обработку.",12,Ui.MUTED));
             int panelW=Math.min(Ui.dp(this,336),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,40)));
-            int panelH=Math.min(Ui.dp(this,540),Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,88)));
+            int panelH=Math.min(Ui.dp(this,580),Math.max(Ui.dp(this,120),bounds.height()-Ui.dp(this,88)));
             FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(panelW,panelH,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));p.setMargins(Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8));scrim.addView(scroll,p);window=scrim;sheet=scroll;
         }
         try{wm.addView(window,lp);running=true;if(open&&sheet!=null){sheet.setAlpha(0f);sheet.setTranslationX(left?-Ui.dp(this,90):Ui.dp(this,90));sheet.animate().alpha(1f).translationX(0).setDuration(210).setInterpolator(new DecelerateInterpolator()).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(running)show(expanded);}
-    @Override public void onDestroy(){destroyed=true;running=false;connecting=false;handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

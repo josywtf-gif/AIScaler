@@ -16,7 +16,10 @@ public final class GamePlayerActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private IGameDisplay remote;private Surface inputSurface;private Shizuku.UserServiceArgs args;private String component;
-    private boolean bound,opening,opened,inputReady,closed,touchActive;
+    private boolean bound,opening,opened,inputReady,closed,touchActive,exiting,failed;
+    private static GamePlayerActivity active;
+    static boolean isActive(){return active!=null&&!active.closed;}
+    static void stopActive(){if(active!=null)active.requestExit();}
     private long lastFrame,lastMove;private int fps;
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&lastFrame>0&&SystemClock.elapsedRealtime()-lastFrame>2200)hud.setText("Кадры: 0/с"+(inputReady?"":" • ввод недоступен"));main.postDelayed(this,1000);}};
@@ -27,8 +30,9 @@ public final class GamePlayerActivity extends Activity {
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
     };
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);component=getIntent().getStringExtra("component");
+        super.onCreate(b);component=getIntent().getStringExtra("task");
         if(component==null||!MainActivity.authorized()){finish();return;}
+        active=this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);immersive();
         root=new FrameLayout(this);root.setBackgroundColor(0xff000000);setContentView(root);
         gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);gl.setPreserveEGLContextOnPause(true);
@@ -39,21 +43,21 @@ public final class GamePlayerActivity extends Activity {
         });
         gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));gl.setOnTouchListener((v,e)->touch(e));
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0201a20,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
-        TextView exit=Ui.button(this,"Выход",false,this::finish);exit.setTextSize(12);exit.setMinHeight(Ui.dp(this,36));FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(Ui.dp(this,76),Ui.dp(this,36),Gravity.TOP|Gravity.RIGHT);ep.setMargins(0,Ui.dp(this,8),Ui.dp(this,12),0);root.addView(exit,ep);
+        TextView exit=Ui.button(this,"Выход",false,this::requestExit);exit.setTextSize(12);exit.setMinHeight(Ui.dp(this,36));FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(Ui.dp(this,76),Ui.dp(this,36),Gravity.TOP|Gravity.RIGHT);ep.setMargins(0,Ui.dp(this,8),Ui.dp(this,12),0);root.addView(exit,ep);
         Ui.prefs(this).registerOnSharedPreferenceChangeListener(settings);Shizuku.addBinderDeadListener(dead);
-        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(1);
-        try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,15000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
+        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(2);
+        try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
     private void immersive(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
     private void maybeOpen(){
-        if(closed||opening||opened||remote==null||inputSurface==null)return;
+        if(closed||exiting||failed||opening||opened||remote==null||inputSurface==null)return;
         opening=true;final IGameDisplay service=remote;final Surface surface=inputSurface;final String name=component;
         worker.execute(()->{
             String result;
             try{result=service.open(surface,name,GameRenderer.WIDTH,GameRenderer.HEIGHT,240);}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
             final String output=result;
-            runOnUiThread(()->{if(closed)return;opening=false;main.removeCallbacks(timeout);if(output==null||!output.startsWith("OK|")){showError(output==null?"Пустой ответ":output.replace("ERROR|",""));return;}opened=true;inputReady=output.endsWith("|INPUT");hud.setText("Ожидание кадра"+(inputReady?"":" • ввод недоступен"));});
+            runOnUiThread(()->{if(closed||exiting||failed)return;opening=false;main.removeCallbacks(timeout);if(output==null||!output.startsWith("OK|")){showError(output==null?"Пустой ответ":output.replace("ERROR|",""));return;}opened=true;inputReady=output.endsWith("|INPUT");hud.setText("Ожидание кадра"+(inputReady?"":" • ввод недоступен"));});
         });
     }
     private boolean touch(MotionEvent original){
@@ -72,14 +76,21 @@ public final class GamePlayerActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(opened&&inputReady&&remote!=null&&(e.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){try{remote.touch(e);return true;}catch(Exception ignored){}}return super.dispatchGenericMotionEvent(e);}
-    private void showError(String message){if(closed||hud==null)return;hud.setText("Игровой режим: "+message);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
+    private void showError(String message){if(closed||exiting||hud==null)return;failed=true;hud.setText("Игровой режим: "+message);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
     @Override protected void onResume(){super.onResume();if(gl!=null)gl.onResume();}
     @Override protected void onPause(){super.onPause();if(gl!=null)gl.onPause();}
-    @Override protected void onStop(){super.onStop();if(!isFinishing())finish();}
+    @Override public void onBackPressed(){requestExit();}
+    private void requestExit(){
+        if(closed||exiting)return;exiting=true;inputReady=false;main.removeCallbacks(timeout);if(hud!=null)hud.setText("Возврат игры на основной экран…");
+        final IGameDisplay s=remote;
+        if(s==null||worker.isShutdown()){finish();return;}
+        worker.execute(()->{try{s.close();}catch(Exception ignored){}runOnUiThread(()->{if(!closed)finish();});});
+    }
+    @Override protected void onStop(){super.onStop();if(!isFinishing())requestExit();}
     @Override protected void onDestroy(){
-        closed=true;main.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(settings);Shizuku.removeBinderDeadListener(dead);
-        IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});worker.shutdown();
-        if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}
+        closed=true;if(active==this)active=null;main.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(settings);Shizuku.removeBinderDeadListener(dead);
+        IGameDisplay s=remote;
+        if(!worker.isShutdown())worker.execute(()->{if(s!=null)try{s.close();}catch(Exception ignored){}main.post(()->{if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;});});worker.shutdown();
         if(renderer!=null&&gl!=null)gl.queueEvent(renderer::release);super.onDestroy();
     }
 }

@@ -1,0 +1,68 @@
+package com.josywtf.aiscaler;
+
+import java.io.*;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.*;
+import java.util.*;
+
+final class TaskTransfer {
+    private static final Pattern ROOT=Pattern.compile("(?m)^[ \\t]*(?:RootTask|Stack) id=(\\d+)[^\\r\\n]*?displayId=(\\d+)[^\\r\\n]*");
+    private static final Pattern CHILD=Pattern.compile("(?m)^[ \\t]*taskId=(\\d+):[ \\t]*([^\\s]+)[^\\r\\n]*");
+    private static final Pattern TOP=Pattern.compile("(?m)^[ \\t]*(?:topResumedActivity|mResumedActivity)[ \\t]*[:=][ \\t]*ActivityRecord\\{[^\\r\\n]*?\\bu(\\d+)\\s+([A-Za-z0-9_.$]+)/(?:[^\\s}]+)[^\\r\\n]*?\\bt(\\d+)\\b");
+    static final class Task {
+        final int root,child,display,user;final String pkg;
+        Task(int r,int c,int d,int u,String p){root=r;child=c;display=d;user=u;pkg=p;}
+        String token(){return root+":"+child+":"+user+":"+pkg;}
+    }
+    private static String command(String executable,String... arguments)throws Exception{
+        List<String> args=new ArrayList<>();args.add(executable);Collections.addAll(args,arguments);
+        java.lang.Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
+        Thread watchdog=new Thread(()->{try{Thread.sleep(5000);p.destroyForcibly();}catch(InterruptedException ignored){}},"task-command-timeout");watchdog.setDaemon(true);watchdog.start();
+        try(InputStream in=p.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4*1024*1024)throw new IOException("Слишком большой системный ответ");out.write(buf,0,n);}
+            if(!p.waitFor(1,TimeUnit.SECONDS)||p.exitValue()!=0)throw new IOException("Системная команда отклонена: "+out.toString("UTF-8").trim().substring(0,Math.min(180,out.toString("UTF-8").trim().length())));
+            return out.toString("UTF-8");
+        }finally{watchdog.interrupt();p.destroyForcibly();}
+    }
+    private static String stacks()throws Exception{return command("/system/bin/cmd","activity","stack","list");}
+    private static List<Task> parse(String text){
+        List<Task> result=new ArrayList<>();Matcher roots=ROOT.matcher(text);List<Integer> starts=new ArrayList<>(),ends=new ArrayList<>(),ids=new ArrayList<>(),displays=new ArrayList<>();
+        while(roots.find()){starts.add(roots.start());ends.add(roots.end());ids.add(Integer.parseInt(roots.group(1)));displays.add(Integer.parseInt(roots.group(2)));}
+        for(int i=0;i<starts.size();i++){
+            String block=text.substring(ends.get(i),i+1<starts.size()?starts.get(i+1):text.length());Matcher children=CHILD.matcher(block);
+            if(!children.find())continue;
+            int child=Integer.parseInt(children.group(1));String component=children.group(2),line=children.group();
+            if(children.find())continue; // never move a multi-app/split root
+            if(!component.contains("/")||block.contains("type=home")||block.contains("type=recents")||block.contains("mode=multi-window")||block.contains("mode=pinned"))continue;
+            Matcher user=Pattern.compile("\\buserId=(\\d+)").matcher(line);if(!user.find())continue;
+            result.add(new Task(ids.get(i),child,displays.get(i),Integer.parseInt(user.group(1)),component.substring(0,component.indexOf('/'))));
+        }return result;
+    }
+    static Task current(int user,String self)throws Exception{
+        String activities=command("/system/bin/dumpsys","activity","activities");
+        List<Task> tasks=parse(stacks());Matcher top=TOP.matcher(activities);
+        while(top.find()){
+            int u=Integer.parseInt(top.group(1)),child=Integer.parseInt(top.group(3));String pkg=top.group(2);
+            if(u!=user)continue;
+            for(Task t:tasks)if(t.display==0&&t.child==child&&t.user==u&&t.pkg.equals(pkg)){
+                if(pkg.equals(self)||pkg.equals("com.android.systemui")||pkg.equals("com.android.settings")||pkg.contains("permissioncontroller")||pkg.equals("android"))throw new IllegalStateException("Откройте игру перед включением");
+                return t;
+            }
+        }
+        throw new IllegalStateException("Не найдена активная одиночная задача на основном экране");
+    }
+    static Task decode(String token){
+        if(token==null||!token.matches("[0-9]+:[0-9]+:[0-9]+:[A-Za-z0-9_.$]+"))throw new IllegalArgumentException("Некорректная задача");
+        String[] parts=token.split(":");return new Task(Integer.parseInt(parts[0]),Integer.parseInt(parts[1]),0,Integer.parseInt(parts[2]),parts[3]);
+    }
+    static boolean at(Task task,int display)throws Exception{
+        for(Task t:parse(stacks()))if(t.root==task.root&&t.child==task.child&&t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==display)return true;
+        return false;
+    }
+    static void move(Task task,int from,int to)throws Exception{
+        if(!at(task,from))throw new IllegalStateException("Задача изменилась или недоступна");
+        command("/system/bin/cmd","activity","display","move-stack",Integer.toString(task.root),Integer.toString(to));
+        for(int i=0;i<4;i++){if(at(task,to))return;Thread.sleep(150);}
+        throw new IllegalStateException("Android не подтвердил перенос задачи");
+    }
+}
