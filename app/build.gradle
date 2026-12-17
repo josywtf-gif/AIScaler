@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' }
+def keyFile = rootProject.file('signing/dev.jks')
+keyFile.bytes = java.util.Base64.mimeDecoder.decode(rootProject.file('signing/dev.jks.b64').text)
+android {
+    namespace 'com.josywtf.aiscaler'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.josywtf.aiscaler'
+        minSdk 29
+        targetSdk 34
+        versionCode (project.findProperty('buildNumber') ?: '1').toInteger()
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        fixedDebug {
+            storeFile keyFile
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fixedDebug }
+        release { signingConfig signingConfigs.fixedDebug; minifyEnabled false }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
