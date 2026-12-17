@@ -24,7 +24,9 @@ public final class GamePlayerActivity extends Activity {
     static void stopActive(){if(active!=null)active.requestExit();}
     private long lastFrame,lastMove;private int fps;
     private int sourceWidth,sourceHeight,sourceDensity;
-    private Surface attachedSurface;private boolean resizing;
+    private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
+    private final Runnable backgroundExit=()->{if(stopped&&!closed&&!exiting)requestExit();};
+    private final Runnable startWhenStable=()->maybeOpen();
     private MotionEvent lastTouch;
     private final Runnable geometryChanged=()->syncGeometry();
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
@@ -32,7 +34,7 @@ public final class GamePlayerActivity extends Activity {
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
     private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();};
     private final ServiceConnection connection=new ServiceConnection(){
-        @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);maybeOpen();}
+        @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
     };
     @Override public void onCreate(Bundle b){
@@ -42,7 +44,7 @@ public final class GamePlayerActivity extends Activity {
         int orientation=getIntent().getIntExtra("gameOrientation",ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if(orientation==ActivityInfo.SCREEN_ORIENTATION_BEHIND||orientation<ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED||orientation>ActivityInfo.SCREEN_ORIENTATION_LOCKED)orientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         // Unspecified lets Android apply its normal rotation policy. Fixed/sensor modes follow the game.
-        setRequestedOrientation(orientation);
+        if(orientation!=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)try{setRequestedOrientation(orientation);}catch(RuntimeException e){SessionErrors.record(this,"Ориентация: "+e);}
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams windowParams=getWindow().getAttributes();
         windowParams.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -56,11 +58,11 @@ public final class GamePlayerActivity extends Activity {
         root=new FrameLayout(this);root.setFitsSystemWindows(false);root.setPadding(0,0,0,0);root.setBackgroundColor(0xff000000);setContentView(root);
         gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);gl.setPreserveEGLContextOnPause(true);
         renderer=new GameRenderer(gl,Ui.prefs(this),sourceWidth,sourceHeight,new GameRenderer.Listener(){
-            public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else maybeOpen();});}
-            public void frame(int count){runOnUiThread(()->{if(closed)return;lastFrame=SystemClock.elapsedRealtime();fps=count;hud.setText("Кадры: "+(count==0?"—":count+"/с")+(inputReady?"":" • ввод недоступен"));});}
+            public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else scheduleStart();});}
+            public void frame(int count){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;lastFrame=SystemClock.elapsedRealtime();fps=count;hud.setText("Кадры: "+(count==0?"—":count+"/с")+(inputReady?"":" • ввод недоступен"));});}
             public void error(String msg){runOnUiThread(()->showError(msg));}
         });
-        gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});gl.setOnTouchListener((v,e)->touch(e));
+        gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});gl.setOnTouchListener((v,e)->touch(e));
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0201a20,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
         TextView exit=Ui.button(this,"Выход",false,this::requestExit);exit.setTextSize(12);exit.setMinHeight(Ui.dp(this,36));FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(Ui.dp(this,76),Ui.dp(this,36),Gravity.TOP|Gravity.RIGHT);ep.setMargins(0,Ui.dp(this,8),Ui.dp(this,12),0);root.addView(exit,ep);
         Ui.prefs(this).registerOnSharedPreferenceChangeListener(settings);Shizuku.addBinderDeadListener(dead);
@@ -69,8 +71,10 @@ public final class GamePlayerActivity extends Activity {
     }
     private void immersive(){if(Build.VERSION.SDK_INT>=30){WindowInsetsController c=getWindow().getInsetsController();if(c!=null){c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);c.hide(WindowInsets.Type.systemBars());}}getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
+    private void scheduleStart(){if(closed||exiting||failed||opening||opened)return;main.removeCallbacks(startWhenStable);main.postDelayed(startWhenStable,350);}
     private void maybeOpen(){
-        if(closed||exiting||failed||opening||opened||remote==null||inputSurface==null)return;
+        if(closed||exiting||failed||opening||opened||!resumed||!firstLayout||remote==null||inputSurface==null)return;
+        if(!inputSurface.isValid()){scheduleStart();return;}
         opening=true;final IGameDisplay service=remote;final Surface surface=inputSurface;final String name=component;final int w=sourceWidth,h=sourceHeight,d=sourceDensity;
         worker.execute(()->{
             String result;
@@ -91,14 +95,15 @@ public final class GamePlayerActivity extends Activity {
         if(lastTouch!=null){if(touchActive&&remote!=null){try{lastTouch.setAction(MotionEvent.ACTION_CANCEL);remote.touch(lastTouch);}catch(Exception ignored){}}lastTouch.recycle();lastTouch=null;}touchActive=false;
     }
     private void syncGeometry(){
-        if(closed||exiting||failed||!opened||resizing||remote==null||inputSurface==null)return;
+        if(closed||exiting||failed||!resumed||!opened||resizing||remote==null||inputSurface==null)return;
+        if(!inputSurface.isValid()){scheduleGeometry();return;}
         android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         int[] next=scaled(metrics.widthPixels,metrics.heightPixels,metrics.densityDpi);
         final Surface surface=inputSurface;final boolean replace=surface!=attachedSurface;
         if(!replace&&next[0]==sourceWidth&&next[1]==sourceHeight&&next[2]==sourceDensity)return;
         cancelTouch();resizing=true;final IGameDisplay service=remote;
         gl.queueEvent(()->{
-            renderer.prepareResize(next[0],next[1]);
+            try{renderer.prepareResize(next[0],next[1]);}catch(RuntimeException e){main.post(()->{resizing=false;showError("Изменение GPU-поверхности: "+e);});return;}
             main.post(()->{
                 if(closed||exiting||failed||worker.isShutdown())return;
                 worker.execute(()->{
@@ -134,9 +139,9 @@ public final class GamePlayerActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(opened&&inputReady&&remote!=null&&(e.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){try{remote.touch(e);return true;}catch(Exception ignored){}}return super.dispatchGenericMotionEvent(e);}
-    private void showError(String message){if(closed||exiting||hud==null)return;failed=true;hud.setText("Игровой режим: "+message);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
-    @Override protected void onResume(){super.onResume();if(gl!=null)gl.onResume();scheduleGeometry();}
-    @Override protected void onPause(){super.onPause();if(gl!=null)gl.onPause();}
+    private void showError(String message){if(closed||exiting||hud==null)return;SessionErrors.record(this,message);failed=true;hud.setText("Игровой режим: "+message);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
+    @Override protected void onResume(){super.onResume();resumed=true;stopped=false;main.removeCallbacks(backgroundExit);if(gl!=null)gl.onResume();scheduleStart();scheduleGeometry();}
+    @Override protected void onPause(){resumed=false;cancelTouch();main.removeCallbacks(startWhenStable);super.onPause();if(gl!=null)gl.onPause();}
     @Override public void onBackPressed(){requestExit();}
     private void requestExit(){
         if(closed||exiting)return;exiting=true;cancelTouch();inputReady=false;main.removeCallbacks(timeout);if(hud!=null)hud.setText("Возврат игры на основной экран…");
@@ -144,7 +149,7 @@ public final class GamePlayerActivity extends Activity {
         if(s==null||worker.isShutdown()){finish();return;}
         worker.execute(()->{try{s.close();}catch(Exception ignored){}runOnUiThread(()->{if(!closed)finish();});});
     }
-    @Override protected void onStop(){super.onStop();if(!isFinishing())requestExit();}
+    @Override protected void onStop(){super.onStop();stopped=true;if(!isFinishing()){main.removeCallbacks(backgroundExit);main.postDelayed(backgroundExit,5000);}}
     @Override protected void onDestroy(){
         closed=true;cancelTouch();if(active==this)active=null;main.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(settings);Shizuku.removeBinderDeadListener(dead);
         IGameDisplay s=remote;

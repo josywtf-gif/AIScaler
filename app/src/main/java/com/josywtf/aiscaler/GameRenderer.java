@@ -37,13 +37,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;listener=l;quad.put(new float[]{-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1}).position(0);}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
         try{
-            release();valid=false;first=false;count=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();
+            release();resizing=false;valid=false;first=false;count=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();
             program=link(VERTEX,FRAGMENT);
             position=GLES20.glGetAttribLocation(program,"aPos");uv=GLES20.glGetAttribLocation(program,"aUV");transform=uniform("uMatrix");mode=uniform("uMode");sharp=uniform("uSharp");sat=uniform("uSat");contrast=uniform("uContrast");step=uniform("uStep");
             int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);tex=ids[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,tex);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-            texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{pending.set(true);view.requestRender();});
+            texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{if(t==texture){pending.set(true);view.requestRender();}});
             surface=new Surface(texture);valid=true;listener.surface(surface);
         }catch(RuntimeException e){listener.error("OpenGL: "+e.getMessage());}
     }

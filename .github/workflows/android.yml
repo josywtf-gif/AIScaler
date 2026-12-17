@@ -41,7 +41,7 @@ jobs:
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.5.2-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.5.3-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
@@ -55,5 +55,16 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.5.2 / $TAG" --notes "Preserve game orientation, resize the existing virtual display on physical rotation, and synchronize rendering and touch."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.5.3 / $TAG" --notes "Stabilize virtual display startup and rotation lifecycle; retain the ten most recent build releases."
           fi
+      - name: Retain latest 10 build releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          obsolete=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft == false and (.tag_name | test("^build-[0-9]+$"))) | .tag_name' | sort -t- -k2,2nr | tail -n +11)
+          while IFS= read -r tag; do
+            [[ "$tag" =~ ^build-[0-9]+$ ]] || continue
+            gh release delete "$tag" --cleanup-tag --yes
+          done <<< "$obsolete"

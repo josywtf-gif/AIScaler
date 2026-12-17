@@ -1,6 +1,10 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.5.3 — session startup and release retention
+- Wait for a resumed, laid-out player and valid Surface before opening the virtual display. Brief background transitions do not immediately terminate the session; a sustained background transition still returns the game. Guard GPU resize failures and preserve the last Java/session error locally for copying in the main screen. Native crashes may not be recorded.
+- CI prunes automated published build-* releases after successful publication, retaining the ten highest build numbers and cleaning their tags; unrelated releases and draft releases are not affected.
+
 ## 0.5.2 — orientation
 - Remove forced landscape; capture the active activity's declared orientation and original physical dimensions when enabling processing. Respect fixed portrait/landscape, sensor and user rotation policies. Unspecified uses normal Android policy.
 - On physical configuration/layout changes, debounce and resize the existing virtual display; update SurfaceTexture dimensions, GPU sampling and touch mapping together, cancel an active gesture during resize. Reattach a recreated output surface without transferring the task again.
