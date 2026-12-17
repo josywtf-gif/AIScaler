@@ -50,7 +50,6 @@ public final class GamePlayerActivity extends Activity {
         windowParams.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(windowParams);
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
-        immersive();
         android.util.DisplayMetrics physical=new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(physical);
         int[] initial=scaled(getIntent().getIntExtra("initialWidth",physical.widthPixels),getIntent().getIntExtra("initialHeight",physical.heightPixels),getIntent().getIntExtra("initialDensity",physical.densityDpi));
@@ -65,11 +64,32 @@ public final class GamePlayerActivity extends Activity {
         gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});gl.setOnTouchListener((v,e)->touch(e));
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0201a20,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
         TextView exit=Ui.button(this,"Выход",false,this::requestExit);exit.setTextSize(12);exit.setMinHeight(Ui.dp(this,36));FrameLayout.LayoutParams ep=new FrameLayout.LayoutParams(Ui.dp(this,76),Ui.dp(this,36),Gravity.TOP|Gravity.RIGHT);ep.setMargins(0,Ui.dp(this,8),Ui.dp(this,12),0);root.addView(exit,ep);
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            @Override public void onViewAttachedToWindow(View v){v.post(()->immersive());}
+            @Override public void onViewDetachedFromWindow(View v){}
+        });
+        immersive();
         Ui.prefs(this).registerOnSharedPreferenceChangeListener(settings);Shizuku.addBinderDeadListener(dead);
         args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(4);
         try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
-    private void immersive(){if(Build.VERSION.SDK_INT>=30){WindowInsetsController c=getWindow().getInsetsController();if(c!=null){c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);c.hide(WindowInsets.Type.systemBars());}}getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);}
+    private void immersive(){
+        if(closed||isFinishing()||isDestroyed())return;
+        // PhoneWindow.getInsetsController() can dereference a null DecorView
+        // before setContentView() on HyperOS. Never call it at that point.
+        View decor=getWindow().peekDecorView();
+        if(decor==null)return;
+        if(Build.VERSION.SDK_INT>=30){
+            if(!decor.isAttachedToWindow())return;
+            WindowInsetsController controller=decor.getWindowInsetsController();
+            if(controller!=null){
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+                return;
+            }
+        }
+        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
     private void scheduleStart(){if(closed||exiting||failed||opening||opened)return;main.removeCallbacks(startWhenStable);main.postDelayed(startWhenStable,350);}
     private void maybeOpen(){
@@ -140,7 +160,7 @@ public final class GamePlayerActivity extends Activity {
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(opened&&inputReady&&remote!=null&&(e.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){try{remote.touch(e);return true;}catch(Exception ignored){}}return super.dispatchGenericMotionEvent(e);}
     private void showError(String message){if(closed||exiting||hud==null)return;SessionErrors.record(this,message);failed=true;hud.setText("Игровой режим: "+message);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
-    @Override protected void onResume(){super.onResume();resumed=true;stopped=false;main.removeCallbacks(backgroundExit);if(gl!=null)gl.onResume();scheduleStart();scheduleGeometry();}
+    @Override protected void onResume(){super.onResume();resumed=true;stopped=false;main.removeCallbacks(backgroundExit);if(gl!=null)gl.onResume();immersive();scheduleStart();scheduleGeometry();}
     @Override protected void onPause(){resumed=false;cancelTouch();main.removeCallbacks(startWhenStable);super.onPause();if(gl!=null)gl.onPause();}
     @Override public void onBackPressed(){requestExit();}
     private void requestExit(){

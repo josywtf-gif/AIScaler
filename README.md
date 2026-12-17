@@ -1,6 +1,9 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.5.4 — player startup crash
+- Apply immersive mode after content initialization and window attachment; use the attached DecorView's insets controller instead of the early PhoneWindow accessor. Reapply on focus, resume and rotation. Fixes the reported HyperOS startup NullPointerException; device verification required.
+
 ## 0.5.3 — session startup and release retention
 - Wait for a resumed, laid-out player and valid Surface before opening the virtual display. Brief background transitions do not immediately terminate the session; a sustained background transition still returns the game. Guard GPU resize failures and preserve the last Java/session error locally for copying in the main screen. Native crashes may not be recorded.
 - CI prunes automated published build-* releases after successful publication, retaining the ten highest build numbers and cleaning their tags; unrelated releases and draft releases are not affected.
