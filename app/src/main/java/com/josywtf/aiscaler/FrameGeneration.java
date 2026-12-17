@@ -2,9 +2,23 @@ package com.josywtf.aiscaler;
 import android.content.SharedPreferences;
 
 final class FrameGeneration {
-    static int multiplier(SharedPreferences p){int v=p.getInt("frameMultiplier",0);return v>=2&&v<=4?v:0;}
-    static int target(SharedPreferences p){return p.getInt("frameTarget",60)==120?120:60;}
-    static int slots(int multiplier,double period,int cap){
-        return Math.max(1,Math.min(multiplier,(int)Math.round(period*cap/1_000_000_000.0)));
+    static int mode(SharedPreferences p){
+        int v=p.getInt("frameMode",0);
+        return (v>=2&&v<=4)||v==60||v==120?v:0;
+    }
+    static boolean fixed(int mode){return mode==60||mode==120;}
+    static int cap(int mode,int displayHz){return Math.max(1,fixed(mode)?Math.min(mode,displayHz):displayHz);}
+    // Fractional target ratios alternate adjacent counts rather than imposing a multiplier.
+    static final class Cadence {
+        private double carry=.5;
+        void reset(){carry=.5;}
+        int slots(int mode,double period,int cap){
+            double ratio=period*cap/1_000_000_000.0;
+            double desired=Math.max(1.,Math.min(fixed(mode)?18.:Math.max(1,mode),ratio));
+            double total=desired+carry;
+            int slots=(int)Math.floor(total+1e-8);
+            carry=Math.max(0.,Math.min(.999999,total-slots));
+            return Math.max(1,slots);
+        }
     }
 }

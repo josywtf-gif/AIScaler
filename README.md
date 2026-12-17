@@ -1,6 +1,10 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.7.1 — independent generation modes
+- One shared mode: Off, 2x, 3x, 4x, 60 FPS, or 120 FPS. The two rows are mutually exclusive. Multipliers are not capped by the previous 60/120 preference, only physical refresh rate. Fixed target modes automatically choose intermediate counts without the 4x multiplier cap; fractional ratios alternate neighboring counts. Fixed target requests the selected refresh rate; multipliers request the highest supported refresh rate at the current resolution.
+- The new mode defaults to Off when upgrading; legacy separate preferences are ignored. Real output remains limited by capture timing, GPU throughput and display refresh. No capture, sharpening, input or shader changes.
+
 ## 0.7.0 — experimental frame generation
 - Off / 2x / 3x / 4x and target 60/120 FPS in the overlay. Target is a cap for generation, not a guarantee or a game simulation FPS setting. Physical refresh rate also caps generated output. Request the target refresh rate from Android; the system may decline it.
 - GPU-only two-frame midpoint block matching, reduced-resolution motion field, motion-compensated interpolation with confidence fallback to nearest source, no CPU readback. The existing adaptive detail enhancement and saturation apply to both source and interpolated frames. Interpolation introduces about one source-frame interval of latency; fast movement and scene cuts may produce artifacts. No neural model is included.

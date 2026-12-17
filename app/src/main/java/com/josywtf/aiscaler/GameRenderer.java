@@ -21,7 +21,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private SurfaceTexture texture;private Surface surface;
     private int program,tex,position,uv,transform,quality,sat,step;
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
-    private MotionInterpolator interpolation;private int lastMultiplier,lastTarget,slots=1,lastSlot=-1;private long pairStart,sourceId,lastOriginal=-1;private double period=33_333_333.;
+    private MotionInterpolator interpolation;private int lastMode,lastTarget,slots=1,lastSlot=-1;private long pairStart,sourceId,lastOriginal=-1;private double period=33_333_333.;private final FrameGeneration.Cadence cadence=new FrameGeneration.Cadence();
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed;private volatile int displayCap=60;private volatile boolean generationFault;
     boolean needsPulse(long now){return now+1_500_000L>=nextAllowed&&(pending.get()||now+1_500_000L>=nextDue);}
     void displayCap(int cap){displayCap=Math.max(1,cap);}
@@ -46,7 +46,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);tex=ids[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,tex);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-            texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{if(t==texture){pending.set(true);if(FrameGeneration.multiplier(prefs)==0||generationFault)view.requestRender();}});
+            texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{if(t==texture){pending.set(true);if(FrameGeneration.mode(prefs)==0||generationFault)view.requestRender();}});
             surface=new Surface(texture);valid=true;listener.surface(surface);
         }catch(RuntimeException e){listener.error("OpenGL: "+e.getMessage());}
     }
@@ -56,25 +56,25 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(!valid||texture==null||resizing)return;
         try{
             long now=System.nanoTime();boolean fresh=false;long oldTimestamp=lastTimestamp;
-            int multiplier=generationFault?0:FrameGeneration.multiplier(prefs);
-            int cap=Math.min(displayCap,FrameGeneration.target(prefs));
-            if(multiplier!=lastMultiplier||cap!=lastTarget){
+            int mode=generationFault?0:FrameGeneration.mode(prefs);
+            int cap=FrameGeneration.cap(mode,displayCap);
+            if(mode!=lastMode||cap!=lastTarget){
                 if(interpolation!=null){interpolation.release();interpolation=null;}
-                lastMultiplier=multiplier;lastTarget=cap;nextDue=Long.MAX_VALUE;nextAllowed=0;lastSlot=-1;
+                lastMode=mode;lastTarget=cap;cadence.reset();nextDue=Long.MAX_VALUE;nextAllowed=0;lastSlot=-1;
             }
             if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){
                 lastTimestamp=ts;sourceId++;count++;fresh=true;
-                if(first){long delta=ts-oldTimestamp;if(delta>=6_000_000L&&delta<=150_000_000L){period=period*.65+delta*.35;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null)interpolation.resetPair();period=33_333_333.;}}
+                if(first){long delta=ts-oldTimestamp;if(delta>=6_000_000L&&delta<=150_000_000L){period=period*.65+delta*.35;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null)interpolation.resetPair();period=33_333_333.;cadence.reset();}}
                 else{first=true;listener.frame(0,0,0);}
             }}
             if(!first)return;
             android.graphics.Rect r=fit(outW,outH,sourceWidth,sourceHeight,prefs.getBoolean("stretch",false));
-            if(multiplier>0){
+            if(mode>0){
                 try{
                     if(interpolation==null)interpolation=new MotionInterpolator();
                     interpolation.ensure(sourceWidth,sourceHeight);
                     if(fresh||!interpolation.hasFrame()){
-                        slots=FrameGeneration.slots(multiplier,period,cap);
+                        slots=cadence.slots(mode,period,cap);
                         interpolation.capture(tex,matrix,slots>1);
                         pairStart=now;lastSlot=-1;
                     }
@@ -108,7 +108,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         }catch(RuntimeException e){valid=false;listener.error("GPU: "+e.getMessage());}
     }
     private void report(){long now=SystemClock.elapsedRealtime();long elapsed=now-since;if(elapsed>=1000){listener.frame(Math.round(count*1000f/elapsed),Math.round(outputCount*1000f/elapsed),Math.round(generatedCount*1000f/elapsed));count=outputCount=generatedCount=0;since=now;}}
-    private void resetTiming(){count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=-1;sourceId=0;lastSlot=-1;nextDue=Long.MAX_VALUE;nextAllowed=0;period=33_333_333.;lastMultiplier=lastTarget=0;}
+    private void resetTiming(){count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=-1;sourceId=0;lastSlot=-1;nextDue=Long.MAX_VALUE;nextAllowed=0;period=33_333_333.;lastMode=lastTarget=0;cadence.reset();}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     void prepareResize(int w,int h){
         resizing=true;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);

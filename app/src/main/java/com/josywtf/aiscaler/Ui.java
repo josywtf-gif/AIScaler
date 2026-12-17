@@ -69,8 +69,8 @@ final class Ui {
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
     }
     static void generation(LinearLayout l){
-        options(l,"Генерация кадров","frameMultiplier",0,new int[]{0,2,3,4},new String[]{"Выкл.","×2","×3","×4"});space(l,10);
-        options(l,"Целевой FPS","frameTarget",60,new int[]{60,120},new String[]{"60","120"});space(l,8);
+        options(l,"Множитель FPS","frameMode",0,new int[]{0,2,3,4},new String[]{"Выкл.","×2","×3","×4"});space(l,10);
+        options(l,"Фиксированная цель","frameMode",0,new int[]{60,120},new String[]{"60 FPS","120 FPS"});space(l,8);
         switchSetting(l,"Статистика FPS","fpsHud");
     }
     static void filters(LinearLayout l){
@@ -79,5 +79,5 @@ final class Ui {
         for(int i=0;i<=5;i++){TextView label=text(c,ImageQuality.levelLabel(i),11,MUTED);label.setGravity(Gravity.CENTER);labels.addView(label,new LinearLayout.LayoutParams(0,-2,1));}
         l.addView(labels);space(l,10);slider(l,"Насыщенность","sat",100,200,"%");
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",false).putInt("frameMultiplier",0).putInt("frameTarget",60).putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",false).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
 }
