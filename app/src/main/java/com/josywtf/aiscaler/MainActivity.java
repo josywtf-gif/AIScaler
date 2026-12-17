@@ -14,7 +14,7 @@ public final class MainActivity extends Activity {
     private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102, LOSSLESS=103;
     private TextView dllStatus,dllAction;private boolean importingDll;
     private TextView status, start, left, right;
-    private LinearLayout homePage,settingsPage;
+    private LinearLayout homePage,settingsPage;private LinearLayout shell,headerOverlay;
     private TextView homeTab,settingsTab;private LiquidSegments navigation,sideSegments;private int selectedTab=-1;
     private AppUpdater updater;
     private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
@@ -25,9 +25,19 @@ public final class MainActivity extends Activity {
     private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{if(code==SHIZUKU){waitingShizuku=false;if(grant==PackageManager.PERMISSION_GRANTED&&pendingStart){if(resumed)advance();}else{pendingStart=false;refresh();}}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        LinearLayout shell=Ui.col(this);shell.setBackground(Ui.pageBackground(this));shell.setPadding(Ui.dp(this,18),Ui.dp(this,14),Ui.dp(this,18),Ui.dp(this,12));setContentView(shell);
-        LinearLayout header=Ui.row(this);TextView mark=Ui.heading(this,"A",22);mark.setGravity(Gravity.CENTER);mark.setBackground(Ui.glass(this,true,22));header.addView(mark,new LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));Ui.horizontalSpace(header,12);
-        LinearLayout names=Ui.col(this);names.addView(Ui.heading(this,"AIScaler",26));names.addView(Ui.text(this,"Игровая графика",12,Ui.MUTED));header.addView(names,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.text(this,"v"+BuildConfig.VERSION_NAME,12,Ui.MUTED));shell.addView(header);Ui.space(shell,20);
+        Window window=getWindow();
+        if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false);
+        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        window.setStatusBarColor(android.graphics.Color.TRANSPARENT);window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        window.setStatusBarContrastEnforced(false);window.setNavigationBarContrastEnforced(false);
+        FrameLayout root=new FrameLayout(this);root.setBackground(Ui.pageBackground(this));root.setClipChildren(false);setContentView(root);
+        shell=Ui.col(this);shell.setPadding(Ui.dp(this,18),0,Ui.dp(this,18),Ui.dp(this,12));root.addView(shell,new FrameLayout.LayoutParams(-1,-1));
+        headerOverlay=Ui.col(this);
+        android.graphics.drawable.GradientDrawable fade=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xe8222222,0xd91b1b1b,0xb0191919,0x00191919});
+        fade.setColors(new int[]{0xe8222222,0xd91b1b1b,0xb0191919,0x00191919},new float[]{0f,.50f,.76f,1f});
+        headerOverlay.setBackground(fade);headerOverlay.setPadding(Ui.dp(this,18),Ui.dp(this,14),Ui.dp(this,18),Ui.dp(this,24));
+        LinearLayout header=Ui.row(this);TextView mark=Ui.heading(this,"A",22);mark.setGravity(Gravity.CENTER);mark.setTextColor(Ui.ACTIVE_TEXT);mark.setBackground(Ui.glass(this,true,22));header.addView(mark,new LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));Ui.horizontalSpace(header,12);
+        LinearLayout names=Ui.col(this);names.addView(Ui.heading(this,"AIScaler",26));names.addView(Ui.text(this,"Игровая графика",12,Ui.MUTED));header.addView(names,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.text(this,"v"+BuildConfig.VERSION_NAME,12,Ui.MUTED));headerOverlay.addView(header);
         FrameLayout pages=new FrameLayout(this);shell.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
         homePage=page(pages);settingsPage=page(pages);
         LinearLayout hero=Ui.card(homePage,22);
@@ -51,6 +61,16 @@ public final class MainActivity extends Activity {
         String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.space(settingsPage,20);Ui.section(settingsPage,"Диагностика");LinearLayout report=Ui.card(settingsPage,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,10);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(report,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);report.setVisibility(View.GONE);}));}
         Ui.space(shell,12);LiquidSegments tabs=new LiquidSegments(this);navigation=tabs;
         homeTab=Ui.button(this,"Главная",false,()->selectTab(0));settingsTab=Ui.button(this,"Настройки",false,()->selectTab(1));homeTab.setMinHeight(Ui.dp(this,44));settingsTab.setMinHeight(Ui.dp(this,44));tabs.addView(homeTab,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(tabs,5);tabs.addView(settingsTab,new LinearLayout.LayoutParams(0,-2,1));shell.addView(tabs);
+        root.addView(headerOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        headerOverlay.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,or,ob)->{if(bt-t!=ob-ot)updateScrollInsets();});
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            int top,bottom,leftInset,rightInset;
+            if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());top=a.top;bottom=a.bottom;leftInset=a.left;rightInset=a.right;}
+            else{top=insets.getSystemWindowInsetTop();bottom=insets.getSystemWindowInsetBottom();leftInset=insets.getSystemWindowInsetLeft();rightInset=insets.getSystemWindowInsetRight();}
+            headerOverlay.setPadding(leftInset+Ui.dp(this,18),top+Ui.dp(this,14),rightInset+Ui.dp(this,18),Ui.dp(this,24));
+            shell.setPadding(leftInset+Ui.dp(this,18),0,rightInset+Ui.dp(this,18),bottom+Ui.dp(this,12));
+            return WindowInsets.CONSUMED;
+        });root.requestApplyInsets();
         if(b!=null){pendingStart=b.getBoolean("pendingStart");waitingOverlay=b.getBoolean("waitingOverlay");waitingShizuku=b.getBoolean("waitingShizuku");updater.restore(b);}
         selectTab(b==null?0:b.getInt("tab",0));
         Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);Shizuku.addRequestPermissionResultListener(permission);refresh();
@@ -75,7 +95,12 @@ public final class MainActivity extends Activity {
         dllAction.setEnabled(!importingDll);dllAction.setAlpha(importingDll?.6f:1f);
     }
     private void importDll(Uri uri){if(importingDll||uri==null)return;importingDll=true;refreshDll();new Thread(()->{String error=null;try{LosslessFile.install(getApplicationContext(),uri);}catch(Exception e){error=e.getMessage();}final String result=error;runOnUiThread(()->{if(isDestroyed())return;importingDll=false;refreshDll();if(result!=null)Toast.makeText(this,result,Toast.LENGTH_LONG).show();});},"lossless-import").start();}
-    private LinearLayout page(FrameLayout parent){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=Ui.col(this);content.setPadding(Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,10));scroll.addView(content);parent.addView(scroll,new FrameLayout.LayoutParams(-1,-1));return content;}
+    private LinearLayout page(FrameLayout parent){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=Ui.col(this);content.setPadding(Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,10));scroll.addView(content);parent.addView(scroll,new FrameLayout.LayoutParams(-1,-1));return content;}
+    private void updateScrollInsets(){
+        if(homePage==null||settingsPage==null||headerOverlay==null)return;
+        int top=Math.max(0,headerOverlay.getHeight()-Ui.dp(this,4));
+        for(LinearLayout page:new LinearLayout[]{homePage,settingsPage}){View scroll=(View)page.getParent();if(scroll.getPaddingTop()!=top)scroll.setPadding(0,top,0,0);}
+    }
     private void selectTab(int tab){
         int next=tab==1?1:0,old=selectedTab;if(old==next)return;selectedTab=next;
         View incoming=(View)(next==0?homePage:settingsPage).getParent();

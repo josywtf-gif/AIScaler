@@ -31,7 +31,7 @@ public final class GamePlayerActivity extends Activity {
     private MotionEvent lastTouch;
     private final Runnable geometryChanged=()->syncGeometry();
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
-    private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200)hud.setText("Вход: 0 • Выход: 0 FPS");main.postDelayed(this,1000);}};
+    private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200)hud.setText("Вход: 0 • Выход: 0 FPS"+(FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))>0?" • FG: 0":""));main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
     private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k))updateHud();if("frameMode".equals(k))updatePulse();if("stretch".equals(k)){cancelTouch();immersive();}};
     private final ServiceConnection connection=new ServiceConnection(){
@@ -64,7 +64,7 @@ public final class GamePlayerActivity extends Activity {
             public void error(String msg){runOnUiThread(()->showError(msg));}
         });
         gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});gl.setOnTouchListener((v,e)->touch(e));
-        hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0201a20,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
+        hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0202020,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             @Override public void onViewAttachedToWindow(View v){v.post(()->immersive());}
             @Override public void onViewDetachedFromWindow(View v){}
@@ -132,7 +132,7 @@ public final class GamePlayerActivity extends Activity {
         if(closed||exiting||failed||!resumed||!opened||resizing||remote==null||inputSurface==null)return;
         if(!inputSurface.isValid()){scheduleGeometry();return;}
         android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int[] next=scaled(metrics.widthPixels,metrics.heightPixels,metrics.densityDpi);
+        int[] next=scaled(root.getWidth()>0?root.getWidth():metrics.widthPixels,root.getHeight()>0?root.getHeight():metrics.heightPixels,metrics.densityDpi);
         final Surface surface=inputSurface;final boolean replace=surface!=attachedSurface;
         if(!replace&&next[0]==sourceWidth&&next[1]==sourceHeight&&next[2]==sourceDensity)return;
         cancelTouch();resizing=true;final IGameDisplay service=remote;
@@ -159,11 +159,11 @@ public final class GamePlayerActivity extends Activity {
     }
     private boolean touch(MotionEvent original){
         IGameDisplay service=remote;if(!opened||!inputReady||resizing||service==null)return true;
-        int action=original.getActionMasked();Rect r=GameRenderer.fit(gl.getWidth(),gl.getHeight(),sourceWidth,sourceHeight,Ui.prefs(this).getBoolean("stretch",false));
+        int action=original.getActionMasked();Rect r=GameRenderer.fit(gl.getWidth(),gl.getHeight(),sourceWidth,sourceHeight,Ui.prefs(this).getBoolean("stretch",true));
         if(action==MotionEvent.ACTION_DOWN)touchActive=r.contains((int)original.getX(),(int)original.getY());
         if(!touchActive||r.width()<=0||r.height()<=0)return true;
         long now=SystemClock.uptimeMillis();if(action==MotionEvent.ACTION_MOVE&&now-lastMove<8)return true;if(action==MotionEvent.ACTION_MOVE)lastMove=now;
-        MotionEvent e=MotionEvent.obtainNoHistory(original);Matrix matrix=new Matrix();android.graphics.RectF c=Ui.prefs(this).getBoolean("stretch",false)?renderer.sourceCrop():new android.graphics.RectF(0,0,1,1);matrix.setRectToRect(new android.graphics.RectF(r),new android.graphics.RectF(c.left*sourceWidth,c.top*sourceHeight,c.right*sourceWidth,c.bottom*sourceHeight),Matrix.ScaleToFit.FILL);e.transform(matrix);
+        MotionEvent e=MotionEvent.obtainNoHistory(original);Matrix matrix=new Matrix();android.graphics.RectF c=Ui.prefs(this).getBoolean("stretch",true)?renderer.sourceCrop():new android.graphics.RectF(0,0,1,1);matrix.setRectToRect(new android.graphics.RectF(r),new android.graphics.RectF(c.left*sourceWidth,c.top*sourceHeight,c.right*sourceWidth,c.bottom*sourceHeight),Matrix.ScaleToFit.FILL);e.transform(matrix);
         try{service.touch(e);if(lastTouch!=null)lastTouch.recycle();lastTouch=MotionEvent.obtainNoHistory(e);}catch(Exception ignored){}finally{e.recycle();}
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){touchActive=false;if(lastTouch!=null){lastTouch.recycle();lastTouch=null;}}return true;
     }

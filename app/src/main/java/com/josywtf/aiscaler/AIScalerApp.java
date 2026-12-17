@@ -3,6 +3,9 @@ import android.app.Application;
 public final class AIScalerApp extends Application {
     @Override public void onCreate(){
         super.onCreate();
+        android.content.SharedPreferences prefs=Ui.prefs(this);
+        // Full-screen is the new default; user may switch it off after this one-time migration.
+        if(!prefs.getBoolean("fullscreenDefaultV75",false))prefs.edit().putBoolean("stretch",true).putBoolean("fullscreenDefaultV75",true).apply();
         Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
             try{SessionErrors.record(this,thread.getName()+": "+android.util.Log.getStackTraceString(error));}catch(Throwable ignored){}

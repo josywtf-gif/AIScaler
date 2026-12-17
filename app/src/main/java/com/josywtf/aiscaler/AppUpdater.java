@@ -100,8 +100,8 @@ final class AppUpdater {
     void close(){closed=true;worker.shutdownNow();}
     private static final class UpdateButton extends android.widget.TextView {
         private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG);private int progress=-1;
-        UpdateButton(Context c){super(c);setGravity(Gravity.CENTER);setTextSize(15);setTextColor(Ui.TEXT);setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));setBackground(Ui.glass(c,true,30));setClipToOutline(true);setClickable(true);setFocusable(true);Ui.pressMotion(this);}
+        UpdateButton(Context c){super(c);setGravity(Gravity.CENTER);setTextSize(15);setTextColor(Ui.ACTIVE_TEXT);setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));setBackground(Ui.glass(c,true,30));setClipToOutline(true);setClickable(true);setFocusable(true);Ui.pressMotion(this);}
         void setState(String label,int p,boolean enabled){progress=p;setText(label);setEnabled(enabled);invalidate();}
-        @Override protected void onDraw(Canvas c){if(progress>=0){fill.setColor(0xffa64c67);c.drawRect(0,0,getWidth()*Math.min(progress,100)/100f,getHeight(),fill);}super.onDraw(c);}
+        @Override protected void onDraw(Canvas c){if(progress>=0){fill.setColor(0xffbdbdbd);c.drawRect(0,0,getWidth()*Math.min(progress,100)/100f,getHeight(),fill);}super.onDraw(c);}
     }
 }

@@ -10,7 +10,7 @@ import java.nio.FloatBuffer;
 // Detect stable, nearly black borders inside the producer texture, not the output viewport.
 // Runs only with stretch enabled, on a small GPU probe. Ambiguous dark scenes retain the last crop.
 final class ContentCrop {
-    private static final int W=256,H=144;
+    private static final int W=512,H=256;
     private static final String V="attribute vec2 p;attribute vec2 uv;varying vec2 v;void main(){gl_Position=vec4(p,0.,1.);v=uv;}";
     private static final String F="#extension GL_OES_EGL_image_external : require\nprecision mediump float;varying vec2 v;uniform samplerExternalOES image;uniform mat4 m;void main(){gl_FragColor=texture2D(image,(m*vec4(v,0.,1.)).xy);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -65,16 +65,25 @@ final class ContentCrop {
         int n=0;
         for(;n<=limit;n++){
             int coord=reverse?length-1-n:n;
-            int dark=0,bright=0,total=0;
+            int dark=0,total=0;
             for(int i=cross/8;i<cross-cross/8;i++){
                 int x=vertical?coord:i,y=vertical?i:coord,k=(y*W+x)*4;
                 int value=Math.max(pixels.get(k)&255,Math.max(pixels.get(k+1)&255,pixels.get(k+2)&255));
-                if(value<=3)dark++;if(value>=12)bright++;total++;
+                if(value<=8)dark++;total++;
             }
-            if(dark*100<total*98){
-                if(n==0)return bright*100>=total*15?0:-1;
-                return bright*100>=total*15?n:-1;
+            if(dark*100<total*96)break;
+        }
+        if(n>limit)return -1;
+        // A resampled boundary can contain several intermediate dark pixels.
+        // Look a few columns inside the picture rather than testing only the edge.
+        for(int d=0;d<6&&n+d<length;d++){
+            int coord=reverse?length-1-n-d:n+d,bright=0,total=0;
+            for(int i=cross/8;i<cross-cross/8;i++){
+                int x=vertical?coord:i,y=vertical?i:coord,k=(y*W+x)*4;
+                int value=Math.max(pixels.get(k)&255,Math.max(pixels.get(k+1)&255,pixels.get(k+2)&255));
+                if(value>=14)bright++;total++;
             }
+            if(bright*100>=total*15)return n>=2?Math.min(limit,n+1):0;
         }
         return -1;
     }

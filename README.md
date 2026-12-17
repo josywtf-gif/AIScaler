@@ -61,3 +61,5 @@ Experimental Android ARM64 backend uses the MIT lsfg-vk core, with local DXBC-to
 Build: run `bash scripts/fetch-lsfg.sh`, install Android NDK 28.2.13676358 and CMake 3.22.1, then run Gradle. Pinned upstream: https://github.com/AlkaidLab/lsfg-vk-android-legacy/tree/d35751e42ca44e11c46c7c33243faf7f88087081 . Third-party licenses are copied into APK assets. No GPL Android application code is incorporated.
 
 Stretch detects stable embedded black borders and maps touches to the cropped source.
+
+0.7.5 moves Vulkan init, generation and teardown off the display thread; an EGL fence hands completed source writes to the worker. Late pairs are discarded rather than interrupting the original game output. The border detector samples a larger image, recognizes dark transition pixels, and crops at presentation so border changes no longer recreate the Vulkan context. The app defaults to stretch (one-time migration), which remains user-toggleable. The monochrome edge-to-edge main screen uses a translucent gradient header and system bar insets.

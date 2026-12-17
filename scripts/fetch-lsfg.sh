@@ -33,3 +33,24 @@ new="if (!device.has_value()) return;\n    auto result=vkDeviceWaitIdle(device->
 if old in s: p.write_text(s.replace(old,new,1))
 elif new not in s: raise SystemExit("Unexpected upstream waitIdle")
 PY
+
+# Enable supported storage-image features required by the LSFG compute shaders.
+python3 - "$root/framegen/src/core/device.cpp" <<'PY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1]); s=p.read_text()
+old="    const VkDeviceCreateInfo deviceCreateInfo{"
+new="""    VkPhysicalDeviceFeatures supportedFeatures{};
+    vkGetPhysicalDeviceFeatures(*physicalDevice, &supportedFeatures);
+    VkPhysicalDeviceFeatures enabledFeatures{};
+    enabledFeatures.shaderStorageImageExtendedFormats = supportedFeatures.shaderStorageImageExtendedFormats;
+    enabledFeatures.shaderStorageImageReadWithoutFormat = supportedFeatures.shaderStorageImageReadWithoutFormat;
+    enabledFeatures.shaderStorageImageWriteWithoutFormat = supportedFeatures.shaderStorageImageWriteWithoutFormat;
+    const VkDeviceCreateInfo deviceCreateInfo{"""
+if "VkPhysicalDeviceFeatures enabledFeatures{};" not in s:
+    if old not in s: raise SystemExit("Unexpected upstream device")
+    s=s.replace(old,new,1)
+    old2=".ppEnabledExtensionNames = enabledExtensions.data()"
+    if old2 not in s: raise SystemExit("Unexpected upstream features")
+    s=s.replace(old2,old2+",\n        .pEnabledFeatures = &enabledFeatures",1)
+    p.write_text(s)
+PY
