@@ -3,7 +3,7 @@ def keyFile = rootProject.file('signing/dev.jks')
 keyFile.bytes = java.util.Base64.mimeDecoder.decode(rootProject.file('signing/dev.jks.b64').text)
 def ciVersion = providers.gradleProperty('buildNumber').getOrElse('1').toInteger()
 android {
-    buildFeatures { aidl true }
+    buildFeatures { aidl true; buildConfig true }
     namespace 'com.josywtf.aiscaler'
     compileSdk 35
     defaultConfig {
@@ -11,7 +11,7 @@ android {
         minSdk 29
         targetSdk 34
         versionCode = ciVersion
-        versionName '0.2.0'
+        versionName '0.3.0'
     }
     signingConfigs {
         fixedDebug {

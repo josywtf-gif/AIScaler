@@ -8,41 +8,75 @@ import android.os.*;
 import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
+import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
-    private TextView status; private PreviewView preview; private ShizukuPanel shizukuPanel;
-    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{if(preview!=null)preview.refresh();};
+    private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
+    private TextView status, start, left, right;
+    private PreviewView preview;
+    private AppUpdater updater;
+    private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){refresh();main.postDelayed(this,450);}}};
+    private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->{if(preview!=null && ("sharp".equals(k)||"sat".equals(k)||"contrast".equals(k)))preview.refresh();};
+    private final Shizuku.OnBinderReceivedListener received=()->refresh();
+    private final Shizuku.OnBinderDeadListener dead=()->{pendingStart=false;waitingShizuku=false;refresh();};
+    private final Shizuku.OnRequestPermissionResultListener permission=(code,grant)->{if(code==SHIZUKU){waitingShizuku=false;if(grant==PackageManager.PERMISSION_GRANTED&&pendingStart){if(resumed)advance();}else{pendingStart=false;refresh();}}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(Ui.BG);
-        LinearLayout l=Ui.col(this);int pad=Ui.dp(this,20);l.setPadding(pad,pad,pad,pad);scroll.addView(l);setContentView(scroll);
-        l.addView(Ui.text(this,"GPU / IMAGE LAB",12,Ui.ACCENT));Ui.space(l,8);
-        l.addView(Ui.heading(this,"AIScaler",36));
-        l.addView(Ui.text(this,"Улучшение изображения • локально",15,Ui.MUTED));Ui.space(l,22);
-        shizukuPanel=new ShizukuPanel(this,l);Ui.space(l,22);
-        status=Ui.text(this,"",14,Ui.MUTED);l.addView(status);Ui.space(l,8);
-        l.addView(Ui.button(this,"Запустить боковую панель",true,this::startPanel));Ui.space(l,8);
-        l.addView(Ui.button(this,"Остановить панель",false,()->{stopService(new Intent(this,OverlayService.class));status.setText("Панель остановлена");}));Ui.space(l,24);
-        l.addView(Ui.heading(this,"Положение панели",20));Ui.space(l,8);
-        LinearLayout sides=new LinearLayout(this);
-        for(String side:new String[]{"left","right"}){TextView v=Ui.button(this,side.equals("left")?"Слева":"Справа",false,()->{Ui.prefs(this).edit().putString("side",side).apply();updateSide();});sides.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
-        l.addView(sides);sideLabel=Ui.text(this,"",13,Ui.MUTED);l.addView(sideLabel);updateSide();Ui.slider(l,"Высота","position",50,100,"%");Ui.space(l,24);
-        l.addView(Ui.heading(this,"Лаборатория изображения",20));Ui.space(l,6);
-        l.addView(Ui.text(this,Build.VERSION.SDK_INT>=33?"GPU-демо: параметры меняют тестовое изображение, не игру.":"GPU-демо требует Android 13 или новее.",13,Ui.MUTED));Ui.space(l,8);
-        preview=new PreviewView(this);l.addView(preview,new LinearLayout.LayoutParams(-1,Ui.dp(this,180)));Ui.space(l,12);Ui.filters(l);
-        Ui.space(l,20);l.addView(Ui.heading(this,"Генерация кадров",20));
-        l.addView(Ui.text(this,"В разработке • Shizuku вместо MediaProjection; интерполяция пока недоступна",14,Ui.MUTED));Ui.space(l,20);
-        l.addView(Ui.button(this,"Обновления / GitHub",false,()->{Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/josywtf-gif/AIScaler/releases/latest"));try{startActivity(i);}catch(ActivityNotFoundException e){Toast.makeText(this,"Браузер недоступен",Toast.LENGTH_SHORT).show();}}));
-        Ui.space(l,12);l.addView(Ui.text(this,"0.2.0 • Shizuku / Development",12,Ui.MUTED));
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(Ui.BG);
+        LinearLayout l=Ui.col(this);Ui.pad(l,20);scroll.addView(l);setContentView(scroll);
+        LinearLayout header=Ui.row(this);TextView mark=Ui.heading(this,"A",23);mark.setGravity(Gravity.CENTER);mark.setBackground(Ui.bg(this,Ui.PRIMARY,18));header.addView(mark,new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,48)));Ui.horizontalSpace(header,12);
+        LinearLayout names=Ui.col(this);names.addView(Ui.heading(this,"AIScaler",27));names.addView(Ui.text(this,"Графика • Shizuku",12,Ui.MUTED));header.addView(names,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.text(this,BuildConfig.VERSION_NAME,12,Ui.ACCENT));l.addView(header);Ui.space(l,24);
+        LinearLayout hero=Ui.card(l,20);hero.setBackground(Ui.gradient(this,30));hero.addView(Ui.text(this,"УПРАВЛЕНИЕ",11,Ui.ACCENT));Ui.space(hero,9);hero.addView(Ui.heading(this,"Игровая панель",25));Ui.space(hero,8);
+        status=Ui.text(this,"",14,Ui.MUTED);hero.addView(status);Ui.space(hero,18);
+        start=Ui.button(this,"Запустить AIScaler",true,this::toggle);hero.addView(start);Ui.space(l,22);
+        Ui.section(l,"Боковая панель");LinearLayout position=Ui.card(l,16);
+        position.addView(Ui.heading(this,"Расположение",17));Ui.space(position,5);position.addView(Ui.text(this,"Свайп от ручки к центру",13,Ui.MUTED));Ui.space(position,12);
+        LinearLayout sides=Ui.row(this);left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,8);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота","position",50,100,"%");Ui.space(l,22);
+        Ui.section(l,"Изображение");LinearLayout image=Ui.card(l,16);image.addView(Ui.heading(this,"Настройки обработки",17));Ui.space(image,5);image.addView(Ui.text(this,"Предпросмотр • игровой движок пока не подключён",12,Ui.MUTED));Ui.space(image,12);
+        if(Build.VERSION.SDK_INT>=33){preview=new PreviewView(this);image.addView(preview,new LinearLayout.LayoutParams(-1,Ui.dp(this,116)));Ui.space(image,15);}
+        Ui.filters(image);image.addView(Ui.button(this,"По умолчанию",false,()->Ui.reset(this)));Ui.space(l,22);
+        Ui.section(l,"Приложение");LinearLayout updates=Ui.card(l,16);LinearLayout updateHeader=Ui.row(this);updateHeader.addView(Ui.heading(this,"Обновления",17),new LinearLayout.LayoutParams(0,-2,1));updateHeader.addView(Ui.text(this,"Сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updates.addView(updateHeader);Ui.space(updates,12);
+        updater=new AppUpdater(this,updates);Ui.space(l,16);
+        TextView foot=Ui.text(this,"AIScaler  •  Development",11,Ui.MUTED);foot.setGravity(Gravity.CENTER);l.addView(foot);
+        if(b!=null){pendingStart=b.getBoolean("pendingStart");waitingOverlay=b.getBoolean("waitingOverlay");waitingShizuku=b.getBoolean("waitingShizuku");updater.restore(b);}
+        Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);Shizuku.addRequestPermissionResultListener(permission);refresh();
     }
-    private TextView sideLabel;
-    private void updateSide(){sideLabel.setText("Выбрано: "+("left".equals(Ui.prefs(this).getString("side","right"))?"слева":"справа"));}
-    @Override protected void onResume(){super.onResume();if(shizukuPanel!=null)shizukuPanel.refresh();Ui.prefs(this).registerOnSharedPreferenceChangeListener(listener);preview.refresh();status.setText(!Settings.canDrawOverlays(this)?"Нужно разрешение поверх приложений":OverlayService.running?"Панель активна":"Панель готова к запуску");}
-    @Override protected void onPause(){Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);super.onPause();}
-    @Override protected void onDestroy(){if(shizukuPanel!=null)shizukuPanel.close();super.onDestroy();}
-    private void startPanel(){
-        if(!Settings.canDrawOverlays(this)){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(ActivityNotFoundException e){Toast.makeText(this,"Откройте разрешение в настройках Android",Toast.LENGTH_LONG).show();}return;}
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},42);}
-        try{startForegroundService(new Intent(this,OverlayService.class));status.setText("Запуск панели");}catch(RuntimeException e){status.setText("Не удалось запустить панель");}
+    private void setSide(String side){Ui.prefs(this).edit().putString("side",side).apply();updateSide();}
+    private void updateSide(){boolean isLeft="left".equals(Ui.prefs(this).getString("side","right"));Ui.styleButton(left,isLeft);Ui.styleButton(right,!isLeft);}
+    static boolean authorized(){try{return Shizuku.pingBinder()&&!Shizuku.isPreV11()&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED&&Shizuku.getUid()==2000;}catch(RuntimeException e){return false;}}
+    private void refresh(){
+        if(status==null)return;
+        String s;
+        try{if(!Shizuku.pingBinder())s="Shizuku не запущен";else if(Shizuku.isPreV11())s="Обновите Shizuku";else if(Shizuku.getUid()!=2000)s="Нужен режим ADB";else if(!authorized())s="Требуется разрешение Shizuku";else s="Shizuku подключён • ADB";}catch(RuntimeException e){s="Shizuku недоступен";}
+        if(OverlayService.running)s+="\nПанель активна";
+        else if(OverlayService.connecting)s+="\nПодключение…";
+        else if(OverlayService.error!=null)s+="\n"+OverlayService.error;
+        status.setText(s);
+        String label=OverlayService.running||OverlayService.connecting?"Остановить AIScaler":pendingStart?"Подключение…":"Запустить AIScaler";
+        if(!label.contentEquals(start.getText()))start.setText(label);
     }
+    private void toggle(){
+        if(OverlayService.running||OverlayService.connecting){pendingStart=false;stopService(new Intent(this,OverlayService.class));refresh();return;}
+        if(waitingOverlay||waitingShizuku)return;
+        pendingStart=true;OverlayService.error=null;advance();
+    }
+    private void advance(){
+        if(!pendingStart||!resumed||waitingOverlay||waitingShizuku)return;
+        try{
+            if(!Shizuku.pingBinder()||Shizuku.isPreV11()){pendingStart=false;Toast.makeText(this,"Запустите актуальный Shizuku через беспроводную отладку",Toast.LENGTH_LONG).show();refresh();return;}
+            if(Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED){waitingShizuku=true;Shizuku.requestPermission(SHIZUKU);return;}
+            if(Shizuku.getUid()!=2000){pendingStart=false;refresh();return;}
+            if(!Settings.canDrawOverlays(this)){waitingOverlay=true;startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())),OVERLAY);return;}
+            pendingStart=false;startForegroundService(new Intent(this,OverlayService.class));
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);
+        }catch(RuntimeException e){pendingStart=false;waitingOverlay=false;waitingShizuku=false;Toast.makeText(this,"Не удалось запустить AIScaler",Toast.LENGTH_LONG).show();}
+        refresh();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
+    @Override protected void onResume(){super.onResume();resumed=true;Ui.prefs(this).registerOnSharedPreferenceChangeListener(listener);if(preview!=null)preview.refresh();refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
+    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);super.onPause();}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putBoolean("pendingStart",pendingStart);b.putBoolean("waitingOverlay",waitingOverlay);b.putBoolean("waitingShizuku",waitingShizuku);if(updater!=null)updater.save(b);}
+    @Override protected void onDestroy(){Shizuku.removeBinderReceivedListener(received);Shizuku.removeBinderDeadListener(dead);Shizuku.removeRequestPermissionResultListener(permission);if(updater!=null)updater.close();super.onDestroy();}
 }

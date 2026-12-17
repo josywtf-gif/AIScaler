@@ -1,27 +1,41 @@
 package com.josywtf.aiscaler;
 import android.content.*;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.*;
 import android.view.*;
 import android.widget.*;
 
 final class Ui {
-    static final int BG=0xff101210, CARD=0xff202620, ACCENT=0xffb8f56a, TEXT=0xfff0f3ef, MUTED=0xffa4afa4;
+    static final int BG=0xff100d11, CARD=0xff201a20, INNER=0xff2b2229, ACCENT=0xffc76a87, PRIMARY=0xff823449, TEXT=0xfff8eff3, MUTED=0xffc3b0bb, LINE=0xff49343e;
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable bg(Context c,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;}
+    static GradientDrawable outlined(Context c,int color,int radius){GradientDrawable d=bg(c,color,radius);d.setStroke(dp(c,1),LINE);return d;}
+    static GradientDrawable gradient(Context c,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff492332,0xff271b25,0xff201a20});d.setCornerRadius(dp(c,radius));return d;}
     static LinearLayout col(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
-    static TextView text(Context c,String s,int sp,int color){TextView t=new TextView(c);t.setText(s);t.setTextSize(sp);t.setTextColor(color);return t;}
-    static TextView heading(Context c,String s,int sp){TextView t=text(c,s,sp,TEXT);t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    static void pad(View v,int n){int p=dp(v.getContext(),n);v.setPadding(p,p,p,p);}
+    static LinearLayout card(LinearLayout parent,int padding){Context c=parent.getContext();LinearLayout l=col(c);l.setBackground(bg(c,CARD,26));pad(l,padding);parent.addView(l,new LinearLayout.LayoutParams(-1,-2));return l;}
+    static TextView text(Context c,String s,int sp,int color){TextView t=new TextView(c);t.setText(s);t.setTextSize(sp);t.setTextColor(color);t.setIncludeFontPadding(false);t.setLineSpacing(dp(c,2),1f);return t;}
+    static TextView heading(Context c,String s,int sp){TextView t=text(c,s,sp,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
     static void space(LinearLayout l,int n){View v=new View(l.getContext());l.addView(v,new LinearLayout.LayoutParams(1,dp(l.getContext(),n)));}
-    static TextView button(Context c,String s,boolean primary,Runnable action){TextView t=heading(c,s,15);t.setGravity(Gravity.CENTER);t.setTextColor(primary?BG:TEXT);t.setBackground(bg(c,primary?ACCENT:CARD,16));t.setPadding(dp(c,12),dp(c,14),dp(c,12),dp(c,14));t.setClickable(true);t.setFocusable(true);t.setOnClickListener(v->action.run());return t;}
+    static void horizontalSpace(LinearLayout l,int n){l.addView(new View(l.getContext()),new LinearLayout.LayoutParams(dp(l.getContext(),n),1));}
+    static void section(LinearLayout l,String title){TextView t=heading(l.getContext(),title,15);t.setTextColor(MUTED);l.addView(t);space(l,10);}
+    static void styleButton(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(TEXT);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,selected?PRIMARY:INNER,22),null));}
+    static TextView button(Context c,String s,boolean primary,Runnable action){TextView t=heading(c,s,15);t.setGravity(Gravity.CENTER);styleButton(t,primary);t.setPadding(dp(c,12),dp(c,12),dp(c,12),dp(c,12));t.setMinHeight(dp(c,50));t.setClickable(true);t.setFocusable(true);t.setOnClickListener(v->action.run());return t;}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("settings",Context.MODE_PRIVATE);}
     static void slider(LinearLayout l,String title,String key,int def,int max,String suffix){
-        Context c=l.getContext();SharedPreferences p=prefs(c);TextView label=text(c,"",14,TEXT);l.addView(label);
-        SeekBar bar=new SeekBar(c);bar.setMax(max);bar.setProgress(p.getInt(key,def));bar.setProgressTintList(ColorStateList.valueOf(ACCENT));bar.setThumbTintList(ColorStateList.valueOf(ACCENT));l.addView(bar);
-        label.setText(title+"   "+bar.getProgress()+suffix);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean user){label.setText(title+"   "+v+suffix);if(user)p.edit().putInt(key,v).apply();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        Context c=l.getContext();SharedPreferences p=prefs(c);
+        LinearLayout row=row(c);TextView label=text(c,title,14,TEXT), value=heading(c,"",14);value.setTextColor(ACCENT);
+        row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(value);l.addView(row);
+        SeekBar bar=new SeekBar(c);bar.setMax(max);bar.setProgress(Math.max(0,Math.min(max,p.getInt(key,def))));
+        bar.setProgressTintList(ColorStateList.valueOf(ACCENT));bar.setProgressBackgroundTintList(ColorStateList.valueOf(LINE));bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        bar.setPadding(dp(c,8),0,dp(c,8),0);bar.setContentDescription(title);l.addView(bar,new LinearLayout.LayoutParams(-1,dp(c,44)));
+        value.setText(bar.getProgress()+suffix);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(v+suffix);if(user)p.edit().putInt(key,v).apply();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=settings.getInt(key,def);if(bar.getProgress()!=v)bar.setProgress(v);}};
+        bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(p.getInt(key,def));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
     static void filters(LinearLayout l){slider(l,"Резкость","sharp",30,100,"%");slider(l,"Насыщенность","sat",100,200,"%");slider(l,"Контраст","contrast",100,200,"%");}
+    static void reset(Context c){prefs(c).edit().putInt("sharp",30).putInt("sat",100).putInt("contrast",100).apply();}
 }
