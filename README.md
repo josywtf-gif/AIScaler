@@ -52,3 +52,8 @@ Offline-first Android spatial upscaling project, Adreno-first; no MediaProjectio
 
 ## Build and update
 JDK 17, Gradle 8.9, Android SDK 35. gradle :app:assembleDebug. CI reuses installed SDK, Gradle cache and debug APK only; public fixed debug certificate and increasing versionCode retained. In-app updater checks GitHub Releases, validates version/package/signature, downloads and opens Android installer. Public development key is not a security boundary; trust official project releases.
+
+
+### Lossless Scaling integration status
+
+0.7.3 adds private, user-selected `Lossless.dll` import with preliminary PE/DXBC validation. It does not execute the Windows DLL and does not bundle it. **LSFG Vulkan execution is not implemented yet**; the existing experimental OpenGL generator remains separate. Native integration requires the Android-compatible LSFG Vulkan pipeline, user-provided shader extraction and DXBC-to-SPIR-V translation, hardware-buffer capture/output and driver validation. See https://github.com/AlkaidLab/lsfg-vk-android-legacy (MIT core) and https://github.com/FrankBarretta/LSFG-Android (GPL application; do not copy code without meeting its license). Stretch detects stable embedded black borders with a small periodic GPU probe and maps touches to the cropped source.
