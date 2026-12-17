@@ -25,3 +25,11 @@ new="if (!device.has_value()) { instance.reset(); return; }\n\n    vkDeviceWaitI
 if old in s: p.write_text(s.replace(old,new,1))
 elif new not in s: raise SystemExit("Unexpected upstream finalize")
 PY
+python3 - "$root/framegen/v3.1_src/lsfg.cpp" <<'PY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1]); s=p.read_text()
+old="if (!device.has_value()) return;\n    vkDeviceWaitIdle(device->device.handle());"
+new="if (!device.has_value()) return;\n    auto result=vkDeviceWaitIdle(device->device.handle());\n    if(result!=VK_SUCCESS) throw LSFG::vulkan_error(result, \"Vulkan device wait failed\");"
+if old in s: p.write_text(s.replace(old,new,1))
+elif new not in s: raise SystemExit("Unexpected upstream waitIdle")
+PY

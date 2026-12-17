@@ -23,7 +23,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private SurfaceTexture texture;private Surface surface;
     private int program,tex,position,uv,transform,quality,sat,step;
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
-    private LsfgInterpolator interpolation;private int lastMode,lastTarget,slots=1,lastSlot=-1;private long pairStart,sourceId,lastOriginal=-1;private double period=33_333_333.;private final FrameGeneration.Cadence cadence=new FrameGeneration.Cadence();
+    private LsfgInterpolator interpolation;private int lastMode,lastTarget,slots=1,lastSlot=-1;private long pairStart,sourceId,lastOriginal=-1,desiredSince;private int pendingMultiplier;private double period=33_333_333.;private final FrameGeneration.Cadence cadence=new FrameGeneration.Cadence();
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed;private volatile int displayCap=60;private volatile boolean generationFault;
     boolean needsPulse(long now){return now+3_000_000L>=nextAllowed&&(pending.get()||now+3_000_000L>=nextDue);}
     void displayCap(int cap){displayCap=Math.max(1,cap);}
@@ -92,6 +92,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 try{
                     if(!LosslessFile.present(view.getContext()))throw new IllegalStateException("Добавьте Lossless.dll в настройках");
                     int desired=FrameGeneration.nativeMultiplier(mode,period,cap);
+                    if(desired!=pendingMultiplier){pendingMultiplier=desired;desiredSince=now;}
+                    if(fresh&&interpolation!=null&&desired!=interpolation.multiplier()&&now-desiredSince>1_500_000_000L){interpolation.release();interpolation=null;lastSlot=-1;}
                     if(interpolation==null){
                         interpolation=new LsfgInterpolator();
                         interpolation.ensure(LosslessFile.file(view.getContext()).getAbsolutePath(),sourceWidth,sourceHeight,desired);
@@ -116,7 +118,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         else{long id=slot==0?sourceId-1:sourceId;if(id!=lastOriginal){lastOriginal=id;outputCount++;}}
                         lastSlot=slot;
                         long interval=Math.max(1_000_000_000L/cap,(long)(period/slots));
-                        nextAllowed=System.nanoTime()+Math.max(1,interval-3_000_000L);
+                        nextAllowed=slot<slots?pairStart+interval*slot:0;
                     }
                     nextDue=slot<slots?pairStart+(long)(period*slot/slots):Long.MAX_VALUE;
                     report();return;
@@ -137,7 +139,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         }catch(RuntimeException e){valid=false;listener.error("GPU: "+e.getMessage());}
     }
     private void report(){long now=SystemClock.elapsedRealtime();long elapsed=now-since;if(elapsed>=1000){listener.frame(Math.round(count*1000f/elapsed),Math.round(outputCount*1000f/elapsed),Math.round(generatedCount*1000f/elapsed));count=outputCount=generatedCount=0;since=now;}}
-    private void resetTiming(){count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=-1;sourceId=0;lastSlot=-1;nextDue=Long.MAX_VALUE;nextAllowed=0;period=33_333_333.;lastMode=lastTarget=0;cadence.reset();}
+    private void resetTiming(){count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=-1;sourceId=0;lastSlot=-1;nextDue=Long.MAX_VALUE;nextAllowed=0;period=33_333_333.;lastMode=lastTarget=pendingMultiplier=0;desiredSince=0;cadence.reset();}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     void prepareResize(int w,int h){
         resizing=true;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;

@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 namespace {
 using Bytes=std::vector<uint8_t>;
 using Resources=std::map<uint32_t,Bytes>;
@@ -40,7 +41,14 @@ std::string str(JNIEnv* e,jstring s){
   const char* p=e->GetStringUTFChars(s,nullptr);if(!p)throw std::runtime_error("Invalid DLL path");
   std::string r(p);e->ReleaseStringUTFChars(s,p);return r;
 }
+std::mutex shaderMutex;
+Shaders cachedShaders;
+struct stat cachedStat{};
 Shaders readShaders(const std::string& path){
+  std::lock_guard<std::mutex> guard(shaderMutex);
+  struct stat st{};
+  if(stat(path.c_str(),&st)!=0||st.st_size<=0||st.st_size>64LL*1024*1024)throw std::runtime_error("Missing or invalid Lossless.dll");
+  if(!cachedShaders.empty()&&st.st_dev==cachedStat.st_dev&&st.st_ino==cachedStat.st_ino&&st.st_size==cachedStat.st_size&&st.st_mtim.tv_sec==cachedStat.st_mtim.tv_sec&&st.st_mtim.tv_nsec==cachedStat.st_mtim.tv_nsec)return cachedShaders;
   std::unique_ptr<peparse::parsed_pe,decltype(&peparse::DestructParsedPE)> pe(peparse::ParsePEFromFile(path.c_str()),peparse::DestructParsedPE);
   if(!pe)throw std::runtime_error("Invalid Lossless.dll");
   Resources raw;peparse::IterRsrc(pe.get(),collect,&raw);
@@ -54,6 +62,7 @@ Shaders readShaders(const std::string& path){
     }
     result.emplace(name,converted.at(id));
   }
+  cachedShaders=result;cachedStat=st;
   return result;
 }
 void fail(JNIEnv* e,const char* m){jclass c=e->FindClass("java/lang/IllegalStateException");if(c)e->ThrowNew(c,m);}
@@ -109,6 +118,7 @@ struct Session {
     glBindFramebuffer(GL_FRAMEBUFFER,0);glFinish();
     std::lock_guard<std::mutex> lock(coreMutex);
     if(coreActive)throw std::runtime_error("Another LSFG context is active");
+    if(volkInitialize()!=VK_SUCCESS||!vkCreateInstance)throw std::runtime_error("Vulkan loader unavailable");
     coreActive=true;ownsCore=true;
     LSFG_3_1::initialize(0x1463ABAC,false,1.0f,n,[this](const std::string& name){
       auto it=shaders.find(name);if(it==shaders.end())throw std::runtime_error("Missing shader "+name);return it->second;
