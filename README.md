@@ -1,6 +1,10 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.7.2 — UI motion
+- Animated capsule indicator shared by bottom navigation, handle-side selection and generation options; stretch while moving and settle into the selected segment.
+- Fade/slide page transitions, spring-like eased button press/release, and overlay fade/scale/slide. Native animations respect system animator settings. No changes to frame generation, capture, input or quality shaders.
+
 ## 0.7.1 — independent generation modes
 - One shared mode: Off, 2x, 3x, 4x, 60 FPS, or 120 FPS. The two rows are mutually exclusive. Multipliers are not capped by the previous 60/120 preference, only physical refresh rate. Fixed target modes automatically choose intermediate counts without the 4x multiplier cap; fractional ratios alternate neighboring counts. Fixed target requests the selected refresh rate; multipliers request the highest supported refresh rate at the current resolution.
 - The new mode defaults to Off when upgrading; legacy separate preferences are ignored. Real output remains limited by capture timing, GPU throughput and display refresh. No capture, sharpening, input or shader changes.

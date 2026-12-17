@@ -14,7 +14,7 @@ public final class MainActivity extends Activity {
     private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
     private TextView status, start, left, right;
     private LinearLayout homePage,settingsPage;
-    private TextView homeTab,settingsTab;private int selectedTab;
+    private TextView homeTab,settingsTab;private LiquidSegments navigation,sideSegments;private int selectedTab=-1;
     private AppUpdater updater;
     private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -38,23 +38,33 @@ public final class MainActivity extends Activity {
         TextView hint=Ui.text(this,"Откройте игру и включите обработку свайпом от боковой ручки.",13,Ui.MUTED);hint.setGravity(Gravity.CENTER);hero.addView(hint);
         Ui.section(settingsPage,"Боковая панель");LinearLayout position=Ui.card(settingsPage,16);
         position.addView(Ui.heading(this,"Сторона экрана",15));Ui.space(position,10);
-        LinearLayout sides=Ui.row(this);sides.setBackground(Ui.bg(this,Ui.BG,30));Ui.pad(sides,4);
+        LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
         left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
         sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Приложение");LinearLayout updates=Ui.card(settingsPage,16);
         LinearLayout updateHeader=Ui.row(this);LinearLayout version=Ui.col(this);version.addView(Ui.heading(this,"Обновления",17));Ui.space(version,4);version.addView(Ui.text(this,"Версия "+BuildConfig.VERSION_NAME+" • сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updateHeader.addView(version,new LinearLayout.LayoutParams(0,-2,1));updates.addView(updateHeader);Ui.space(updates,14);updater=new AppUpdater(this,updates);
         String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.space(settingsPage,20);Ui.section(settingsPage,"Диагностика");LinearLayout report=Ui.card(settingsPage,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,10);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(report,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);report.setVisibility(View.GONE);}));}
-        Ui.space(shell,12);LinearLayout tabs=Ui.row(this);tabs.setBackground(Ui.glass(this,false,36));Ui.pad(tabs,5);
+        Ui.space(shell,12);LiquidSegments tabs=new LiquidSegments(this);navigation=tabs;
         homeTab=Ui.button(this,"Главная",false,()->selectTab(0));settingsTab=Ui.button(this,"Настройки",false,()->selectTab(1));homeTab.setMinHeight(Ui.dp(this,44));settingsTab.setMinHeight(Ui.dp(this,44));tabs.addView(homeTab,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(tabs,5);tabs.addView(settingsTab,new LinearLayout.LayoutParams(0,-2,1));shell.addView(tabs);
         if(b!=null){pendingStart=b.getBoolean("pendingStart");waitingOverlay=b.getBoolean("waitingOverlay");waitingShizuku=b.getBoolean("waitingShizuku");updater.restore(b);}
         selectTab(b==null?0:b.getInt("tab",0));
         Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);Shizuku.addRequestPermissionResultListener(permission);refresh();
     }
     private LinearLayout page(FrameLayout parent){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=Ui.col(this);content.setPadding(Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,10));scroll.addView(content);parent.addView(scroll,new FrameLayout.LayoutParams(-1,-1));return content;}
-    private void selectTab(int tab){selectedTab=tab==1?1:0;((View)homePage.getParent()).setVisibility(selectedTab==0?View.VISIBLE:View.GONE);((View)settingsPage.getParent()).setVisibility(selectedTab==1?View.VISIBLE:View.GONE);Ui.styleTab(homeTab,selectedTab==0);Ui.styleTab(settingsTab,selectedTab==1);}
+    private void selectTab(int tab){
+        int next=tab==1?1:0,old=selectedTab;if(old==next)return;selectedTab=next;
+        View incoming=(View)(next==0?homePage:settingsPage).getParent();
+        View outgoing=(View)(next==0?settingsPage:homePage).getParent();
+        outgoing.animate().cancel();outgoing.setVisibility(View.GONE);outgoing.setAlpha(1f);outgoing.setTranslationX(0f);
+        incoming.animate().cancel();incoming.setVisibility(View.VISIBLE);
+        boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();
+        incoming.setAlpha(animate?0f:1f);incoming.setTranslationX(animate&&old>=0?Ui.dp(this,next>old?18:-18):0f);
+        incoming.animate().alpha(1f).translationX(0f).setDuration(240).setInterpolator(Ui.EASE).start();
+        Ui.segmentLabel(homeTab,next==0);Ui.segmentLabel(settingsTab,next==1);navigation.select(next==0?homeTab:settingsTab,old>=0);
+    }
     @Override public void onBackPressed(){if(selectedTab==1)selectTab(0);else super.onBackPressed();}
     private void setSide(String side){Ui.prefs(this).edit().putString("side",side).apply();updateSide();}
-    private void updateSide(){boolean isLeft="left".equals(Ui.prefs(this).getString("side","right"));Ui.styleTab(left,isLeft);Ui.styleTab(right,!isLeft);}
+    private void updateSide(){boolean isLeft="left".equals(Ui.prefs(this).getString("side","right"));Ui.segmentLabel(left,isLeft);Ui.segmentLabel(right,!isLeft);sideSegments.select(isLeft?left:right,true);}
     static boolean authorized(){try{return Shizuku.pingBinder()&&!Shizuku.isPreV11()&&Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED&&Shizuku.getUid()==2000;}catch(RuntimeException e){return false;}}
     private void refresh(){
         if(status==null)return;

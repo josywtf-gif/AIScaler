@@ -1,5 +1,7 @@
 package com.josywtf.aiscaler;
 import android.content.*;
+import android.animation.*;
+import android.view.animation.PathInterpolator;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.*;
@@ -8,6 +10,7 @@ import android.widget.*;
 
 final class Ui {
     static final int BG=0xff100d11, CARD=0xff201a20, INNER=0xff2b2229, ACCENT=0xffc76a87, PRIMARY=0xff823449, TEXT=0xfff8eff3, MUTED=0xffc3b0bb, LINE=0xff49343e;
+    static final PathInterpolator EASE=new PathInterpolator(.2f,.75f,.2f,1f);
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable bg(Context c,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;}
     static GradientDrawable outlined(Context c,int color,int radius){GradientDrawable d=bg(c,color,radius);d.setStroke(dp(c,1),LINE);return d;}
@@ -29,7 +32,20 @@ final class Ui {
     static void section(LinearLayout l,String title){TextView t=heading(l.getContext(),title,15);t.setTextColor(MUTED);l.addView(t);space(l,10);}
     static void styleButton(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(TEXT);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),glass(c,selected,30),null));}
     static void styleTab(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(selected?TEXT:MUTED);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),selected?glass(c,true,26):bg(c,0x00000000,26),bg(c,0xffffffff,26)));t.setSelected(selected);}
-    static TextView button(Context c,String s,boolean primary,Runnable action){TextView t=heading(c,s,15);t.setGravity(Gravity.CENTER);styleButton(t,primary);t.setPadding(dp(c,12),dp(c,12),dp(c,12),dp(c,12));t.setMinHeight(dp(c,50));t.setClickable(true);t.setFocusable(true);t.setOnClickListener(v->action.run());return t;}
+    static void segmentLabel(TextView t,boolean selected){
+        Context c=t.getContext();t.setTextColor(selected?TEXT:MUTED);
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x24ffffff),bg(c,0x00000000,26),bg(c,0xffffffff,26)));t.setSelected(selected);
+    }
+    static void pressMotion(View v){
+        StateListAnimator states=new StateListAnimator();
+        states.addState(new int[]{android.R.attr.state_enabled,android.R.attr.state_pressed},scale(v,.95f,90));
+        states.addState(new int[]{},scale(v,1f,180));
+        v.setStateListAnimator(states);
+    }
+    private static Animator scale(View v,float value,long duration){
+        AnimatorSet set=new AnimatorSet();set.playTogether(ObjectAnimator.ofFloat(v,View.SCALE_X,value),ObjectAnimator.ofFloat(v,View.SCALE_Y,value));set.setDuration(duration);set.setInterpolator(EASE);return set;
+    }
+    static TextView button(Context c,String s,boolean primary,Runnable action){TextView t=heading(c,s,15);t.setGravity(Gravity.CENTER);styleButton(t,primary);t.setPadding(dp(c,12),dp(c,12),dp(c,12),dp(c,12));t.setMinHeight(dp(c,50));t.setClickable(true);t.setFocusable(true);t.setOnClickListener(v->action.run());pressMotion(t);return t;}
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("settings",Context.MODE_PRIVATE);}
     static void slider(LinearLayout l,String title,String key,int def,int max,String suffix){slider(l,title,key,def,0,max,suffix);}
     static void slider(LinearLayout l,String title,String key,int def,int min,int max,String suffix){
@@ -62,8 +78,8 @@ final class Ui {
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
         Context c=l.getContext();SharedPreferences p=prefs(c);l.addView(heading(c,title,14));space(l,8);
-        LinearLayout row=row(c);row.setBackground(bg(c,BG,28));pad(row,4);TextView[] buttons=new TextView[values.length];
-        Runnable sync=()->{int chosen=p.getInt(key,def);for(int i=0;i<values.length;i++)if(buttons[i]!=null)styleTab(buttons[i],chosen==values[i]);};
+        LiquidSegments row=new LiquidSegments(c);TextView[] buttons=new TextView[values.length];
+        Runnable sync=()->{int chosen=p.getInt(key,def);View selected=null;for(int i=0;i<values.length;i++)if(buttons[i]!=null){boolean active=chosen==values[i];segmentLabel(buttons[i],active);if(active)selected=buttons[i];}row.select(selected,true);};
         for(int i=0;i<values.length;i++){final int value=values[i];TextView button=button(c,names[i],false,()->{p.edit().putInt(key,value).apply();sync.run();});button.setTextSize(13);button.setMinHeight(dp(c,38));button.setPadding(dp(c,4),dp(c,8),dp(c,4),dp(c,8));buttons[i]=button;if(i>0)horizontalSpace(row,3);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));}
         l.addView(row);SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))sync.run();};
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
