@@ -5,3 +5,6 @@ local.properties
 .idea/
 *.iml
 /signing/dev.jks
+
+/third_party/
+/app/src/main/assets/third_party_licenses/

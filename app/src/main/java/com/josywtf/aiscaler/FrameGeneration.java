@@ -8,13 +8,14 @@ final class FrameGeneration {
     }
     static boolean fixed(int mode){return mode==60||mode==120;}
     static int cap(int mode,int displayHz){return Math.max(1,fixed(mode)?Math.min(mode,displayHz):displayHz);}
+    static int nativeMultiplier(int mode,double period,int cap){return fixed(mode)?(mode==60?3:4):Math.max(2,Math.min(4,mode));}
     // Fractional target ratios alternate adjacent counts rather than imposing a multiplier.
     static final class Cadence {
         private double carry=.5;
         void reset(){carry=.5;}
         int slots(int mode,double period,int cap){
             double ratio=period*cap/1_000_000_000.0;
-            double desired=Math.max(1.,Math.min(fixed(mode)?18.:Math.max(1,mode),ratio));
+            double desired=Math.max(1.,Math.min(fixed(mode)?4.:Math.max(1,mode),ratio));
             double total=desired+carry;
             int slots=(int)Math.floor(total+1e-8);
             carry=Math.max(0.,Math.min(.999999,total-slots));

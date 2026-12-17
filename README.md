@@ -54,6 +54,10 @@ Offline-first Android spatial upscaling project, Adreno-first; no MediaProjectio
 JDK 17, Gradle 8.9, Android SDK 35. gradle :app:assembleDebug. CI reuses installed SDK, Gradle cache and debug APK only; public fixed debug certificate and increasing versionCode retained. In-app updater checks GitHub Releases, validates version/package/signature, downloads and opens Android installer. Public development key is not a security boundary; trust official project releases.
 
 
-### Lossless Scaling integration status
+### Lossless Scaling (LSFG 3.1)
 
-0.7.3 adds private, user-selected `Lossless.dll` import with preliminary PE/DXBC validation. It does not execute the Windows DLL and does not bundle it. **LSFG Vulkan execution is not implemented yet**; the existing experimental OpenGL generator remains separate. Native integration requires the Android-compatible LSFG Vulkan pipeline, user-provided shader extraction and DXBC-to-SPIR-V translation, hardware-buffer capture/output and driver validation. See https://github.com/AlkaidLab/lsfg-vk-android-legacy (MIT core) and https://github.com/FrankBarretta/LSFG-Android (GPL application; do not copy code without meeting its license). Stretch detects stable embedded black borders with a small periodic GPU probe and maps touches to the cropped source.
+Experimental Android ARM64 backend uses the MIT lsfg-vk core, with local DXBC-to-SPIR-V translation from the user's own Lossless.dll (never bundled). GPU frames are shared through AHardwareBuffer between OpenGL ES and Vulkan. Select the DLL in Settings before enabling generation. A native initialization error disables generation and leaves the original game output active. Actual performance and device compatibility need hardware tests.
+
+Build: run `bash scripts/fetch-lsfg.sh`, install Android NDK 28.2.13676358 and CMake 3.22.1, then run Gradle. Pinned upstream: https://github.com/AlkaidLab/lsfg-vk-android-legacy/tree/d35751e42ca44e11c46c7c33243faf7f88087081 . Third-party licenses are copied into APK assets. No GPL Android application code is incorporated.
+
+Stretch detects stable embedded black borders and maps touches to the cropped source.
