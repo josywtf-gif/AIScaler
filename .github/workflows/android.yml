@@ -41,7 +41,7 @@ jobs:
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.1.0-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.2.0-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
@@ -55,5 +55,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --target "$GITHUB_SHA" --title "AIScaler 0.1.0 / $TAG" --notes "Development build: overlay controls and GPU demo. No game frame generation yet."
+            gh release create "$TAG" AIScaler-*.apk --target "$GITHUB_SHA" --title "AIScaler 0.2.0 / $TAG" --notes "Development build: Shizuku capture probe, overlay controls and GPU demo. No game frame generation yet."
           fi
