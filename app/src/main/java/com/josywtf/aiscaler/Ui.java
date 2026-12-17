@@ -32,8 +32,10 @@ final class Ui {
         SeekBar bar=new SeekBar(c);bar.setMin(min);bar.setMax(max);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));
         bar.setProgressTintList(ColorStateList.valueOf(ACCENT));bar.setProgressBackgroundTintList(ColorStateList.valueOf(LINE));bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
         bar.setPadding(dp(c,8),0,dp(c,8),0);bar.setContentDescription(title);l.addView(bar,new LinearLayout.LayoutParams(-1,dp(c,44)));
-        value.setText(bar.getProgress()+suffix);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(v+suffix);if(user)p.edit().putInt(key,v).apply();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        boolean stepped="qualityLevel".equals(key);
+        if(stepped){bar.setKeyProgressIncrement(1);GradientDrawable tick=bg(c,MUTED,3);tick.setSize(dp(c,4),dp(c,4));bar.setTickMark(tick);}
+        value.setText(stepped?ImageQuality.levelLabel(bar.getProgress()):bar.getProgress()+suffix);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(stepped?ImageQuality.levelLabel(v):v+suffix);if(user)p.edit().putInt(key,v).apply();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=ImageQuality.clamp(settings.getInt(key,def),min,max);if(bar.getProgress()!=v)bar.setProgress(v);}};
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
@@ -53,6 +55,11 @@ final class Ui {
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();stretch.setChecked(p.getBoolean("stretch",false));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
         sync.run();space(l,8);
     }
-    static void filters(LinearLayout l){slider(l,"Качество","quality",100,ImageQuality.MIN,ImageQuality.MAX,"%");l.addView(text(l.getContext(),"100% — базовое качество, выше — усиление деталей.",11,MUTED));space(l,8);slider(l,"Насыщенность","sat",100,200,"%");}
-    static void reset(Context c){prefs(c).edit().putInt("scaleMode",1).putBoolean("stretch",false).putInt("quality",100).putInt("sat",100).remove("sharp").remove("contrast").apply();}
+    static void filters(LinearLayout l){
+        slider(l,"Качество","qualityLevel",0,ImageQuality.MIN,ImageQuality.MAX,"");
+        Context c=l.getContext();LinearLayout labels=row(c);labels.setPadding(dp(c,8),0,dp(c,8),0);
+        for(int i=0;i<=5;i++){TextView label=text(c,ImageQuality.levelLabel(i),11,MUTED);label.setGravity(Gravity.CENTER);labels.addView(label,new LinearLayout.LayoutParams(0,-2,1));}
+        l.addView(labels);space(l,10);slider(l,"Насыщенность","sat",100,200,"%");
+    }
+    static void reset(Context c){prefs(c).edit().putInt("scaleMode",1).putBoolean("stretch",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
 }

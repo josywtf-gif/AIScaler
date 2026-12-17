@@ -31,13 +31,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         "for(int j=-1;j<=2;j++){for(int i=-1;i<=2;i++){vec2 off=vec2(float(i),float(j));c+=fetch((base+off+0.5)*uStep)*weight(float(i)-f.x)*weight(float(j)-f.y);}}return c;}"+
         "float lum(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}"+
         "void main(){vec3 c=fetch(vUV);float y=lum(c);float q=clamp(uQuality,0.,1.);vec3 base=c;float detail;float gain;float span;"+
-        "if(uMode==0){float a=lum(fetch(vUV+uStep));float b=lum(fetch(vUV-uStep));detail=y-(a+b)*0.5;span=max(y,max(a,b))-min(y,min(a,b));gain=0.18+1.65*q;}"+
+        "if(uMode==0){float a=lum(fetch(vUV+uStep));float b=lum(fetch(vUV-uStep));detail=y-(a+b)*0.5;span=max(y,max(a,b))-min(y,min(a,b));gain=1.83*q;}"+
         "else{vec3 l=fetch(vUV-vec2(uStep.x,0.));vec3 r=fetch(vUV+vec2(uStep.x,0.));vec3 t=fetch(vUV+vec2(0.,uStep.y));vec3 b=fetch(vUV-vec2(0.,uStep.y));"+
         "float yl=lum(l),yr=lum(r),yt=lum(t),yb=lum(b);float gx=abs(yl-yr),gy=abs(yt-yb);"+
         "span=max(y,max(max(yl,yr),max(yt,yb)))-min(y,min(min(yl,yr),min(yt,yb)));"+
-        "if(uMode==1){float wx=(gy+0.025)/(gx+gy+0.05);float local=mix((yt+yb)*0.5,(yl+yr)*0.5,wx);detail=y-local;gain=0.45+1.85*q;}"+
-        "else{vec3 bicubic=cubic(vUV);vec3 lo=min(c,min(min(l,r),min(t,b)));vec3 hi=max(c,max(max(l,r),max(t,b)));base=clamp(bicubic,lo-0.025,hi+0.025);detail=lum(base)-(yl+yr+yt+yb)*0.25;gain=0.55+1.95*q;}}"+
-        "float limit=min(0.20,0.012+span*(0.25+0.40*q));float boost=clamp(detail*gain,-limit,limit);"+
+        "if(uMode==1){float wx=(gy+0.025)/(gx+gy+0.05);float local=mix((yt+yb)*0.5,(yl+yr)*0.5,wx);detail=y-local;gain=2.30*q;}"+
+        "else{vec3 bicubic=cubic(vUV);vec3 lo=min(c,min(min(l,r),min(t,b)));vec3 hi=max(c,max(max(l,r),max(t,b)));base=clamp(bicubic,lo-0.025,hi+0.025);detail=lum(base)-(yl+yr+yt+yb)*0.25;gain=2.50*q;}}"+
+        "float limit=min(0.20,0.012+span*(0.25+0.40*q));float boost=q>0.?clamp(detail*gain,-limit,limit):0.;"+
         "vec3 result=base+vec3(boost);float gray=lum(result);result=mix(vec3(gray),result,uSat);gl_FragColor=vec4(clamp(result,0.,1.),1.);}";
     GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;listener=l;quad.put(new float[]{-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1}).position(0);}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){

@@ -1,6 +1,9 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.5.6 — discrete quality levels
+- Six positions: Off, 1, 2, 3, 4, 5. Off disables all additional detail boost; the selected spatial resampling preset and saturation remain active. Five levels increase gain linearly, with level 5 retaining the previous maximum. The new qualityLevel preference defaults to Off; the old percentage setting is not reused. Main screen, overlay and preview share this setting.
+
 ## 0.5.5 — image quality
 - Quality 100–200% is a bounded enhancement amount, not source resolution or a measured quality score. At 100% each preset retains baseline sharpening; increasing the slider increases luminance detail gain and the permitted overshoot. Can return to 100%, never below. Saturation retained; contrast removed, old sharp/contrast preferences ignored.
 - Fast: bilinear + two diagonal taps; Balanced: bilinear + four cross taps with directional edge weighting; Quality: 16-tap Catmull-Rom + five local taps with anti-ringing clamp. All use bounded luminance detail enhancement. Presets do not change game resolution or frame rate targets. Quality is not neural upscaling. Relative appearance and GPU cost require device testing.
