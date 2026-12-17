@@ -15,7 +15,7 @@ final class LsfgInterpolator {
     private final int[] heldTexture={0},heldFbo={0};
     private final Runnable wake;
     private long handle;private int copy,output,w,h,extra,current=-1,pairs;
-    private boolean held;private volatile boolean retired;
+    private int[] batchTextures,batchFbos; private boolean held;private volatile boolean retired;
     // 0 initializing, 1 idle, 2 computing, 3 complete, -1 failed
     private volatile int phase;private volatile String error;private volatile long started;
     LsfgInterpolator(Runnable wake){this.wake=wake;quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);android.opengl.Matrix.setIdentityM(identity,0);}
@@ -40,6 +40,20 @@ final class LsfgInterpolator {
             GLES20.glGenFramebuffers(1,heldFbo,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,heldFbo[0]);
             GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,heldTexture[0],0);
             if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Frame hold FBO");
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
+            batchTextures=new int[extra+1];batchFbos=new int[extra+1];
+            GLES20.glGenTextures(extra+1,batchTextures,0);GLES20.glGenFramebuffers(extra+1,batchFbos,0);
+            for(int i=0;i<=extra;i++){
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,batchTextures[i]);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,w,h,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,batchFbos[i]);
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,batchTextures[i],0);
+                if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Batch FBO");
+            }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
             handle=LsfgNative.create(w,h,extra);
             if(handle==0)throw new IllegalStateException("LSFG buffers not created");
@@ -70,6 +84,20 @@ final class LsfgInterpolator {
         final long hnd=handle;started=System.nanoTime();phase=2;
         GPU.execute(()->{try{LsfgNative.generate(hnd,fence);phase=3;}catch(RuntimeException|LinkageError e){error=e.toString();phase=-1;}finally{if(!retired)wake.run();}});
         pairs++;
+    }
+    void snapshot(){
+        try{
+            for(int i=0;i<=extra;i++){
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,batchFbos[i]);GLES20.glViewport(0,0,w,h);
+                drawTexture(LsfgNative.texture(handle,i==extra?current:2+i),identity,0f,1f);
+            }
+            // Complete reads before Vulkan can overwrite its shared output buffers.
+            GLES20.glFinish();
+        }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
+    }
+    void renderBatch(int slot,int slots,float[] crop,float q,float s){
+        int index=slot>=slots?extra:Math.max(0,Math.min(extra-1,Math.round(slot*(extra+1f)/slots)-1));
+        drawTexture(batchTextures[index],crop,q,s);
     }
     void consume(){if(phase==3)phase=1;}
     void rememberCurrent(){
@@ -103,6 +131,8 @@ final class LsfgInterpolator {
         }
         if(copy!=0)GLES20.glDeleteProgram(copy);if(output!=0)GLES20.glDeleteProgram(output);
         GLES20.glDeleteFramebuffers(1,heldFbo,0);GLES20.glDeleteTextures(1,heldTexture,0);
+        if(batchTextures!=null)GLES20.glDeleteTextures(batchTextures.length,batchTextures,0);
+        if(batchFbos!=null)GLES20.glDeleteFramebuffers(batchFbos.length,batchFbos,0);
         copy=output=0;current=-1;pairs=0;held=false;
     }
 }

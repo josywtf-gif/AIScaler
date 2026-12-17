@@ -78,7 +78,14 @@ public final class OverlayService extends Service {
         Rect bounds=Build.VERSION.SDK_INT>=30?wm.getCurrentWindowMetrics().getBounds():new Rect(0,0,getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels);
         int height=Ui.dp(this,82),width=Ui.dp(this,24);
         WindowManager.LayoutParams lp=new WindowManager.LayoutParams(open?-1:width,open?-1:height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        lp.gravity=Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT);lp.y=open?0:Math.max(0,(bounds.height()-height-Ui.dp(this,72))*Ui.prefs(this).getInt("position",50)/100);
+        if(!open){
+            lp.flags|=WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+            if(Build.VERSION.SDK_INT>=30)lp.setFitInsetsTypes(0);
+            if(Build.VERSION.SDK_INT>=28)lp.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            android.util.DisplayMetrics real=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(real);
+            bounds.set(0,0,real.widthPixels,real.heightPixels);
+        }
+        lp.gravity=Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT);lp.y=open?0:Math.max(0,(bounds.height()-height)*Ui.prefs(this).getInt("position",50)/100);
         if(!open){
             FrameLayout hit=new FrameLayout(this);View strip=new View(this);strip.setBackground(Ui.glass(this,true,12));FrameLayout.LayoutParams sl=new FrameLayout.LayoutParams(Ui.dp(this,5),Ui.dp(this,54),Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));hit.addView(strip,sl);
             hit.setContentDescription("Открыть AIScaler свайпом к центру");hit.setOnClickListener(v->show(true));
