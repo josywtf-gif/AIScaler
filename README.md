@@ -74,3 +74,8 @@ Stretch detects stable embedded black borders and maps touches to the cropped so
 - Existing Off / 2x / target 60 modes and virtual display/input geometry are retained. The renderer computes one motion field per useful pair, does not queue intermediate frames, and bypasses interpolation when source meets the cap. A discontinuity resets history; unreliable motion falls back to the nearest source. Target 60 is best effort, not a guarantee.
 - HUD: one measured logical output FPS with generation off, measured acquired source → logical output FPS when on. These are not game-engine or hardware scanout counters.
 - Current build needs only JDK 17, Gradle and Android SDK. No DLL selection. Actual performance, artifacts, input latency, driver shader compatibility and temperature need device testing.
+
+## 0.8.1 — Lite motion stability and quality
+- A low-resolution consistency pass rejects disagreeing motion vectors; ambiguous matches, out-of-frame warps and pixel mismatches reduce interpolation confidence. Unreliable pixels use the nearest original, with the previous frame preferred at the midpoint. This is not a guarantee of artifact-free interpolation.
+- Preserve the output clock across pairs, skip overdue intermediate slots, reset history after a large capture gap, stabilize near-integer cadence, and reduce stable border-probe frequency. No additional full-resolution generation targets or GPU readbacks added.
+- The existing 0–5 quality control combines edge-directed spatial anti-aliasing and adaptive detail enhancement. Both original and generated output use the same filter. Strong edges suppress sharpening to reduce halos and stair-step amplification; quality zero bypasses the filter. Device validation of smoothness, AA and thermal cost is required.

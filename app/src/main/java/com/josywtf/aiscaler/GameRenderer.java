@@ -43,14 +43,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     static final String FRAGMENT=
         "#extension GL_OES_EGL_image_external : require\n"+
         "precision highp float; varying vec2 vUV; uniform samplerExternalOES image; uniform mat4 uMatrix; uniform vec2 uStep; uniform float uQuality,uSat;"+
-        "vec3 fetch(vec2 p){vec2 q=clamp(p,uStep*0.5,vec2(1.)-uStep*0.5);return texture2D(image,(uMatrix*vec4(q,0.,1.)).xy).rgb;}"+
-        "float lum(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}"+
-        "void main(){vec3 c=fetch(vUV);float y=lum(c);float q=clamp(uQuality,0.,1.);float boost=0.;"+
-        "if(q>0.){float yl=lum(fetch(vUV-vec2(uStep.x,0.)));float yr=lum(fetch(vUV+vec2(uStep.x,0.)));float yt=lum(fetch(vUV+vec2(0.,uStep.y)));float yb=lum(fetch(vUV-vec2(0.,uStep.y)));"+
-        "float gx=abs(yl-yr),gy=abs(yt-yb);float span=max(y,max(max(yl,yr),max(yt,yb)))-min(y,min(min(yl,yr),min(yt,yb)));"+
-        "float wx=(gy+0.025)/(gx+gy+0.05);float local=mix((yt+yb)*0.5,(yl+yr)*0.5,wx);"+
-        "float limit=min(0.34,0.020+span*(0.40+0.65*q));boost=clamp((y-local)*(4.2*q+1.6*q*q),-limit,limit);}"+
-        "vec3 result=c+vec3(boost);result=mix(result,clamp((result-0.5)*(1.+0.10*q)+0.5,0.,1.),q);float gray=lum(result);result=mix(vec3(gray),result,uSat);gl_FragColor=vec4(clamp(result,0.,1.),1.);}";
+        "vec3 qualitySample(vec2 p){vec2 z=(uMatrix*vec4(p,0.,1.)).xy;return texture2D(image,z).rgb;}"+
+        ImageQuality.SHADER+
+        "void main(){vec3 c=qualitySample(vUV);gl_FragColor=vec4(enhance(c,c,vUV,uStep,uQuality,uSat),1.);}";
     GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;listener=l;quad.put(new float[]{-1,-1,0,0, 1,-1,1,0, -1,1,0,1, 1,1,1,1}).position(0);}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
         try{
@@ -77,19 +72,19 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 resetGeneration();lastMode=mode;lastTarget=cap;
             }
             nextDue=Long.MAX_VALUE;
-            nextAllowed=mode>0&&displayCap>cap?now+1_000_000_000L/cap:0;
+            if(mode==0||bypass)nextAllowed=0;
             if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){
                 lastTimestamp=ts;sourceId++;count++;fresh=true;
-                if(first){long delta=ts-oldTimestamp;if(delta>=6_000_000L&&delta<=150_000_000L){period=period*.65+delta*.35;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null)interpolation.reset();batchSlots=batchSlot=0;clockDue=0;submittedTimestamp=Long.MIN_VALUE;period=33_333_333.;cadence.reset();}}
+                if(first){long delta=ts-oldTimestamp;if(delta>=6_000_000L&&delta<=150_000_000L){double weight=delta>period*1.6?.12:.25;period=period*(1.-weight)+delta*weight;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null)interpolation.reset();batchSlots=batchSlot=0;clockDue=0;submittedTimestamp=Long.MIN_VALUE;period=33_333_333.;cadence.reset();}}
                 else{first=true;listener.frame(0,0,0);}
             }}
             if(!first)return;
             boolean stretch=prefs.getBoolean("stretch",true);
             android.graphics.RectF oldCrop=activeCrop;
             if(!stretch){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;}
-            else if(now>=nextCropProbe){
-                nextCropProbe=now+750_000_000L;
+            else if(now>=nextCropProbe&&(fresh||crop.confirming()||!lastStretch)){
                 activeCrop=crop.sample(tex,matrix);
+                nextCropProbe=now+(crop.confirming()?750_000_000L:3_000_000_000L);
                 if(crop.confirming())view.postDelayed(view::requestRender,800);
             }
             boolean geometryChanged=lastStretch!=stretch||!oldCrop.equals(activeCrop);
@@ -108,36 +103,42 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 bypassSamples=change?bypassSamples+1:0;
                 if(bypassSamples>=(bypass?6:12)){
                     boolean next=!bypass;resetGeneration();bypass=next;
-                    nextAllowed=displayCap>cap?now+1_000_000_000L/cap:0;
+                    nextAllowed=0;
                 }
             }
             if(mode>0&&!bypass){
                 try{
                     if(interpolation==null)interpolation=new LiteInterpolator(sourceWidth,sourceHeight);
-                    // Finish the previous original before overwriting either input texture.
-                    // If the display misses a slot, skip stale intermediate slots rather than queueing them.
-                    if(batchSlot<batchSlots&&sourceId!=submittedId&&now-clockDue>Math.max(slotInterval,8_000_000L)){
-                        batchSlot=batchSlots-1;clockDue=now;
+                    // Keep the presentation clock across source pairs. Only re-anchor
+                    // after a real discontinuity; do not turn processing jitter into FPS jitter.
+                    final long lead=4_000_000L;
+                    if(batchSlot<batchSlots&&slotInterval>0&&now-clockDue>=slotInterval){
+                        int skip=(int)Math.min(batchSlots-batchSlot-1,(now-clockDue)/slotInterval);
+                        if(skip>0){batchSlot+=skip;clockDue+=skip*slotInterval;}
+                        if(now-clockDue>=slotInterval)clockDue=now;
                     }
-                    if(batchSlot>=batchSlots&&sourceId!=submittedId){
+                    if(batchSlot>=batchSlots&&sourceId!=submittedId&&(clockDue==0||now+lead>=clockDue)){
                         if(submittedTimestamp!=Long.MIN_VALUE){
                             long gap=lastTimestamp-submittedTimestamp;
-                            if(gap<=0||gap>Math.max(100_000_000L,(long)(period*2.5)))interpolation.reset();
+                            if(gap<=0||gap>Math.max(45_000_000L,(long)(period*1.65))){
+                                interpolation.reset();cadence.reset();clockDue=0;
+                            }
                         }
                         int slots=cadence.slots(mode,period,cap);
                         interpolation.capture(tex,matrix,slots>1);
                         batchSlots=interpolation.ready()?slots:1;batchSlot=0;
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;
                         slotInterval=Math.max(1_000_000_000L/cap,(long)(period/batchSlots));
-                        clockDue=now;
+                        if(clockDue==0||now-clockDue>=slotInterval)clockDue=now;
                     }
                     if(batchSlots>0){
-                        if(batchSlot<batchSlots&&now+4_000_000L>=clockDue){
+                        if(batchSlot<batchSlots&&now+lead>=clockDue){
                             batchSlot++;clockDue+=slotInterval;outputCount++;
                             if(batchSlot<batchSlots)generatedCount++;else lastOriginal=submittedId;
                         }
-                        if(batchSlot<batchSlots){nextDue=clockDue;nextAllowed=Math.max(nextAllowed,clockDue);}
-                        else if(sourceId!=submittedId){nextDue=now;}
+                        // A pending source must not trigger an early duplicate swap.
+                        nextAllowed=clockDue;
+                        if(batchSlot<batchSlots||sourceId!=submittedId)nextDue=clockDue;
                         GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
                         interpolation.render(Math.max(1,batchSlot)/(float)batchSlots,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs));
                         report();return;
@@ -147,6 +148,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);nextDue=Long.MAX_VALUE;nextAllowed=0;listener.generationError(e.toString());
                 }
             }
+            if(mode>0&&displayCap>cap)nextAllowed=now+1_000_000_000L/cap;
             if(sourceId!=lastOriginal){lastOriginal=sourceId;outputCount++;}
             report();
             GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());GLES20.glUseProgram(program);

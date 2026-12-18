@@ -16,6 +16,10 @@ final class FrameGeneration {
         int slots(int mode,double period,int cap){
             double ratio=period*cap/1_000_000_000.0;
             double desired=Math.max(1.,Math.min(fixed(mode)?4.:Math.max(1,mode),ratio));
+            // Stable 30 -> 60 and 60 -> 120 should not oscillate between counts
+            // because of small capture timestamp variations.
+            double nearest=Math.rint(desired);
+            if(Math.abs(desired-nearest)<.16){carry=.5;return Math.max(1,(int)nearest);}
             double total=desired+carry;
             int slots=(int)Math.floor(total+1e-8);
             carry=Math.max(0.,Math.min(.999999,total-slots));
