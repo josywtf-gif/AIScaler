@@ -37,11 +37,18 @@ final class ImageQuality {
         "tap(sum,w,vec2(0.,2.)-pp,dir,scale,lob,n);tap(sum,w,vec2(1.,2.)-pp,dir,scale,lob,oo);"+
         "vec3 lo=min(min(f,g),min(j,k)),hi=max(max(f,g),max(j,k));"+
         "vec3 sr=clamp(sum/max(w,.001),lo,hi);"+
-        "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
         "float contrast=max(max(hi.r-lo.r,hi.g-lo.g),hi.b-lo.b);"+
-        "float detail=clamp(lum(sr-surround),-.16,.16);"+
-        "float gain=(.35+.9*q)*(1.-.45*edge)*smoothstep(.012,.065,abs(detail));"+
-        "vec3 margin=min(vec3(.09),.18*(hi-lo)+vec3(.012));"+
+        "float coherent=smoothstep(.15,.65,edge)*smoothstep(.035,.18,contrast);"+
+        "vec2 tangent=vec2(-dir.y,dir.x);"+
+        "vec3 along=.5*(qualitySample(p+tangent*px*.65)+qualitySample(p-tangent*px*.65));"+
+        "float lumaRange=lum(hi-lo);float sub=clamp((lum(sr)-lum(lo))/max(lumaRange,.001),0.,1.);"+
+        "float shaped=smoothstep(.12,.88,sub);"+
+        "vec3 contour=clamp(sr+(shaped-sub)*lumaRange,lo,hi);"+
+        "sr=mix(sr,mix(contour,clamp(along,lo,hi),.24),coherent*q*.8);"+
+        "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
+        "float detail=clamp(lum(sr-surround),-.20,.20);"+
+        "float gain=(.5+1.35*q)*(1.-.60*coherent)*smoothstep(.008,.045,abs(detail));"+
+        "vec3 margin=min(vec3(.11),.24*(hi-lo)+vec3(.015));"+
         "vec3 enhanced=clamp(sr+vec3(detail*gain),lo-margin,hi+margin);"+
         "result=mix(c,enhanced,q);}"+
         "return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
