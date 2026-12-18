@@ -8,7 +8,8 @@ public final class QualityPolicyTest {
         require(s.contains("float k=max(0.,1.-distance2);float w=k*k;"),"positive reconstruction weights");
         require(s.contains("vec3 tensor=vec3(0.)")&&s.contains("anisotropy")&&s.contains("vec3 antialias=")&&s.contains("vec2 metric=vec2(inv2.y,inv2.x-inv2.y)"),"directional subpixel anti-aliasing");
         require(s.contains("clamp(sum/max(w,.0001),lo,hi)")&&s.contains("vec3 enhanced=sr+vec3(clamp(delta,-lower,upper))"),"local RGB bounds and common luminance offset");
-        require(s.contains("(1.-.88*coherent)")&&s.contains("(1.-.45*smoothstep(.22,.60,contrast))"),"suppress sharpening at coherent edges");
+        require(s.contains("(1.-.72*coherent)")&&s.contains("(1.-.32*smoothstep(.22,.60,contrast))"),"suppress sharpening at coherent edges");
+        require(s.contains("*(1.-.25*smoothstep(.35,.85,contrast))"),"limit AA on strong contrast");
         require(!s.contains("AQ_HALO_LIMIT")&&!s.contains("lo-margin")&&!s.contains("hi+margin")&&!s.contains("float shaped="),"no extrapolated halos or contour steepening");
         require(s.contains("if(q>0.)")&&s.contains("result=mix(c,enhanced,q)"),"off bypass and gradual quality");
         require(s.contains("float fine=lum(c-reconstruction)")&&s.contains("fine*AQ_FINE_GAIN*q"),"two spatial detail bands");
@@ -18,7 +19,7 @@ public final class QualityPolicyTest {
         // normal/tangent form at several angles, offsets and coherences.
         for(int a=0;a<16;a++)for(int q=0;q<=10;q++)for(int x=-4;x<=4;x++)for(int y=-4;y<=4;y++){
             double angle=a*Math.PI/8, nx=Math.cos(angle),ny=Math.sin(angle),c=q/10.;
-            double iso=1/(1.10*1.10), n=iso*(1-c)+c/(1.02*1.02),t=iso*(1-c)+c/(1.78*1.78);
+            double iso=1/(1.18*1.18), n=iso*(1-c)+c/(1.15*1.15),t=iso*(1-c)+c/(2.05*2.05);
             double dx=x/4.,dy=y/4.,p=dx*nx+dy*ny,z=-dx*ny+dy*nx;
             double m=(dx*dx+dy*dy)*t+p*p*(n-t);
             require(m>=-1e-12&&Math.abs(m-(p*p*n+z*z*t))<1e-12,"positive equivalent metric");
@@ -33,7 +34,7 @@ public final class QualityPolicyTest {
                 sr[j]=lo[j]+random.nextDouble()*(hi[j]-lo[j]);
                 lower=Math.min(lower,sr[j]-lo[j]);upper=Math.min(upper,hi[j]-sr[j]);
             }
-            double d=Math.max(-lower,Math.min(upper,random.nextDouble()*.11-.055));
+            double d=Math.max(-lower,Math.min(upper,random.nextDouble()*.17-.085));
             for(int j=0;j<3;j++)require(sr[j]+d>=lo[j]-1e-12&&sr[j]+d<=hi[j]+1e-12,"no RGB overshoot");
             require(Math.abs(((sr[0]+d)-(sr[1]+d))-(sr[0]-sr[1]))<1e-12,"chroma difference preserved");
         }
