@@ -7,7 +7,7 @@ final class AIQuality {
     static final double SLIDER_CURVE=.65;
     // EASU edge shape, anti-aliasing, detail recovery and halo limits.
     private static final String GPU_PARAMETERS=
-        "#define AQ_EDGE_BASE .50\n"+
+        "\n#define AQ_EDGE_BASE .50\n"+
         "#define AQ_EDGE_MAX .65\n"+
         "#define AQ_EDGE_COH_LOW .15\n"+
         "#define AQ_EDGE_COH_HIGH .65\n"+
