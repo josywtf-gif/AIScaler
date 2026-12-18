@@ -22,7 +22,7 @@ public final class GamePlayerActivity extends Activity {
     private static GamePlayerActivity active;
     static boolean isActive(){return active!=null&&!active.closed;}
     static void stopActive(){if(active!=null)active.requestExit();}
-    private long lastFrame,lastMove,lastRefreshCheck;private int fps;private boolean seenFrame;
+    private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps;private boolean seenFrame;
     private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(now))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
     private int sourceWidth,sourceHeight,sourceDensity;
     private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
@@ -31,9 +31,9 @@ public final class GamePlayerActivity extends Activity {
     private MotionEvent lastTouch;
     private final Runnable geometryChanged=()->syncGeometry();
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
-    private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200)hud.setText("Вход: 0 • Выход: 0 FPS"+(FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))>0?" • FG: 0":""));main.postDelayed(this,1000);}};
+    private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=0;updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k))updateHud();if("frameMode".equals(k))updatePulse();if("stretch".equals(k)){cancelTouch();immersive();}};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k))updateHud();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -59,8 +59,8 @@ public final class GamePlayerActivity extends Activity {
         gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);gl.setPreserveEGLContextOnPause(true);
         renderer=new GameRenderer(gl,Ui.prefs(this),sourceWidth,sourceHeight,new GameRenderer.Listener(){
             public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else scheduleStart();});}
-            public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;hud.setText("Вход: "+source+" • Выход: "+output+" FPS"+(FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))>0?" • FG: "+generated:""));updateHud();});}
-            public void generationError(String msg){runOnUiThread(()->{if(closed||exiting||active!=GamePlayerActivity.this)return;SessionErrors.record(GamePlayerActivity.this,msg);Ui.prefs(GamePlayerActivity.this).edit().putInt("frameMode",0).apply();Toast.makeText(GamePlayerActivity.this,"LSFG отключён: "+msg,Toast.LENGTH_LONG).show();});}
+            public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;outputFps=output;updateFpsText();updateHud();});}
+            public void generationError(String msg){runOnUiThread(()->{if(closed||exiting||active!=GamePlayerActivity.this)return;SessionErrors.record(GamePlayerActivity.this,msg);Ui.prefs(GamePlayerActivity.this).edit().putInt("frameMode",0).apply();Toast.makeText(GamePlayerActivity.this,"Генерация отключена: "+msg,Toast.LENGTH_LONG).show();});}
             public void error(String msg){runOnUiThread(()->showError(msg));}
         });
         gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});gl.setOnTouchListener((v,e)->touch(e));
@@ -74,6 +74,7 @@ public final class GamePlayerActivity extends Activity {
         args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(4);
         try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
+    private void updateFpsText(){if(hud!=null)hud.setText(FrameGeneration.mode(Ui.prefs(this))>0?fps+" → "+outputFps+" FPS":outputFps+" FPS");}
     private void updateHud(){if(hud!=null)hud.setVisibility(!seenFrame||failed||exiting||Ui.prefs(this).getBoolean("fpsHud",false)?View.VISIBLE:View.GONE);}
     private void updateDisplayCap(){if(renderer!=null)renderer.displayCap(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));}
     private void updatePulse(){

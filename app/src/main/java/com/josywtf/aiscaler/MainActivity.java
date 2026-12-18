@@ -11,8 +11,7 @@ import android.widget.*;
 import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
-    private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102, LOSSLESS=103;
-    private TextView dllStatus,dllAction;private boolean importingDll;
+    private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
     private TextView status, start, left, right;
     private LinearLayout homePage,settingsPage;private LinearLayout shell,headerOverlay;
     private TextView homeTab,settingsTab;private LiquidSegments navigation,sideSegments;private int selectedTab=-1;
@@ -52,10 +51,6 @@ public final class MainActivity extends Activity {
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
         left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
         sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Lossless Scaling");LinearLayout lsfg=Ui.card(settingsPage,16);
-        dllStatus=Ui.text(this,"",13,Ui.MUTED);lsfg.addView(dllStatus);Ui.space(lsfg,10);
-        dllAction=Ui.button(this,"Добавить Lossless.dll",true,this::onDllAction);lsfg.addView(dllAction);
-        refreshDll();Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Приложение");LinearLayout updates=Ui.card(settingsPage,16);
         LinearLayout updateHeader=Ui.row(this);LinearLayout version=Ui.col(this);version.addView(Ui.heading(this,"Обновления",17));Ui.space(version,4);version.addView(Ui.text(this,"Версия "+BuildConfig.VERSION_NAME+" • сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updateHeader.addView(version,new LinearLayout.LayoutParams(0,-2,1));updates.addView(updateHeader);Ui.space(updates,14);updater=new AppUpdater(this,updates);
         String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.space(settingsPage,20);Ui.section(settingsPage,"Диагностика");LinearLayout report=Ui.card(settingsPage,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,10);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(report,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);report.setVisibility(View.GONE);}));}
@@ -75,26 +70,6 @@ public final class MainActivity extends Activity {
         selectTab(b==null?0:b.getInt("tab",0));
         Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);Shizuku.addRequestPermissionResultListener(permission);refresh();
     }
-    private void onDllAction(){
-        if(importingDll)return;
-        if(LosslessFile.present(this)){
-            Ui.prefs(this).edit().putInt("frameMode",0).apply();
-            LosslessFile.remove(this);
-            if(LosslessFile.present(this))Toast.makeText(this,"Не удалось удалить файл",Toast.LENGTH_LONG).show();
-            refreshDll();
-        }else{
-            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);picker.addCategory(Intent.CATEGORY_OPENABLE);picker.setType("*/*");startActivityForResult(picker,LOSSLESS);
-        }
-    }
-    private void refreshDll(){
-        if(dllStatus==null||dllAction==null)return;
-        boolean present=LosslessFile.present(this);
-        dllStatus.setText(importingDll?"Проверка файла…":present?"Lossless.dll добавлен • LSFG 3.1 / Vulkan. Проверка GPU при запуске.":"Добавьте собственный Lossless.dll для генерации LSFG 3.1. Файл не входит в APK.");
-        dllAction.setText(importingDll?"Проверка…":present?"Удалить Lossless.dll":"Добавить Lossless.dll");
-        Ui.styleButton(dllAction,!present);
-        dllAction.setEnabled(!importingDll);dllAction.setAlpha(importingDll?.6f:1f);
-    }
-    private void importDll(Uri uri){if(importingDll||uri==null)return;importingDll=true;refreshDll();new Thread(()->{String error=null;try{LosslessFile.install(getApplicationContext(),uri);}catch(Exception e){error=e.getMessage();}final String result=error;runOnUiThread(()->{if(isDestroyed())return;importingDll=false;refreshDll();if(result!=null)Toast.makeText(this,result,Toast.LENGTH_LONG).show();});},"lossless-import").start();}
     private LinearLayout page(FrameLayout parent){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=Ui.col(this);content.setPadding(Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,10));scroll.addView(content);parent.addView(scroll,new FrameLayout.LayoutParams(-1,-1));return content;}
     private void updateScrollInsets(){
         if(homePage==null||settingsPage==null||headerOverlay==null)return;
@@ -144,7 +119,7 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){pendingStart=false;waitingOverlay=false;waitingShizuku=false;Toast.makeText(this,"Не удалось запустить AIScaler",Toast.LENGTH_LONG).show();}
         refresh();
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==LOSSLESS){if(result==RESULT_OK&&data!=null)importDll(data.getData());return;}if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
     @Override protected void onResume(){super.onResume();resumed=true;refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
     @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);super.onPause();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",selectedTab);b.putBoolean("pendingStart",pendingStart);b.putBoolean("waitingOverlay",waitingOverlay);b.putBoolean("waitingShizuku",waitingShizuku);if(updater!=null)updater.save(b);}

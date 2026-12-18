@@ -37,19 +37,11 @@ jobs:
       - name: Install missing SDK components
         if: steps.sdk.outputs.ready != 'true'
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Fetch pinned LSFG sources and NDK
-        run: |
-          bash scripts/fetch-lsfg.sh
-          if [[ ! -x "$ANDROID_HOME/ndk/28.2.13676358/ndk-build" || ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-            if [[ ! -x "$SDKMANAGER" ]]; then SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1); fi
-            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'ndk;28.2.13676358' 'cmake;3.22.1'
-          fi
       - run: gradle :app:assembleDebug --build-cache --parallel -PbuildNumber=${{ github.run_number }}
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.7.7-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.8.0-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
@@ -63,7 +55,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.7.7 / $TAG" --notes "Compact Off/2x/60 modes; exclusive LSFG lifecycle and demand-driven rendering; lower redundant GPU work."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.8.0 / $TAG" --notes "Built-in Lite frame generation; no Lossless.dll or Vulkan bridge; compact FPS HUD."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

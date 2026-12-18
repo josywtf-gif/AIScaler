@@ -81,12 +81,12 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);l.addView(heading(c,title,14));space(l,8);
         LiquidSegments row=new LiquidSegments(c);TextView[] buttons=new TextView[values.length];
         Runnable sync=()->{int chosen=p.getInt(key,def);View selected=null;for(int i=0;i<values.length;i++)if(buttons[i]!=null){boolean active=chosen==values[i];segmentLabel(buttons[i],active);if(active)selected=buttons[i];}row.select(selected,true);};
-        for(int i=0;i<values.length;i++){final int value=values[i];TextView button=button(c,names[i],false,()->{if("frameMode".equals(key)&&value>0&&!LosslessFile.present(c)){Toast.makeText(c,"Добавьте Lossless.dll в настройках AIScaler",Toast.LENGTH_LONG).show();return;}p.edit().putInt(key,value).apply();sync.run();});button.setTextSize(13);button.setMinHeight(dp(c,38));button.setPadding(dp(c,4),dp(c,8),dp(c,4),dp(c,8));buttons[i]=button;if(i>0)horizontalSpace(row,3);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));}
+        for(int i=0;i<values.length;i++){final int value=values[i];TextView button=button(c,names[i],false,()->{p.edit().putInt(key,value).apply();sync.run();});button.setTextSize(13);button.setMinHeight(dp(c,38));button.setPadding(dp(c,4),dp(c,8),dp(c,4),dp(c,8));buttons[i]=button;if(i>0)horizontalSpace(row,3);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));}
         l.addView(row);SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))sync.run();};
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
     }
     static void generation(LinearLayout l){
-        l.addView(text(l.getContext(),"LSFG 3.1 • Vulkan. Требуется Lossless.dll.",12,MUTED));space(l,8);
+        l.addView(text(l.getContext(),"Встроенная генерация • Lite GPU",12,MUTED));space(l,8);
         options(l,"Генерация кадров","frameMode",0,new int[]{0,2,60},new String[]{"Выкл.","×2","60"});space(l,8);
         switchSetting(l,"Статистика FPS","fpsHud");
     }

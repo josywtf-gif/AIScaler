@@ -54,11 +54,11 @@ Offline-first Android spatial upscaling project, Adreno-first; no MediaProjectio
 JDK 17, Gradle 8.9, Android SDK 35. gradle :app:assembleDebug. CI reuses installed SDK, Gradle cache and debug APK only; public fixed debug certificate and increasing versionCode retained. In-app updater checks GitHub Releases, validates version/package/signature, downloads and opens Android installer. Public development key is not a security boundary; trust official project releases.
 
 
-### Lossless Scaling (LSFG 3.1)
+### Historical backend: Lossless Scaling (LSFG 3.1)
 
 Experimental Android ARM64 backend uses the MIT lsfg-vk core, with local DXBC-to-SPIR-V translation from the user's own Lossless.dll (never bundled). GPU frames are shared through AHardwareBuffer between OpenGL ES and Vulkan. Select the DLL in Settings before enabling generation. A native initialization error disables generation and leaves the original game output active. Actual performance and device compatibility need hardware tests.
 
-Build: run `bash scripts/fetch-lsfg.sh`, install Android NDK 28.2.13676358 and CMake 3.22.1, then run Gradle. Pinned upstream: https://github.com/AlkaidLab/lsfg-vk-android-legacy/tree/d35751e42ca44e11c46c7c33243faf7f88087081 . Third-party licenses are copied into APK assets. No GPL Android application code is incorporated.
+Historical LSFG builds only: run `bash scripts/fetch-lsfg.sh`, install Android NDK 28.2.13676358 and CMake 3.22.1, then run Gradle. Pinned upstream: https://github.com/AlkaidLab/lsfg-vk-android-legacy/tree/d35751e42ca44e11c46c7c33243faf7f88087081 . Third-party licenses are copied into APK assets. No GPL Android application code is incorporated.
 
 Stretch detects stable embedded black borders and maps touches to the cropped source.
 
@@ -68,3 +68,9 @@ Stretch detects stable embedded black borders and maps touches to the cropped so
 - One selector: Off / 2x / 60 FPS. Saved 3x/4x settings migrate to 2x; 120 FPS migrates to 60 FPS. 60 remains a target, not a guarantee; it may internally select more than two slots for low source FPS.
 - The exclusive LSFG reservation is held until native destruction completes. Pause/exit releases generation before GL pauses, and a new session displays originals while waiting for the old one to retire.
 - Render on pending source, completed work or a presentation deadline rather than every VSync. Bypass interpolation when the source already meets the output cap, with hysteresis. Copy only presented frames and synchronize via the existing input EGL fence instead of a per-batch glFinish. Actual thermal and FPS gains require hardware tests.
+
+## 0.8.0 — built-in Lite frame generation (experimental)
+- Independent OpenGL ES motion estimation, quarter-resolution luminance and sparse midpoint vectors with confidence fallback; no Lossless.dll, translated shaders, Vulkan, JNI or NDK dependency. Two full-size input textures; the output shader reprojects directly into the display surface and preserves the existing quality/saturation controls.
+- Existing Off / 2x / target 60 modes and virtual display/input geometry are retained. The renderer computes one motion field per useful pair, does not queue intermediate frames, and bypasses interpolation when source meets the cap. A discontinuity resets history; unreliable motion falls back to the nearest source. Target 60 is best effort, not a guarantee.
+- HUD: one measured logical output FPS with generation off, measured acquired source → logical output FPS when on. These are not game-engine or hardware scanout counters.
+- Current build needs only JDK 17, Gradle and Android SDK. No DLL selection. Actual performance, artifacts, input latency, driver shader compatibility and temperature need device testing.
