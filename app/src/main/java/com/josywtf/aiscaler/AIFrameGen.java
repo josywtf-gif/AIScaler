@@ -36,8 +36,8 @@ final class AIFrameGen {
         "#define FG_REFINE_ERR_HIGH .12\n"+
         "#define FG_RECIP_LOW 3.0\n"+
         "#define FG_RECIP_HIGH 10.0\n"+
-        "#define FG_AGREE_LOW .06\n"+
-        "#define FG_AGREE_HIGH .22\n"+
+        "#define FG_AGREE_LOW .08\n"+
+        "#define FG_AGREE_HIGH .28\n"+
         "#define FG_STATIC_LOW .012\n"+
         "#define FG_STATIC_HIGH .055\n"+
         "#define FG_MOVING_LOW .45\n"+
@@ -65,8 +65,8 @@ final class AIFrameGen {
         "#define FG_TEMPORAL_CONF_LOW .20\n"+
         "#define FG_TEMPORAL_CONF_HIGH .65\n"+
         "#define FG_MOTION_HISTORY .30\n"+
-        "#define FG_REFINE_HISTORY .20\n"+
-        "#define FG_AGREE_EDGE_SCALE 1.30\n"+
+        "#define FG_REFINE_HISTORY 0.\n"+
+        "#define FG_AGREE_EDGE_SCALE .70\n"+
         "#define FG_GUARD_SOURCE_SOFT 10.\n"+
         "#define FG_GUARD_GENERATED_SOFT 10.\n";
     // Reproject the last adjacent pair into this anchor; history is only a prior.
@@ -76,7 +76,7 @@ final class AIFrameGen {
         "vec3 h=texture2D(uHistory,z).rgb;h.rg=(h.rg*255.-128.)*.25*uHistoryScale;"+
         "h.b*=step(0.,z.x)*step(0.,z.y)*step(z.x,1.)*step(z.y,1.);return h;}"+
         "float historyGate(vec2 d,float good,vec3 h){return uHistoryWeight*(1.-smoothstep(FG_TEMPORAL_MATCH_LOW,FG_TEMPORAL_MATCH_HIGH,length(d-h.rg)))*"+
-        "smoothstep(FG_TEMPORAL_CONF_LOW,FG_TEMPORAL_CONF_HIGH,min(good,h.b))*smoothstep(.15,.65,length(d));}";
+        "smoothstep(FG_TEMPORAL_CONF_LOW,FG_TEMPORAL_CONF_HIGH,min(good,h.b))*smoothstep(.05,.25,length(d));}";
     static final String LUMA=GPU_PARAMETERS+"precision highp float;varying vec2 vUV;uniform sampler2D image;uniform vec2 uStep;"+
         "float y(vec2 p){return dot(texture2D(image,p).rgb,vec3(.2126,.7152,.0722));}"+
         "void main(){vec2 s=uStep;float l=.25*(y(vUV+vec2(-s.x,-s.y))+y(vUV+vec2(s.x,-s.y))+y(vUV+vec2(-s.x,s.y))+y(vUV+s));gl_FragColor=vec4(l,l,l,1.);}";
@@ -108,7 +108,7 @@ final class AIFrameGen {
         "if(v>FG_REFINE_STOP){for(int k=0;k<2;k++){float stepSize=k==0?1.:.25;vec2 center=best;"+
         "for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){vec2 d=clamp(center+vec2(float(x),float(y))*stepSize,vec2(-FG_SEARCH_RADIUS),vec2(FG_SEARCH_RADIUS));float c=cost(d)+FG_REFINE_PENALTY*length(d-origin);if(c<v){v=c;best=d;}}}}}"+
         "float residual=cost(best);"+
-        "if(uHistoryWeight>0.){vec3 h=previous(vUV,best,uStep);float confidence=1.-smoothstep(FG_REFINE_ERR_LOW,FG_REFINE_ERR_HIGH,residual);"+
+        "if(FG_REFINE_HISTORY>0.&&uHistoryWeight>0.){vec3 h=previous(vUV,best,uStep);float confidence=1.-smoothstep(FG_REFINE_ERR_LOW,FG_REFINE_ERR_HIGH,residual);"+
         "float k=FG_REFINE_HISTORY*historyGate(best,confidence,h);vec2 candidate=clamp(mix(best,h.rg,k),vec2(-FG_SEARCH_RADIUS),vec2(FG_SEARCH_RADIUS));"+
         "float nextCost=cost(candidate);if(nextCost<=residual+.002){best=candidate;residual=nextCost;}}"+
         "float good=1.-smoothstep(FG_REFINE_ERR_LOW,FG_REFINE_ERR_HIGH,residual);"+
@@ -127,7 +127,7 @@ final class AIFrameGen {
         "float inside=step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);"+
         "float match=1.-smoothstep(FG_TEMPORAL_MATCH_LOW,FG_TEMPORAL_MATCH_HIGH,length(cur-old));"+
         "float conf=smoothstep(FG_TEMPORAL_CONF_LOW,FG_TEMPORAL_CONF_HIGH,min(good,hist.b));"+
-        "float moving=smoothstep(.15,.65,length(cur));"+
+        "float moving=smoothstep(.05,.25,length(cur));"+
         "float k=FG_TEMPORAL_WEIGHT*uHistoryWeight*inside*match*conf*moving;"+
         "d=(mix(cur,old,k)*4.+128.)/255.;good=mix(good,hist.b,k);}"+
         "gl_FragColor=vec4(d,good,1.);}";
@@ -146,17 +146,18 @@ final class AIFrameGen {
         "ma=texture2D(uBackward,pa).rgb;mb=texture2D(uForward,pb).rgb;"+
         "pa=z+mv(ma)*t;pb=z+mv(mb)*(1.-t);"+
         "vec3 ca=texture2D(prevImage,pa).rgb,cb=texture2D(image,pb).rgb;"+
-        "vec2 da=mv(ma),db=mv(mb);vec2 matchB=pa-da,matchA=pb-db;"+
-        "vec3 forwardAtB=texture2D(uForward,matchB).rgb,backwardAtA=texture2D(uBackward,matchA).rgb;"+
-        "float residualA=length((da+mv(forwardAtB))/uFlowStep),residualB=length((db+mv(backwardAtA))/uFlowStep);"+
-        "float reciprocal=(1.-smoothstep(FG_RECIP_LOW,FG_RECIP_HIGH,max(residualA,residualB)))*inside(matchA)*inside(matchB);"+
+        // Compare flows at the final warped coordinates. uBackward is anchored in A,
+        // uForward in B (opposite signs); do not sample a second extrapolated point.
+        "ma=texture2D(uBackward,pa).rgb;mb=texture2D(uForward,pb).rgb;"+
+        "float residual=length((mv(ma)+mv(mb))/uFlowStep);"+
+        "float reciprocal=(1.-smoothstep(FG_RECIP_LOW,FG_RECIP_HIGH,residual))*inside(pa)*inside(pb);"+
         "float edge=abs(2.*t-1.);float agreeScale=mix(1.,FG_AGREE_EDGE_SCALE,edge);"+
         "float agree=1.-smoothstep(FG_AGREE_LOW*agreeScale,FG_AGREE_HIGH*agreeScale,diff(ca,cb));"+
         "float wa=ma.b*inside(pa),wb=mb.b*inside(pb);"+
         "float trust=min(wa,wb)*reciprocal*agree;"+
         "float staticMask=1.-smoothstep(FG_STATIC_LOW,FG_STATIC_HIGH,diff(old,now));"+
         "float moving=smoothstep(FG_MOVING_LOW,FG_MOVING_HIGH,max(length(mv(ma)/uFlowStep),length(mv(mb)/uFlowStep)));"+
-        "float protect=1.-staticMask*moving;"+
+        "float protect=1.-staticMask*moving*.5;"+
         "vec3 fallback=mix(old,now,smoothstep(FG_FALLBACK_PHASE_LOW,FG_FALLBACK_PHASE_HIGH,t));"+
         "vec3 warped=mix(ca,cb,t);"+
         "float weight=smoothstep(FG_TRUST_LOW,FG_TRUST_HIGH,trust)*protect;"+
@@ -178,5 +179,6 @@ final class AIFrameGen {
         "float badG=max(smoothstep(FG_GUARD_GENERATED_LOSS,FG_GUARD_GENERATED_LOSS+FG_GUARD_GENERATED_SOFT,lossG),smoothstep(FG_GUARD_RANGE_COUNT,FG_GUARD_RANGE_COUNT+10.,rangeLoss));"+
         "float phase=smoothstep(.35,.65,clamp(uPhase,0.,1.));float remain=1.-max(badA,badB);"+
         "float useA=badB+remain*badG*(1.-phase),useB=badA+remain*badG*phase;"+
-        "gl_FragColor=vec4(useA,useB,0.,1.);}";
+        "vec2 weights=max(vec2(useA,useB),vec2(0.));weights/=max(1.,weights.x+weights.y);"+
+        "gl_FragColor=vec4(weights,0.,1.);}";
 }

@@ -83,7 +83,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(mode==0)nextAllowed=0;
             if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){
                 lastTimestamp=ts;sourceId++;count++;fresh=true;
-                if(first){long delta=ts-oldTimestamp;observeInterval(delta);maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;if(delta>=6_000_000L&&delta<=150_000_000L){double weight=(delta>period*1.5||delta<period*.65)?.055:.18;period=period*(1.-weight)+delta*weight;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null)interpolation.reset();batchSlots=batchSlot=0;clockDue=0;submittedTimestamp=Long.MIN_VALUE;period=AIFrameGen.DEFAULT_PERIOD;cadence.reset();}}
+                if(first){long delta=ts-oldTimestamp;observeInterval(delta);maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;if(delta>=6_000_000L&&delta<=150_000_000L){double weight=(delta>period*1.5||delta<period*.65)?.055:.18;period=period*(1.-weight)+delta*weight;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null){interpolation.reset();historyResets++;event("history reset capture_gap_ns="+delta);}batchSlots=batchSlot=0;clockDue=0;submittedTimestamp=Long.MIN_VALUE;period=AIFrameGen.DEFAULT_PERIOD;cadence.reset();}}
                 else{first=true;listener.frame(0,0,0);}
             }}
             if(!first)return;
@@ -148,8 +148,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     nextDue=clockDue;nextAllowed=clockDue;
                     double ratio=sourcePeriod/slotInterval;
                     boolean doubleCadence=ratio>=AIFrameGen.DOUBLE_MIN&&ratio<=AIFrameGen.DOUBLE_MAX;
-                    shownPhase=interpolation.select(presentationTarget,slotInterval,doubleCadence,mode==60,scheduled);
-                    sourceWins+=interpolation.takeDroppedOriginals();
+                    shownPhase=interpolation.select(presentationTarget,slotInterval,doubleCadence,mode==60,scheduled,ratio);
+                    sourceWins+=interpolation.takeDroppedOriginals();skipped+=interpolation.takeSkippedSynthesis();
                     if(shownPhase>0f){
                         long t=System.nanoTime();interpolation.estimate();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
                     }

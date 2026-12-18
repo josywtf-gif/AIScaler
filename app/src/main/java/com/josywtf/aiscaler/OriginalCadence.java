@@ -4,14 +4,18 @@ package com.josywtf.aiscaler;
 final class OriginalCadence {
     static final long MAX_PAIR_NS=AIFrameGen.MAX_PAIR;
     static final int HOLD=0, ORIGINAL=1, SYNTH=2;
-    static int choose(long a,long b,long target,long slot,boolean alreadyGenerated,boolean fixed,boolean nearDouble){
+    static boolean allowSynthesis(long a,long b,long target,double ratio){
+        long gap=b-a;
+        return gap>0&&gap<=MAX_PAIR_NS&&target>a&&target-a<=AIFrameGen.STALE_ORIGINAL
+            &&Double.isFinite(ratio)&&ratio<=AIFrameGen.DOUBLE_MAX;
+    }
+    static int choose(long a,long b,long target,long slot,boolean alreadyGenerated,boolean fixed,boolean nearDouble,double ratio){
         long gap=b-a;
         if(gap<=0)return HOLD;
         // An original is eligible when its timestamp is within half a display slot.
         // On a stable 2x stream the first intermediate always precedes the next original.
         if(target>=b-slot/AIFrameGen.ORIGINAL_TOLERANCE_DIVISOR)return ORIGINAL;
-        if(gap>MAX_PAIR_NS||alreadyGenerated&&!fixed)return HOLD;
-        if(target<=a)return HOLD;
+        if(!allowSynthesis(a,b,target,ratio)||alreadyGenerated&&!fixed)return HOLD;
         // Do not generate essentially identical copies of the previous original.
         if(target-a<slot/AIFrameGen.SYNTH_MIN_OFFSET_DIVISOR&&!nearDouble)return HOLD;
         return SYNTH;

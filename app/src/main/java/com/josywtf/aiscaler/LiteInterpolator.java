@@ -32,7 +32,8 @@ final class LiteInterpolator {
     private boolean changed;
     private long lastReal=Long.MIN_VALUE;
     private boolean generatedAfterReal;
-    private int droppedOriginals;
+    private int droppedOriginals,skippedSynthesis;
+    private long blockedA=Long.MIN_VALUE,blockedB=Long.MIN_VALUE;
     private final long[] lumaStamps=new long[RING];
     private static final class Program {
         final int id,pos,uv;
@@ -60,7 +61,7 @@ final class LiteInterpolator {
             }
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
-    void reset(){current=-1;frames=0;flowA=flowB=-1;flowStampA=flowStampB=Long.MIN_VALUE;filteredForward=12;filteredBackward=13;lastA=lastB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;synthA=synthB=lastReal=Long.MIN_VALUE;generatedAfterReal=false;droppedOriginals=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);changed=false;}
+    void reset(){current=-1;frames=0;flowA=flowB=-1;flowStampA=flowStampB=Long.MIN_VALUE;filteredForward=12;filteredBackward=13;lastA=lastB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;synthA=synthB=lastReal=Long.MIN_VALUE;generatedAfterReal=false;droppedOriginals=skippedSynthesis=0;blockedA=blockedB=Long.MIN_VALUE;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);changed=false;}
     boolean ready(){return frames>0;}
     void capture(int external,float[] matrix,long timestamp){
         current=(current+1)%RING;
@@ -84,7 +85,7 @@ final class LiteInterpolator {
         changed=lastA!=stamps[a]||lastB!=stamps[b]||Math.abs(phase-lastPhase)>.001f;
         return phase;
     }
-    float select(long timestamp,long slot,boolean nearDouble,boolean fixed,boolean scheduled){
+    float select(long timestamp,long slot,boolean nearDouble,boolean fixed,boolean scheduled,double ratio){
         if(!scheduled&&lastPhase>=0f){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase);}
         int oldest=(current-frames+1+RING)%RING;
         int a=index(lastReal);
@@ -94,10 +95,15 @@ final class LiteInterpolator {
         }
         if(a==current)return choose(a,a,0f);
         int b=(a+1)%RING;
-        int action=OriginalCadence.choose(stamps[a],stamps[b],timestamp,slot,generatedAfterReal,fixed,nearDouble);
+        int action=OriginalCadence.choose(stamps[a],stamps[b],timestamp,slot,generatedAfterReal,fixed,nearDouble,ratio);
+        // Count each rejected pair once, not every VSync. A due original always wins.
+        if(scheduled&&action==OriginalCadence.HOLD&&timestamp>stamps[a]&&!OriginalCadence.allowSynthesis(stamps[a],stamps[b],timestamp,ratio)
+            &&(blockedA!=stamps[a]||blockedB!=stamps[b])){
+            skippedSynthesis++;blockedA=stamps[a];blockedB=stamps[b];
+        }
         if(action==OriginalCadence.ORIGINAL){
             // Only discard stale originals if the bounded ring is already falling behind.
-            while(b!=current&&timestamp-stamps[b]>Math.max(AIFrameGen.STALE_ORIGINAL,slot*2)){
+            while(b!=current&&timestamp-stamps[b]>AIFrameGen.STALE_ORIGINAL){
                 int next=(b+1)%RING;if(stamps[next]>timestamp)break;
                 droppedOriginals++;b=next;
             }
@@ -108,6 +114,7 @@ final class LiteInterpolator {
         if(generatedAfterReal&&lastPhase>0f){int x=index(lastA),y=index(lastB);if(x>=0&&y>=0)return choose(x,y,lastPhase);}
         return choose(a,a,0f);
     }
+    int takeSkippedSynthesis(){int n=skippedSynthesis;skippedSynthesis=0;return n;}
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=droppedOriginals;droppedOriginals=0;return n;}
     void presented(float phase){
@@ -126,7 +133,7 @@ final class LiteInterpolator {
     }
     private void flow(int a,int b,int raw,int fine,int filtered,int history,float historyWeight,float historyScale,float historySign){
         target(raw,mw,mh,motion);bind(motion,"a",0,textures[RING+a]);bind(motion,"b",1,textures[RING+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);bindHistory(motion,2,history,historyWeight,historyScale,historySign);draw(motion);
-        target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);bindHistory(refine,3,history,historyWeight,historyScale,historySign);draw(refine);
+        target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);draw(refine);
         target(filtered,fw,fh,consistency);bind(consistency,"image",0,textures[fine]);bind(consistency,"uHistory",1,textures[history]);
         GLES20.glUniform2f(consistency.u("uStep"),1f/fw,1f/fh);GLES20.glUniform2f(consistency.u("uFlowStep"),1f/lw,1f/lh);
         GLES20.glUniform1f(consistency.u("uHistoryWeight"),historyWeight);GLES20.glUniform1f(consistency.u("uHistoryScale"),historyScale);GLES20.glUniform1f(consistency.u("uHistorySign"),historySign);draw(consistency);
@@ -154,7 +161,7 @@ final class LiteInterpolator {
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
         phase=Float.isFinite(phase)?Math.max(0f,Math.min(1f,phase)):0f;
         int tex=textures[phase>=.999f?selectedB:selectedA];
-        if(phase>.001f&&phase<.999f&&selectedA!=selectedB){
+        if(phase>.001f&&phase<.999f&&selectedA!=selectedB&&stamps[selectedB]-stamps[selectedA]<=AIFrameGen.MAX_PAIR){
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Math.abs(synthPhase-phase)>.0001f){
                 try{
                     target(14,w,h,synth);bind(synth,"image",0,textures[selectedB]);bind(synth,"prevImage",1,textures[selectedA]);bind(synth,"uForward",2,textures[filteredForward]);bind(synth,"uBackward",3,textures[filteredBackward]);
