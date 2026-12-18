@@ -32,7 +32,12 @@ final class OriginalCadence {
             return locked;
         }
     }
-    static long liveDelay(double period,long slot){return Math.min(delay(period,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));}
+    static boolean nativeRate(double period,long slot){return period<=slot*1.10;}
+    static long liveDelay(double period,long slot){
+        // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
+        double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
+        return Math.min(delay(budget,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));
+    }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){
         return Math.max(AIFrameGen.MIN_DELAY,Math.min(AIFrameGen.MAX_DELAY,
@@ -51,7 +56,7 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot,boolean locked){
         // A 30fps producer can deliver 50/16ms intervals while averaging 30fps.
         // Allow one extra VSync of jitter, still capped at the existing 55ms safety bound.
-        return locked?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
+        return locked||!nativeRate(period,slot)?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
     }
     // The display grid is independent from source-phase corrections. Limit the
     // total phase offset, not just the size of one correction.
@@ -62,6 +67,11 @@ final class OriginalCadence {
         if(target<latest-delay||fresh&&target>latest+slot)return latest-delay+slot/2;
         return target;
     }
+    // Fractional cadence keeps the display clock independent of the latest producer frame.
+    static long fractionalTarget(long target,long oldest,long latest,long delay,long slot,boolean fresh){
+        if(target<oldest-slot||fresh&&target>latest+2*slot)return Math.max(oldest,latest-delay+slot/2);
+        return target;
+    }
     // Track producer drift rather than feeding snapped selection error back into the clock.
     static long producerDrift(long gap,long slot){long expected=slot*2;if(gap<expected-slot/4||gap>expected+slot/4)return 0;return Math.max(-slot/64,Math.min(slot/64,gap-expected));}
     static long vsyncMissed(long previous,long tick,long slot){return Math.max(0,Math.round((tick-previous)/(double)slot)-1);}
@@ -70,6 +80,9 @@ final class OriginalCadence {
         select(stamps,current,frames,target,slot,lastTime,maxPair,false,out);
     }
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,Choice out){
+        select(stamps,current,frames,target,slot,lastTime,maxPair,locked,true,out);
+    }
+    static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
         int n=stamps.length,oldest=(current-frames+1+n)%n;
         long t=Math.max(target,lastTime);
         int left=-1,right=-1,nearest=oldest;long best=Long.MAX_VALUE;
@@ -104,7 +117,7 @@ final class OriginalCadence {
             // Do not jump into a future original before its presentation time.
             out.original(left,stamps,PAIR_GAP);return;
         }
-        if(gap<=slot*1.08){
+        if(nativeRate&&gap<=slot*1.08){
             // Native-rate input does not require optical flow.
             int idx=stamps[nearest]>=lastTime?nearest:right;
             out.original(idx,stamps,NATIVE_RATE);return;

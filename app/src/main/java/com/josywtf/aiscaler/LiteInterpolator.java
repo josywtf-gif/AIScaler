@@ -25,7 +25,7 @@ final class LiteInterpolator {
     private float lastPhase=-1f,synthPhase=-1f,selectedPhase;
     private boolean changed,heldSelection;private long lastGap;
     private final OriginalCadence.Choice nextChoice=new OriginalCadence.Choice();private int precomputed;
-    private int skipped,dropped,flowBuilds,flowHits,synthBuilds,synthHits,lumaBuilds,holds,nearEndpoints,midpoints;private long rejectGapMax,phaseErrorMax;private int flowLate,precomputeNoPair,precomputeCached,duplicateHolds;private final int[] skipReasons=new int[6];
+    private int skipped,dropped,flowBuilds,flowHits,synthBuilds,synthHits,lumaBuilds,holds,nearEndpoints,midpoints;private long rejectGapMax,phaseErrorMax;private int flowLate,precomputeNoPair,precomputeCached,duplicateHolds,prepTooFew,prepOriginal,prepPast;private final int[] prepReasons=new int[6];private long selectedTarget;private long phaseMin=Long.MAX_VALUE,phaseMax;private final int[] skipReasons=new int[6];
     private final OriginalCadence.Choice choice=new OriginalCadence.Choice();
     private static final class Program {
         final int id,pos,uv;final java.util.HashMap<String,Integer> uniforms=new java.util.HashMap<>();
@@ -81,10 +81,12 @@ final class LiteInterpolator {
             current=next;stamps[current]=timestamp;lumaStamps[current]=Long.MIN_VALUE;frames=Math.min(N,frames+1);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
-    float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean locked){
+    long oldestTimestamp(){return stamps[(current-frames+1+N)%N];}
+    float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean locked,boolean nativeRate){
         if(frames==0)throw new IllegalStateException("No captured frames");
         if(!scheduled&&shownTexture>=0)return hold();
-        OriginalCadence.select(stamps,current,frames,timestamp,slot,lastTime,maxPair,locked,choice);
+        selectedTarget=timestamp;
+        OriginalCadence.select(stamps,current,frames,timestamp,slot,lastTime,maxPair,locked,nativeRate,choice);
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(scheduled&&choice.reason!=OriginalCadence.NONE){
@@ -96,6 +98,7 @@ final class LiteInterpolator {
         }
         if(choice.time<lastTime&&shownTexture>=0){if(scheduled)holds++;return hold();}
         if(choice.time==lastTime&&shownTexture>=0){if(scheduled)duplicateHolds++;return hold();}
+        if(scheduled&&choice.phase>0f){long p=Math.round(choice.phase*1000);phaseMin=Math.min(phaseMin,p);phaseMax=Math.max(phaseMax,p);}
         if(scheduled){phaseErrorMax=Math.max(phaseErrorMax,Math.abs(choice.time-timestamp));if(choice.phase>0f&&(choice.phase<.1f||choice.phase>.9f))nearEndpoints++;if(Math.abs(choice.phase-.5f)<.001f)midpoints++;}
         return choose(choice.a,choice.b,choice.phase,choice.time);
     }
@@ -110,7 +113,7 @@ final class LiteInterpolator {
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
@@ -120,10 +123,12 @@ final class LiteInterpolator {
         target(raw,mw,mh,motion);bind(motion,"a",0,textures[N+a]);bind(motion,"b",1,textures[N+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);draw(motion);
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);draw(refine);
     }
-    void prepareNext(long target,long slot,long maxPair,boolean locked){
-        if(frames<2){precomputeNoPair++;return;}
-        OriginalCadence.select(stamps,current,frames,target,slot,lastTime,maxPair,locked,nextChoice);
-        if(nextChoice.reason!=OriginalCadence.NONE||nextChoice.phase<=0||nextChoice.a==nextChoice.b||nextChoice.time<=lastTime){precomputeNoPair++;return;}
+    void prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
+        if(frames<2){precomputeNoPair++;prepTooFew++;return;}
+        OriginalCadence.select(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);
+        if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return;}
+        if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return;}
+        if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;return;}
         if(flowA==stamps[nextChoice.a]&&flowB==stamps[nextChoice.b]){precomputeCached++;return;}
         buildFlow(nextChoice.a,nextChoice.b);precomputed++;
     }

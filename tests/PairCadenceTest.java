@@ -73,6 +73,11 @@ public final class PairCadenceTest {
     }
     public static void main(String[] args){
         clockRegression();
+        require(OriginalCadence.liveDelay(22_222_222.,SLOT)>=41*MS,"45fps future bracket budget");
+        require(OriginalCadence.pairLimit(22_222_222.,SLOT,false)>34*MS,"fractional cadence jitter tolerance");
+        long[] shortPair={0,SLOT,3*SLOT};OriginalCadence.Choice fractional=new OriginalCadence.Choice();
+        OriginalCadence.select(shortPair,2,3,SLOT/2,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,false,false,fractional);phase(fractional,.5f,"short pair is not native when source rate is 45");
+        require(OriginalCadence.fractionalTarget(50*MS,0,66*MS,41*MS,SLOT,true)==50*MS,"fractional clock does not chase fresh frame");
         OriginalCadence.Choice c=new OriginalCadence.Choice();
         long[] s={0,22_222_222L,44_444_444L,66_666_667L};
         OriginalCadence.select(s,3,4,SLOT,SLOT,0,c);phase(c,.75f,"45->60 first intermediate");

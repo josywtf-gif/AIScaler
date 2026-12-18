@@ -35,7 +35,7 @@ public final class OverlayService extends Service {
         startForeground(12,new Notification.Builder(this,"overlay").setSmallIcon(R.drawable.ic_app).setContentTitle("AIScaler").setContentText("Сессия боковой панели").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build());
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Требуются разрешения");return START_NOT_STICKY;}
         if(bound)return START_NOT_STICKY;
-        try{error=null;connecting=true;args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(3);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
+        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(3);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
         return START_NOT_STICKY;
     }
     private void toggleProcessing(){
@@ -67,7 +67,7 @@ public final class OverlayService extends Service {
             });
         });
     }
-    private void fail(String reason){if(destroyed)return;error=reason;connecting=false;running=false;stopSelf();}
+    private void fail(String reason){if(destroyed)return;error=reason;connecting=false;running=false;PanelTileService.refresh(this);stopSelf();}
     private void remove(){if(window!=null){window.animate().cancel();if(sheet!=null)sheet.animate().cancel();try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}window=null;sheet=null;}closing=false;}
     private void collapse(){if(!expanded||closing)return;closing=true;View panel=sheet;if(panel==null){show(false);return;}boolean left="left".equals(Ui.prefs(this).getString("side","right"));if(window!=null)window.animate().alpha(0f).setDuration(190).setInterpolator(Ui.EASE).start();panel.animate().translationX(left?-Ui.dp(this,72):Ui.dp(this,72)).scaleX(.96f).scaleY(.96f).alpha(0f).setDuration(190).setInterpolator(Ui.EASE).withEndAction(()->{if(!destroyed&&sheet==panel)show(false);}).start();}
     private void show(boolean open){
@@ -109,8 +109,8 @@ public final class OverlayService extends Service {
             scroll.measure(View.MeasureSpec.makeMeasureSpec(panelW,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(panelH,View.MeasureSpec.AT_MOST));panelH=Math.min(panelH,scroll.getMeasuredHeight());
             FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(panelW,panelH,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));p.setMargins(Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8));scrim.addView(scroll,p);window=scrim;sheet=scroll;
         }
-        try{wm.addView(window,lp);running=true;if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setScaleX(animate?.96f:1f);sheet.setScaleY(animate?.96f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,72):Ui.dp(this,72)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
+        try{wm.addView(window,lp);running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setScaleX(animate?.96f:1f);sheet.setScaleY(animate?.96f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,72):Ui.dp(this,72)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(running)show(expanded);}
-    @Override public void onDestroy(){destroyed=true;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;PanelTileService.refresh(this);handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

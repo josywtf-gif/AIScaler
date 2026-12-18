@@ -122,7 +122,9 @@ public final class MainActivity extends Activity {
         refresh();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
-    @Override protected void onResume(){super.onResume();resumed=true;refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
+    private void consumeTileIntent(){Intent i=getIntent();if(i!=null&&i.getBooleanExtra("startPanelFromTile",false)){i.removeExtra("startPanelFromTile");if(!OverlayService.running&&!OverlayService.connecting){pendingStart=true;OverlayService.error=null;}}}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);consumeTileIntent();if(resumed)advance();}
+    @Override protected void onResume(){super.onResume();resumed=true;consumeTileIntent();refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
     @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);super.onPause();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",selectedTab);b.putBoolean("pendingStart",pendingStart);b.putBoolean("waitingOverlay",waitingOverlay);b.putBoolean("waitingShizuku",waitingShizuku);if(updater!=null)updater.save(b);}
     @Override protected void onDestroy(){Shizuku.removeBinderReceivedListener(received);Shizuku.removeBinderDeadListener(dead);Shizuku.removeRequestPermissionResultListener(permission);if(updater!=null)updater.close();super.onDestroy();}

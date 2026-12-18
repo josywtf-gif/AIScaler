@@ -72,9 +72,9 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(14);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,0xff858585,20),off=bg(c,0xff151515,20);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key);toggle.setChecked(p.getBoolean(key,def));toggle.setOnCheckedChangeListener((b,v)->{if(p.getBoolean(key,def)!=v)p.edit().putBoolean(key,v).apply();});l.addView(toggle);
-        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(settings.getBoolean(key,def));};
-        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(p.getBoolean(key,def));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setOnCheckedChangeListener((b,v)->{if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(checked.getAsBoolean());};
+        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(checked.getAsBoolean());}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
@@ -87,7 +87,7 @@ final class Ui {
     }
     static void generation(LinearLayout l){
         l.addView(text(l.getContext(),"Встроенная генерация • Lite GPU",12,MUTED));space(l,8);
-        options(l,"Генерация кадров","frameMode",0,new int[]{0,2,60},new String[]{"Выкл.","×2","60"});space(l,8);
+        switchSetting(l,"Генерация кадров","frameMode");space(l,8);
         switchSetting(l,"Статистика FPS","fpsHud");
     }
     static void filters(LinearLayout l){
