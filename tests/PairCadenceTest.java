@@ -46,6 +46,13 @@ public final class PairCadenceTest {
         require(OriginalCadence.delay(33_333_333L,SLOT)==41_333_333L,"bounded delay");
         require(OriginalCadence.nextDue(100*MS,111*MS,SLOT)==100*MS+SLOT,"fixed grid");
         require(OriginalCadence.missedSlots(100*MS,135*MS,SLOT)==2,"skip only genuinely missed slots");
+        require(OriginalCadence.pairLimit(33_333_333.,SLOT,true)>=50*MS,"2:1 jitter tolerance");
+        require(OriginalCadence.pairLimit(33_333_333.,SLOT,true)<=AIFrameGen.MAX_PAIR,"bounded pair safety");
+        s=new long[]{0,33_250_000L,66_500_000L,99_750_000L};
+        OriginalCadence.select(s,3,4,36*MS,SLOT,0,AIFrameGen.MAX_PAIR,true,c);require(c.a==1&&c.b==1,"2:1 snap original despite drift");
+        OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,c);phase(c,.5f,"2:1 snap midpoint");
+        require(Math.abs(OriginalCadence.phaseCorrection(6*MS,SLOT))<=SLOT/32,"bounded phase correction");
+        OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,false,c);require(Math.abs(c.phase-.5f)>.01f,"non-2:1 preserves exact phase");
         for(int rate:new int[]{30,45,60}){runRate(rate,false);runRate(rate,true);}
         require(!AIFrameGen.SYNTH.contains("useA")&&!AIFrameGen.SYNTH.contains("if(weight")&&AIFrameGen.SYNTH.contains("mix(baseA,baseB,t)")&&AIFrameGen.SYNTH.contains("mix(ca,cb,t)")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)"),"continuous synthesis without hard branch");
         System.out.println("PairCadenceTest passed");

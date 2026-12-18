@@ -23,7 +23,16 @@ final class OriginalCadence {
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,Choice out){
         select(stamps,current,frames,target,slot,lastTime,AIFrameGen.MAX_PAIR,out);
     }
+    static long pairLimit(double period,long slot,boolean locked){
+        // A 30fps producer can deliver 50/16ms intervals while averaging 30fps.
+        // Allow one extra VSync of jitter, still capped at the existing 55ms safety bound.
+        return locked?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
+    }
+    static long phaseCorrection(long error,long slot){return Math.max(-slot/32,Math.min(slot/32,error/4));}
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,Choice out){
+        select(stamps,current,frames,target,slot,lastTime,maxPair,false,out);
+    }
+    static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,Choice out){
         int n=stamps.length,oldest=(current-frames+1+n)%n;
         long t=Math.max(target,lastTime);
         int left=-1,right=-1,nearest=oldest;long best=Long.MAX_VALUE;
@@ -33,7 +42,7 @@ final class OriginalCadence {
             if(stamp<=t)left=idx;else if(right<0)right=idx;
         }
         // Snap only sub-millisecond timestamp noise, never 5-7ms phase errors.
-        long epsilon=Math.min(750_000L,slot/24);
+        long epsilon=locked?Math.min(6_000_000L,slot*3/8):Math.min(750_000L,slot/24);
         if(best<=epsilon&&stamps[nearest]>=lastTime){out.original(nearest,stamps,NONE);return;}
         if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
         if(right<0){out.original(left,stamps,UNDERRUN);return;}
@@ -47,6 +56,10 @@ final class OriginalCadence {
             int idx=stamps[nearest]>=lastTime?nearest:right;
             out.original(idx,stamps,NATIVE_RATE);return;
         }
+        // In the 2:1 cadence only, lock near the midpoint of a normal pair.
+        // Irregular pairs retain timestamp-based interpolation; 45->60 is unchanged.
+        long mid=a+gap/2;
+        if(locked&&gap>=slot*1.65&&gap<=slot*2.35&&Math.abs(t-mid)<=epsilon&&mid>lastTime){out.set(left,right,.5f,mid);return;}
         float phase=(float)((double)(t-a)/gap);
         out.set(left,right,Math.max(0f,Math.min(1f,phase)),t);
     }
