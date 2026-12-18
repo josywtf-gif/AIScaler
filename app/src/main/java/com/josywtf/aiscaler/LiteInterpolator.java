@@ -24,6 +24,7 @@ final class LiteInterpolator {
     private long lastTime=Long.MIN_VALUE,lastA=Long.MIN_VALUE,lastB=Long.MIN_VALUE,selectedTime;
     private float lastPhase=-1f,synthPhase=-1f,selectedPhase;
     private boolean changed,heldSelection;private long lastGap;
+    private final OriginalCadence.Choice nextChoice=new OriginalCadence.Choice();private int precomputed;
     private int skipped,dropped,flowBuilds,flowHits,synthBuilds,synthHits,lumaBuilds,holds,nearEndpoints,midpoints;private long rejectGapMax,phaseErrorMax;private final int[] skipReasons=new int[6];
     private final OriginalCadence.Choice choice=new OriginalCadence.Choice();
     private static final class Program {
@@ -108,7 +109,7 @@ final class LiteInterpolator {
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames;java.util.Arrays.fill(skipReasons,0);flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames;java.util.Arrays.fill(skipReasons,0);precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
@@ -118,14 +119,24 @@ final class LiteInterpolator {
         target(raw,mw,mh,motion);bind(motion,"a",0,textures[N+a]);bind(motion,"b",1,textures[N+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);draw(motion);
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);draw(refine);
     }
+    void prepareNext(long target,long slot,long maxPair,boolean locked){
+        if(frames<2)return;
+        OriginalCadence.select(stamps,current,frames,target,slot,lastTime,maxPair,locked,nextChoice);
+        if(nextChoice.reason!=OriginalCadence.NONE||nextChoice.phase<=0||nextChoice.a==nextChoice.b||nextChoice.time<=lastTime)return;
+        if(flowA==stamps[nextChoice.a]&&flowB==stamps[nextChoice.b])return;
+        buildFlow(nextChoice.a,nextChoice.b);precomputed++;
+    }
     void estimate(){
         if(heldSelection||selectedA==selectedB||pairGap()<=0||pairGap()>AIFrameGen.MAX_PAIR)return;
         if(flowA==stamps[selectedA]&&flowB==stamps[selectedB]){flowHits++;return;}
+        buildFlow(selectedA,selectedB);
+    }
+    private void buildFlow(int a,int b){
         flowBuilds++;
         try{
-            ensureLuma(selectedA);ensureLuma(selectedB);
-            flow(selectedA,selectedB,COARSE,FINE);flow(selectedB,selectedA,COARSE+1,FINE+1);check("flow");
-            flowA=stamps[selectedA];flowB=stamps[selectedB];
+            ensureLuma(a);ensureLuma(b);
+            flow(a,b,COARSE,FINE);flow(b,a,COARSE+1,FINE+1);check("flow");
+            flowA=stamps[a];flowB=stamps[b];
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){

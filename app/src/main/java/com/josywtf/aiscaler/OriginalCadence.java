@@ -37,6 +37,9 @@ final class OriginalCadence {
         if(target<latest-delay||fresh&&target>latest+slot)return latest-delay+slot/2;
         return target;
     }
+    // Track producer drift rather than feeding snapped selection error back into the clock.
+    static long producerDrift(long gap,long slot){long expected=slot*2;if(gap<expected-slot/4||gap>expected+slot/4)return 0;return Math.max(-slot/64,Math.min(slot/64,gap-expected));}
+    static long vsyncMissed(long previous,long tick,long slot){return Math.max(0,Math.round((tick-previous)/(double)slot)-1);}
     static long phaseCorrection(long error,long slot){return Math.max(-slot/32,Math.min(slot/32,error/4));}
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,Choice out){
         select(stamps,current,frames,target,slot,lastTime,maxPair,false,out);

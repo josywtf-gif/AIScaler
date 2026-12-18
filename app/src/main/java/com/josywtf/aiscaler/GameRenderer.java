@@ -26,8 +26,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final boolean rgbaInput;private volatile RgbaCapture rgbaCapture;private RgbaCapture retiredCapture;
     private int sourceTarget(){return rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;}
     private void frameAvailable(){callbacks.incrementAndGet();if(pending.getAndSet(true))coalesced.incrementAndGet();if(FrameGeneration.mode(prefs)==0||generationFault)view.requestRender();}
-    private RgbaCapture newRgbaCapture(int w,int h){return new RgbaCapture(w,h,r->{RgbaCapture c=rgbaCapture;if(c!=null&&c.reader==r)frameAvailable();});}
+    private void rgbaAvailable(android.media.ImageReader reader){RgbaCapture c=rgbaCapture;if(c!=null&&c.reader==reader)frameAvailable();}
+    private RgbaCapture newRgbaCapture(int w,int h){return new RgbaCapture(w,h,this::rgbaAvailable);}
+    private int inputTexture(){return rgbaInput&&rgbaCapture!=null?rgbaCapture.sourceTexture(tex):tex;}
     private int program,tex,position,uv,transform,cropUniform,quality,sat,step;
+    private final long[] drawFences=new long[8],drawFenceTimes=new long[8];private int drawFenceSamples,drawFenceDropped;private long drawFenceMax;
+    private void pollDrawFences(boolean add){if(!es3)return;int free=-1;for(int i=0;i<drawFences.length;i++){long f=drawFences[i];if(f==0){if(free<0)free=i;continue;}int status=GLES30.glClientWaitSync(f,0,0);if(status==GLES30.GL_ALREADY_SIGNALED||status==GLES30.GL_CONDITION_SATISFIED||status==GLES30.GL_WAIT_FAILED){if(status!=GLES30.GL_WAIT_FAILED){drawFenceSamples++;drawFenceMax=Math.max(drawFenceMax,System.nanoTime()-drawFenceTimes[i]);}else drawFenceDropped++;GLES30.glDeleteSync(f);drawFences[i]=0;if(free<0)free=i;}}if(add){if(free<0)drawFenceDropped++;else{drawFenceTimes[free]=System.nanoTime();drawFences[free]=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);if(drawFences[free]==0)drawFenceDropped++;}}}
+    private void clearDrawFences(){for(int i=0;i<drawFences.length;i++){if(drawFences[i]!=0)GLES30.glDeleteSync(drawFences[i]);drawFences[i]=0;}}
     private boolean es3;private int spareTex;private long texFence,spareFence,texFenceAt,spareFenceAt;private int gpuBusy,gpuFenceSamples;private long gpuFenceMax;
     private boolean stagingReady(){if(!es3||!rgbaInput||spareTex==0)return true;if(spareFence==0)return true;int status=GLES30.glClientWaitSync(spareFence,0,0);if(status==GLES30.GL_ALREADY_SIGNALED||status==GLES30.GL_CONDITION_SATISFIED){GLES30.glDeleteSync(spareFence);spareFence=0;gpuFenceSamples++;gpuFenceMax=Math.max(gpuFenceMax,System.nanoTime()-spareFenceAt);return true;}if(status==GLES30.GL_WAIT_FAILED)throw new IllegalStateException("RGBA staging fence wait failed");gpuBusy++;return false;}
     private void swapStaging(){if(spareTex==0)return;int id=tex;tex=spareTex;spareTex=id;long f=texFence;texFence=spareFence;spareFence=f;long at=texFenceAt;texFenceAt=spareFenceAt;spareFenceAt=at;}
@@ -36,7 +41,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
     private LiteInterpolator interpolation;private int lastMode,lastTarget;private long sourceId,lastOriginal=-1,submittedId=-1,submittedTimestamp=Long.MIN_VALUE;private float shownPhase;private long clockDue,slotInterval,timeAnchor,playbackDelay,presentationTarget;private double period=AIFrameGen.DEFAULT_PERIOD;
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed,pulseTime;private long usedPulse;private volatile int displayCap=60;private volatile boolean generationFault;
-    private boolean generationPaused,doubleCadence;
+    private boolean generationPaused,doubleCadence,gridStarted;private long lastGrid,phaseDrift;
     private final long[] sourceIntervals=new long[AIFrameGen.RATE_WINDOW];private int intervalCount,intervalIndex;private long intervalSum;
     private double sourcePeriod=AIFrameGen.DEFAULT_PERIOD;
     private void clearIntervals(){intervalCount=intervalIndex=0;intervalSum=0;sourcePeriod=AIFrameGen.DEFAULT_PERIOD;}
@@ -53,7 +58,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     void resumeGeneration(){event("resume");generationPaused=false;nextAllowed=0;view.requestRender();}
     private void resetGeneration(){
         if(interpolation!=null){interpolation.release();interpolation=null;}
-        doubleCadence=false;phaseOffset=0;shownPhase=0f;clockDue=slotInterval=0;timeAnchor=playbackDelay=presentationTarget=0;submittedId=-1;submittedTimestamp=Long.MIN_VALUE;
+        doubleCadence=false;gridStarted=false;lastGrid=phaseDrift=0;phaseOffset=0;shownPhase=0f;clockDue=slotInterval=0;timeAnchor=playbackDelay=presentationTarget=0;submittedId=-1;submittedTimestamp=Long.MIN_VALUE;
         nextDue=Long.MAX_VALUE;nextAllowed=0;
     }
     void displayCap(int cap){displayCap=Math.max(1,cap);}
@@ -76,7 +81,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
             if(rgbaInput){
                 rgbaCapture=newRgbaCapture(sourceWidth,sourceHeight);
-                surface=rgbaCapture.surface();rgbaCapture.allocateTexture(tex);allocateSpare(rgbaCapture);
+                surface=rgbaCapture.surface();rgbaCapture.allocateTexture(tex);allocateSpare(rgbaCapture);if(es3)rgbaCapture.startAsync(this::rgbaAvailable);
             }else{
                 texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{if(t==texture)frameAvailable();});
                 surface=new Surface(texture);
@@ -97,17 +102,18 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 resetGeneration();fgCropProbes=0;if(mode==0||nextCropProbe==Long.MAX_VALUE&&crop.confirming())nextCropProbe=0;lastMode=mode;lastTarget=cap;event("mode="+mode+" cap="+cap+" display="+displayCap);
             }else if(cap!=lastTarget){
                 // Refresh-rate changes must not destroy the live frame ring or rewind playout.
-                lastTarget=cap;clockDue=0;nextAllowed=0;event("display cap="+cap);
+                lastTarget=cap;clockDue=0;gridStarted=false;lastGrid=0;nextAllowed=0;event("display cap="+cap);
             }
             nextDue=Long.MAX_VALUE;
             if(mode==0)nextAllowed=0;
             // Unscheduled UI redraws must not overwrite an original still being displayed.
-            boolean captureDue=!rgbaInput||rgbaCapture.hasReady()&&stagingReady(); // Never wait for a busy upload texture.
-            if(captureDue&&pending.getAndSet(false)){
+            boolean captureDue=!rgbaInput||rgbaCapture.captureReady()&&(!rgbaCapture.synchronous()||stagingReady()); // Never wait for a busy upload texture.
+            if(captureDue&&(rgbaInput||pending.getAndSet(false))){
+                if(rgbaInput)pending.set(false);
                 long ts;
-                if(rgbaInput){long start=System.nanoTime();ts=rgbaCapture.uploadLatest(spareTex!=0?spareTex:tex,matrix);if(ts!=Long.MIN_VALUE)swapStaging();long duration=System.nanoTime()-start;maxCapture=Math.max(maxCapture,duration);if(duration>16_666_667L)captureSlow++;}
+                if(rgbaInput){long start=System.nanoTime();if(rgbaCapture.synchronous()){ts=rgbaCapture.uploadLatest(spareTex!=0?spareTex:tex,matrix);if(ts!=Long.MIN_VALUE){swapStaging();rgbaCapture.synchronousFrame();}}else ts=rgbaCapture.acquireAsync(matrix);long duration=System.nanoTime()-start;maxCapture=Math.max(maxCapture,duration);if(duration>16_666_667L)captureSlow++;}
                 else{texture.updateTexImage();texture.getTransformMatrix(matrix);ts=texture.getTimestamp();}
-                if(ts==Long.MIN_VALUE)captureEmpty++;if(rgbaInput&&rgbaCapture.hasReady())pending.set(true);
+                if(ts==Long.MIN_VALUE)captureEmpty++;if(rgbaInput&&rgbaCapture.captureReady())pending.set(true);
                 if(ts!=Long.MIN_VALUE&&ts!=lastTimestamp){
                 if(!first)event("source transform="+java.util.Arrays.toString(matrix));
                 lastTimestamp=ts;sourceId++;count++;fresh=true;
@@ -118,7 +124,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             boolean stretch=prefs.getBoolean("stretch",true);
             if(!stretch){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;}
             else if(now>=nextCropProbe&&(fresh||!lastStretch)&&(mode==0||fgCropProbes<2)){
-                long cropStart=System.nanoTime();activeCrop=crop.sample(tex,matrix,rgbaInput);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);probes++;if(mode>0)fgCropProbes++;
+                long cropStart=System.nanoTime();activeCrop=crop.sample(inputTexture(),matrix,rgbaInput);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);probes++;if(mode>0)fgCropProbes++;
                 nextCropProbe=mode>0&&(!crop.confirming()||fgCropProbes>=2)?Long.MAX_VALUE:now+(crop.confirming()?750_000_000L:3_000_000_000L);
                 if(crop.confirming()&&mode==0)view.postDelayed(view::requestRender,800);
             }
@@ -149,23 +155,28 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         doubleCadence=OriginalCadence.doubleRate(sourcePeriod,slotInterval,doubleCadence);
                         long desiredDelay=OriginalCadence.delay(sourcePeriod,slotInterval);
                         if(submittedTimestamp==Long.MIN_VALUE){
-                            timeAnchor=tick-lastTimestamp;playbackDelay=desiredDelay;phaseOffset=0;
+                            timeAnchor=tick-lastTimestamp;playbackDelay=desiredDelay;phaseOffset=0;phaseDrift=0;gridStarted=false;lastGrid=0;
                             presentationTarget=lastTimestamp;
                             clockDue=tick+playbackDelay;
                             event("uniform playout delay_us="+playbackDelay/1000);
+                        }else if(doubleCadence){
+                            long adjust=OriginalCadence.producerDrift(lastTimestamp-submittedTimestamp,slotInterval);
+                            timeAnchor-=adjust;phaseDrift+=adjust;if(adjust!=0){phaseAdjusts++;maxPhaseAdjust=Math.max(maxPhaseAdjust,Math.abs(adjust));}
                         }
-                        long t=System.nanoTime();interpolation.capture(tex,matrix,lastTimestamp);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
+                        long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,lastTimestamp);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
                     if(clockDue==0)clockDue=tick;
-                    boolean scheduled=newPulse&&tick+AIFrameGen.PULSE_TOLERANCE>=clockDue;
+                    boolean fullRate=cap==displayCap&&slotInterval<=1_000_000_000L/displayCap+500_000L;
+                    boolean scheduled=newPulse&&(fullRate&&gridStarted||tick+AIFrameGen.PULSE_TOLERANCE>=clockDue);
                     long target=presentationTarget;
                     if(scheduled){
-                        long missed=OriginalCadence.missedSlots(clockDue,tick,slotInterval);
+                        long missed=fullRate&&gridStarted?OriginalCadence.vsyncMissed(lastGrid,tick,slotInterval):OriginalCadence.missedSlots(clockDue,tick,slotInterval);
                         lateSlots+=missed;
-                        long grid=clockDue+missed*slotInterval;
+                        long grid=fullRate?tick:clockDue+missed*slotInterval;
+                        lastGrid=grid;gridStarted=true;
                         if(!doubleCadence)phaseOffset=0;
-                        target=grid-timeAnchor-playbackDelay+phaseOffset;
+                        target=grid-timeAnchor-playbackDelay;
                         long bounded=OriginalCadence.liveTarget(target,submittedTimestamp,playbackDelay,slotInterval,fresh);
                         if(bounded!=target){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(bounded-target));timeAnchor=grid-playbackDelay-bounded;phaseOffset=0;target=bounded;}
                         maxPlayoutLag=Math.max(maxPlayoutLag,submittedTimestamp-target);
@@ -174,10 +185,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     // VSync controls presentation, source timing only bounds the phase.
                     shownPhase=interpolation.select(target,slotInterval,scheduled,OriginalCadence.pairLimit(sourcePeriod,slotInterval,doubleCadence),doubleCadence);
                     if(scheduled){
-                        long correction=doubleCadence?interpolation.correction(target,slotInterval):0;
-                        if(correction!=0){phaseAdjusts++;maxPhaseAdjust=Math.max(maxPhaseAdjust,Math.abs(correction));}
-                        phaseOffset=OriginalCadence.phaseOffset(phaseOffset,correction,slotInterval);
-                        clockDue=OriginalCadence.nextDue(clockDue,tick,slotInterval);
+                        clockDue=fullRate?tick+slotInterval:OriginalCadence.nextDue(clockDue,tick,slotInterval);
                     }
                     nextDue=clockDue;nextAllowed=clockDue;
                     if(shownPhase>0f)pairGap=interpolation.pairGap();
@@ -196,6 +204,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         }else repeatSlots++;
                         interpolation.presented(shownPhase);
                     }
+                    if(scheduled&&shownPhase==0f&&interpolation.changed()&&System.nanoTime()-now<slotInterval/3&&now-tick<slotInterval/3){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,OriginalCadence.pairLimit(sourcePeriod,slotInterval,doubleCadence),doubleCadence);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}
                     nextAllowed=clockDue;finishDraw(now);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.release();interpolation=null;}
@@ -205,7 +214,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             
             if(sourceId!=lastOriginal){lastOriginal=sourceId;markOutput(now,mode,cap);originalSlots++;}
             GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());GLES20.glUseProgram(program);
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(sourceTarget(),tex);GLES20.glUniform1i(uniform("image"),0);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(sourceTarget(),inputTexture());GLES20.glUniform1i(uniform("image"),0);
             GLES20.glUniformMatrix4fv(transform,1,false,matrix,0);GLES20.glUniformMatrix4fv(cropUniform,1,false,cropTransform,0);GLES20.glUniform2f(step,1f/sourceWidth,1f/sourceHeight);
             GLES20.glUniform1f(quality,ImageQuality.amount(prefs));GLES20.glUniform1f(sat,ImageQuality.saturation(prefs));
             quad.position(0);GLES20.glEnableVertexAttribArray(position);GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,16,quad);
@@ -214,17 +223,17 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         }catch(RuntimeException e){event("render error "+e);valid=false;listener.error("GPU: "+e.getMessage());}
     }
     private void markOutput(long now,int mode,int cap){outputCount++;if(lastOutput!=0)maxOutputGap=Math.max(maxOutputGap,now-lastOutput);lastOutput=now;nextAllowed=mode>0&&displayCap>cap?now+1_000_000_000L/cap:0;}
-    private void finishDraw(long start){if(es3&&rgbaInput&&spareTex!=0){if(texFence!=0)GLES30.glDeleteSync(texFence);texFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);texFenceAt=System.nanoTime();}long end=System.nanoTime();maxDraw=Math.max(maxDraw,end-start);if(end-start>16_666_667L)drawSlow++;lastDraw=end;}
+    private void finishDraw(long start){pollDrawFences(log!=null);if(es3&&rgbaInput&&spareTex!=0&&rgbaCapture!=null&&rgbaCapture.synchronous()){if(texFence!=0)GLES30.glDeleteSync(texFence);texFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);texFenceAt=System.nanoTime();}long end=System.nanoTime();maxDraw=Math.max(maxDraw,end-start);if(end-start>16_666_667L)drawSlow++;lastDraw=end;}
     private void report(){
         long now=SystemClock.elapsedRealtime(),elapsed=now-since;
         if(elapsed>=1000){
             int in=Math.round(count*1000f/elapsed),out=Math.round(outputCount*1000f/elapsed),fg=Math.round(generatedCount*1000f/elapsed);
             listener.frame(in,out,fg);
-            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" backend=gpu capture="+(rgbaInput?"rgba_reader":"surface_texture")+" scheduled_fps="+Math.round(displaySlots*1000f/elapsed)+(interpolation==null?"":interpolation.takeSkipReasons())+" mode="+lastMode+" cap="+lastTarget+" quality="+prefs.getInt("qualityLevel",0)+" sat="+prefs.getInt("sat",100)+" native_capture="+prefs.getBoolean("nativeCapture",false)+" stretch="+lastStretch+" crop="+activeCrop.toShortString()+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" period_us="+(long)(period/1000)+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" gaps="+gaps+" skipped_fg="+skipped+" source_wins="+sourceWins+" late_slots="+lateSlots+" history_resets="+historyResets+" source_period_us="+(long)(sourcePeriod/1000)+" ratio="+(slotInterval>0?sourcePeriod/slotInterval:0)+" double_cadence="+doubleCadence+" original_slots="+originalSlots+" repeat_slots="+repeatSlots+" playout_delay_us="+playbackDelay/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" pair_gap_us="+pairGap/1000+" redraws="+redraws+" crop_probes="+probes+" crop_cpu_max_us="+maxCrop/1000+" capture_cpu_max_us="+maxCapture/1000+" motion_cpu_max_us="+maxMotion/1000+" draw_cpu_max_us="+maxDraw/1000+" capture_callbacks="+callbacks.getAndSet(0)+" coalesced_callbacks="+coalesced.getAndSet(0)+" capture_empty="+captureEmpty+" capture_over_16ms="+captureSlow+" draw_over_16ms="+drawSlow+" ring_copy_cpu_max_us="+maxRingCopy/1000+" render_submit_max_us="+maxRenderSubmit/1000+" submit_gap_max_us="+maxPresentSubmitGap/1000+" fg_init_cpu_max_us="+maxInit/1000+" phase_adjusts="+phaseAdjusts+" phase_adjust_max_us="+maxPhaseAdjust/1000+" pair_limit_us="+(slotInterval>0?OriginalCadence.pairLimit(sourcePeriod,slotInterval,doubleCadence)/1000:0)+" phase_offset_us="+phaseOffset/1000+" target_rebases="+targetRebases+" rebase_max_us="+maxRebase/1000+" playout_lag_max_us="+maxPlayoutLag/1000+" es3="+es3+" staging_busy="+gpuBusy+" staging_fence_samples="+gpuFenceSamples+" staging_fence_age_max_us="+gpuFenceMax/1000+(rgbaCapture==null?"":rgbaCapture.takeStats()));
-            count=outputCount=generatedCount=displaySlots=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=repeatSlots=originalSlots=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;captureEmpty=captureSlow=drawSlow=phaseAdjusts=0;maxRingCopy=maxPhaseAdjust=maxPresentSubmitGap=maxRenderSubmit=maxInit=maxRebase=maxPlayoutLag=0;targetRebases=gpuBusy=gpuFenceSamples=0;gpuFenceMax=0;since=now;
+            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" backend=gpu capture="+(rgbaInput?"rgba_reader":"surface_texture")+" scheduled_fps="+Math.round(displaySlots*1000f/elapsed)+(interpolation==null?"":interpolation.takeSkipReasons())+" mode="+lastMode+" cap="+lastTarget+" quality="+prefs.getInt("qualityLevel",0)+" sat="+prefs.getInt("sat",100)+" native_capture="+prefs.getBoolean("nativeCapture",false)+" stretch="+lastStretch+" crop="+activeCrop.toShortString()+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" period_us="+(long)(period/1000)+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" gaps="+gaps+" skipped_fg="+skipped+" source_wins="+sourceWins+" late_slots="+lateSlots+" history_resets="+historyResets+" source_period_us="+(long)(sourcePeriod/1000)+" ratio="+(slotInterval>0?sourcePeriod/slotInterval:0)+" double_cadence="+doubleCadence+" original_slots="+originalSlots+" repeat_slots="+repeatSlots+" playout_delay_us="+playbackDelay/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" pair_gap_us="+pairGap/1000+" redraws="+redraws+" crop_probes="+probes+" crop_cpu_max_us="+maxCrop/1000+" capture_cpu_max_us="+maxCapture/1000+" motion_cpu_max_us="+maxMotion/1000+" draw_cpu_max_us="+maxDraw/1000+" capture_callbacks="+callbacks.getAndSet(0)+" coalesced_callbacks="+coalesced.getAndSet(0)+" capture_empty="+captureEmpty+" capture_over_16ms="+captureSlow+" draw_over_16ms="+drawSlow+" ring_copy_cpu_max_us="+maxRingCopy/1000+" render_submit_max_us="+maxRenderSubmit/1000+" submit_gap_max_us="+maxPresentSubmitGap/1000+" fg_init_cpu_max_us="+maxInit/1000+" phase_adjusts="+phaseAdjusts+" phase_adjust_max_us="+maxPhaseAdjust/1000+" pair_limit_us="+(slotInterval>0?OriginalCadence.pairLimit(sourcePeriod,slotInterval,doubleCadence)/1000:0)+" producer_drift_us="+phaseDrift/1000+" phase_offset_us="+phaseOffset/1000+" target_rebases="+targetRebases+" rebase_max_us="+maxRebase/1000+" playout_lag_max_us="+maxPlayoutLag/1000+" es3="+es3+" gpu_completion_samples="+drawFenceSamples+" gpu_completion_observed_max_us="+drawFenceMax/1000+" gpu_completion_dropped="+drawFenceDropped+" actual_present=unavailable"+" staging_busy="+gpuBusy+" staging_fence_samples="+gpuFenceSamples+" staging_fence_age_max_us="+gpuFenceMax/1000+(rgbaCapture==null?"":rgbaCapture.takeStats()));
+            count=outputCount=generatedCount=displaySlots=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=repeatSlots=originalSlots=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;captureEmpty=captureSlow=drawSlow=phaseAdjusts=0;maxRingCopy=maxPhaseAdjust=maxPresentSubmitGap=maxRenderSubmit=maxInit=maxRebase=maxPlayoutLag=0;targetRebases=gpuBusy=gpuFenceSamples=0;gpuFenceMax=drawFenceMax=0;drawFenceSamples=drawFenceDropped=0;since=now;
         }
     }
-    private void resetTiming(){phaseOffset=0;lastPresentSubmit=0;clearIntervals();shownPhase=0f;lastOutput=0;pairGap=AIFrameGen.DEFAULT_PERIOD;clockDue=0;count=outputCount=generatedCount=displaySlots=0;doubleCadence=false;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=AIFrameGen.DEFAULT_PERIOD;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;}
+    private void resetTiming(){gridStarted=false;lastGrid=phaseDrift=0;phaseOffset=0;lastPresentSubmit=0;clearIntervals();shownPhase=0f;lastOutput=0;pairGap=AIFrameGen.DEFAULT_PERIOD;clockDue=0;count=outputCount=generatedCount=displaySlots=0;doubleCadence=false;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=AIFrameGen.DEFAULT_PERIOD;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     Surface prepareResize(int w,int h){
         event("resize "+w+"x"+h);resizing=true;boolean changed=w!=sourceWidth||h!=sourceHeight;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;
@@ -233,7 +242,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             RgbaCapture next=newRgbaCapture(w,h);
             try{clearStaging();next.allocateTexture(tex);allocateSpare(next);}catch(RuntimeException e){next.close();throw e;}
             if(retiredCapture!=null)retiredCapture.close();
-            retiredCapture=rgbaCapture;rgbaCapture=next;surface=next.surface();
+            retiredCapture=rgbaCapture;rgbaCapture=next;surface=next.surface();if(es3)next.startAsync(this::rgbaAvailable);
         }else if(texture!=null)texture.setDefaultBufferSize(w,h);
         return surface;
     }
@@ -246,5 +255,5 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private int uniform(String name){return GLES20.glGetUniformLocation(program,name);}
     private static int shader(int type,String src){int id=GLES20.glCreateShader(type);GLES20.glShaderSource(id,src);GLES20.glCompileShader(id);int[] ok=new int[1];GLES20.glGetShaderiv(id,GLES20.GL_COMPILE_STATUS,ok,0);if(ok[0]==0){String msg=GLES20.glGetShaderInfoLog(id);GLES20.glDeleteShader(id);throw new IllegalStateException(msg);}return id;}
     static int link(String v,String f){int a=shader(GLES20.GL_VERTEX_SHADER,v),b=shader(GLES20.GL_FRAGMENT_SHADER,f),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,a);GLES20.glAttachShader(p,b);GLES20.glLinkProgram(p);GLES20.glDeleteShader(a);GLES20.glDeleteShader(b);int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(p));return p;}
-    void release(){crop.release();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;lastStretch=false;valid=false;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.release();interpolation=null;}if(rgbaCapture!=null){rgbaCapture.close();rgbaCapture=null;}if(retiredCapture!=null){retiredCapture.close();retiredCapture=null;}if(surface!=null){if(!rgbaInput)surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}if(program!=0)GLES20.glDeleteProgram(program);clearStaging();if(tex!=0)GLES20.glDeleteTextures(1,new int[]{tex},0);if(spareTex!=0)GLES20.glDeleteTextures(1,new int[]{spareTex},0);program=0;tex=spareTex=0;}
+    void release(){crop.release();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;lastStretch=false;valid=false;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.release();interpolation=null;}if(rgbaCapture!=null){rgbaCapture.close();rgbaCapture=null;}if(retiredCapture!=null){retiredCapture.close();retiredCapture=null;}if(surface!=null){if(!rgbaInput)surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}if(program!=0)GLES20.glDeleteProgram(program);clearStaging();clearDrawFences();if(tex!=0)GLES20.glDeleteTextures(1,new int[]{tex},0);if(spareTex!=0)GLES20.glDeleteTextures(1,new int[]{spareTex},0);program=0;tex=spareTex=0;}
 }

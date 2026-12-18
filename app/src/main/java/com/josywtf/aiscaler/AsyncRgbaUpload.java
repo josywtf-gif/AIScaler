@@ -1,0 +1,125 @@
+package com.josywtf.aiscaler;
+import android.opengl.*;
+import android.os.Handler;
+
+/** Shared ES3 upload context: worker writes, renderer reads completed textures only. */
+final class AsyncRgbaUpload {
+    private static final int FREE=0,WRITING=1,READY=2,ACTIVE=3,RETIRING=4;
+    private static final class Slot {int tex,state;long fence,at,stamp;final float[] matrix=new float[16];}
+    private final Slot[] slots={new Slot(),new Slot(),new Slot()};
+    private final RgbaCapture source;
+    private final Handler handler;
+    private final Runnable notify;
+    private final EGLDisplay display;
+    private final EGLContext share;
+    private EGLContext context=EGL14.EGL_NO_CONTEXT;
+    private EGLSurface surface=EGL14.EGL_NO_SURFACE;
+    private volatile int state; // starting, active, fallback
+    private volatile boolean closed;
+    private volatile String reason="starting";
+    private final Runnable task=this::pump;
+    private Slot active;
+    private int drops,starved,completed;
+    private long fenceMax,releaseMax;
+    AsyncRgbaUpload(RgbaCapture src,Handler h,Runnable callback){
+        source=src;handler=h;notify=callback;
+        display=EGL14.eglGetCurrentDisplay();share=EGL14.eglGetCurrentContext();
+        handler.post(this::init);
+    }
+    private void init(){
+        if(closed)return;
+        try{
+            int[] attrs={EGL14.EGL_SURFACE_TYPE,EGL14.EGL_PBUFFER_BIT,EGL14.EGL_RENDERABLE_TYPE,0x40,EGL14.EGL_RED_SIZE,8,EGL14.EGL_GREEN_SIZE,8,EGL14.EGL_BLUE_SIZE,8,EGL14.EGL_NONE};
+            EGLConfig[] configs=new EGLConfig[1];int[] count=new int[1];
+            if(!EGL14.eglChooseConfig(display,attrs,0,configs,0,1,count,0)||count[0]==0)throw new IllegalStateException("no ES3 pbuffer");
+            context=EGL14.eglCreateContext(display,configs[0],share,new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION,3,EGL14.EGL_NONE},0);
+            if(context==null||EGL14.EGL_NO_CONTEXT.equals(context))throw new IllegalStateException("EGL share failed");
+            surface=EGL14.eglCreatePbufferSurface(display,configs[0],new int[]{EGL14.EGL_WIDTH,1,EGL14.EGL_HEIGHT,1,EGL14.EGL_NONE},0);
+            if(surface==null||EGL14.EGL_NO_SURFACE.equals(surface)||!EGL14.eglMakeCurrent(display,surface,surface,context))throw new IllegalStateException("EGL worker makeCurrent failed");
+            int[] ids=new int[slots.length];GLES20.glGenTextures(ids.length,ids,0);
+            for(int i=0;i<slots.length;i++){
+                Slot s=slots[i];s.tex=ids[i];GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,s.tex);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+                source.allocateTexture(s.tex);
+            }
+            reason="shared_es3";state=1;pump();
+        }catch(RuntimeException|LinkageError e){fail(e);}
+    }
+    int state(){return state;}
+    void kick(){if(!closed){handler.removeCallbacks(task);handler.post(task);}}
+    private void retry(){if(!closed){handler.removeCallbacks(task);handler.postDelayed(task,2);}}
+    private void pump(){
+        if(closed||state!=1)return;
+        try{
+            boolean poll=false,announce=false;
+            for(Slot s:slots){
+                int st;synchronized(this){st=s.state;}
+                if(st!=WRITING&&st!=RETIRING)continue;
+                int status=GLES30.glClientWaitSync(s.fence,0,0);
+                if(status==GLES30.GL_WAIT_FAILED)throw new IllegalStateException("shared fence wait failed");
+                if(status!=GLES30.GL_ALREADY_SIGNALED&&status!=GLES30.GL_CONDITION_SATISFIED){poll=true;continue;}
+                GLES30.glDeleteSync(s.fence);s.fence=0;long elapsed=System.nanoTime()-s.at;
+                synchronized(this){
+                    if(st==WRITING){
+                        fenceMax=Math.max(fenceMax,elapsed);completed++;
+                        for(Slot other:slots)if(other!=s&&other.state==READY&&other.stamp<=s.stamp){other.state=FREE;drops++;}
+                        boolean newer=false;for(Slot other:slots)if(other!=s&&other.state==READY&&other.stamp>s.stamp)newer=true;
+                        if(newer||active!=null&&active.stamp>=s.stamp){s.state=FREE;drops++;}
+                        else{s.state=READY;announce=true;}
+                    }else{releaseMax=Math.max(releaseMax,elapsed);s.state=FREE;}
+                }
+            }
+            if(announce)notify.run();
+            if(source.hasReady()){
+                Slot free=null;
+                synchronized(this){for(Slot s:slots)if(s.state==FREE){free=s;s.state=WRITING;break;}if(free==null)starved++;}
+                if(free!=null){
+                    long stamp=source.uploadLatest(free.tex,free.matrix);
+                    if(stamp==Long.MIN_VALUE){synchronized(this){free.state=FREE;}}
+                    else{
+                        free.stamp=stamp;free.at=System.nanoTime();free.fence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+                        if(free.fence==0)throw new IllegalStateException("upload fence failed");
+                        GLES20.glFlush();poll=true;
+                    }
+                }else poll=true;
+            }
+            if(poll)retry();
+        }catch(RuntimeException|LinkageError e){fail(e);}
+    }
+    synchronized boolean hasReady(){for(Slot s:slots)if(s.state==READY)return true;return false;}
+    long acquire(float[] matrix){
+        Slot old,next=null;
+        synchronized(this){
+            for(Slot s:slots)if(s.state==READY&&(next==null||s.stamp>next.stamp))next=s;
+            if(next==null)return Long.MIN_VALUE;
+            old=active;active=next;next.state=ACTIVE;System.arraycopy(next.matrix,0,matrix,0,16);
+        }
+        if(old!=null){
+            long at=System.nanoTime(),f=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+            if(f==0)throw new IllegalStateException("release fence failed");
+            GLES20.glFlush();
+            synchronized(this){old.at=at;old.fence=f;old.state=RETIRING;}
+        }
+        kick();return next.stamp;
+    }
+    synchronized int texture(int fallback){return active==null?fallback:active.tex;}
+    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_release_fence_max_us="+releaseMax/1000;completed=drops=starved=0;fenceMax=releaseMax=0;return s;}
+    private void fail(Throwable e){reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}
+    void close(){
+        closed=true;handler.removeCallbacks(task);
+        handler.post(()->{
+            if(context!=null&&!EGL14.EGL_NO_CONTEXT.equals(context)){
+                if(surface!=null&&!EGL14.EGL_NO_SURFACE.equals(surface)&&EGL14.eglMakeCurrent(display,surface,surface,context)){
+                    for(Slot s:slots){if(s.fence!=0)GLES30.glDeleteSync(s.fence);if(s.tex!=0)GLES20.glDeleteTextures(1,new int[]{s.tex},0);}
+                }
+                EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
+                if(surface!=null&&!EGL14.EGL_NO_SURFACE.equals(surface))EGL14.eglDestroySurface(display,surface);
+                EGL14.eglDestroyContext(display,context);
+            }
+            EGL14.eglReleaseThread();
+        });
+    }
+}
