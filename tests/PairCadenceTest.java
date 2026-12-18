@@ -73,7 +73,7 @@ public final class PairCadenceTest {
         OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,false,c);require(Math.abs(c.phase-.5f)>.01f,"non-2:1 preserves exact phase");
         require(OriginalCadence.missedSlots(100*MS,116*MS,SLOT)==1,"missed slot honors early pulse tolerance");
         require(OriginalCadence.phaseOffset(SLOT,0,SLOT)==SLOT/2,"total phase offset bounded");
-        require(OriginalCadence.liveTarget(0,200*MS,41*MS,SLOT)>159*MS,"rebase stale timeline");
+        require(OriginalCadence.liveTarget(0,200*MS,41*MS,SLOT,true)>159*MS,"rebase stale timeline");
         runLongClock(33_250_000L);runLongClock(33_420_000L);
         for(int rate:new int[]{30,45,60}){runRate(rate,false);runRate(rate,true);}
         require(!AIFrameGen.SYNTH.contains("useA")&&!AIFrameGen.SYNTH.contains("if(weight")&&AIFrameGen.SYNTH.contains("mix(baseA,baseB,t)")&&AIFrameGen.SYNTH.contains("mix(ca,cb,t)")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)"),"continuous synthesis without hard branch");
