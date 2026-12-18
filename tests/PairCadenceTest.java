@@ -21,7 +21,7 @@ public final class PairCadenceTest {
             else if(c.phase>0){
                 synth++;long a=ring[c.a],b=ring[c.b];
                 require(a<target&&target<b,"bracket "+rate);
-                require(Math.abs(a+(b-a)*c.phase-target)<100,"exact synthesis timestamp "+rate);
+                require(Math.abs(a+(b-a)*(double)c.phase-target)<100,"exact synthesis timestamp "+rate);
             }else{real++;require(Math.abs(c.time-target)<=SLOT/24,"original near grid "+rate);}
             last=c.time;
         }
