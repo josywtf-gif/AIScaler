@@ -18,8 +18,8 @@ import org.json.*;
 
 final class AppUpdater {
     private static final int SOURCE=201, INSTALL=202;
-    private static final long LIMIT=100L*1024*1024;
-    private static final String API="https://api.github.com/repos/josywtf-gif/AIScaler/releases/latest";
+    private static final long LIMIT=200L*1024*1024;
+    private static final String API="https://api.github.com/repos/josywtf-gif/AIScaler/releases?per_page=30";
     private final Activity a;private final UpdateButton button;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean closed;private boolean busy,waitingSource,waitingInstall,ready;
@@ -33,14 +33,27 @@ final class AppUpdater {
         worker.execute(()->{
             File dest=UpdateProvider.file(a),part=new File(a.getCacheDir(),"aiscaler-update.part");
             try{
-                JSONObject release=new JSONObject(readJson(API));
-                String tag=release.getString("tag_name");
-                if(!tag.matches("build-[0-9]+"))throw new IOException("Некорректный релиз");
-                long version=Long.parseLong(tag.substring(6));
+                JSONArray releases=new JSONArray(readJson(API));
+                long version=-1;String tag=null;JSONObject asset=null;
+                for(int i=0;i<releases.length();i++){
+                    JSONObject release=releases.getJSONObject(i);
+                    String candidate=release.optString("tag_name");
+                    if(release.optBoolean("draft")||release.optBoolean("prerelease")||!candidate.matches("build-[0-9]+"))continue;
+                    long v;
+                    try{v=Long.parseLong(candidate.substring(6));}catch(NumberFormatException e){continue;}
+                    if(v<=version||v>Integer.MAX_VALUE)continue;
+                    JSONArray assets=release.optJSONArray("assets");if(assets==null)continue;
+                    for(int n=0;n<assets.length();n++){
+                        JSONObject item=assets.getJSONObject(n);
+                        if(item.optString("name").matches("AIScaler-[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+)?-build\\."+v+"\\.apk")&&item.optLong("size")>0&&item.optLong("size")<=LIMIT){
+                            String link=item.optString("browser_download_url");
+                            if(!link.equals("https://github.com/josywtf-gif/AIScaler/releases/download/"+candidate+"/"+item.optString("name")))continue;
+                            version=v;tag=candidate;asset=item;break;
+                        }
+                    }
+                }
+                if(asset==null)throw new IOException("Релиз APK не найден");
                 if(version<=BuildConfig.VERSION_CODE){finish("Уже последняя версия");return;}
-                JSONArray assets=release.getJSONArray("assets");JSONObject asset=null;
-                for(int n=0;n<assets.length();n++){JSONObject item=assets.getJSONObject(n);if(item.optString("name").matches("AIScaler-[0-9]+\\.[0-9]+\\.[0-9]+-build\\."+version+"\\.apk")){asset=item;break;}}
-                if(asset==null)throw new IOException("APK не найден");
                 long expected=asset.getLong("size");if(expected<=0||expected>LIMIT)throw new IOException("Некорректный размер APK");
                 String url=asset.getString("browser_download_url"),digest=asset.optString("digest","");
                 if(!url.startsWith("https://github.com/josywtf-gif/AIScaler/releases/download/"+tag+"/"))throw new IOException("Недоверенный адрес");
@@ -49,13 +62,13 @@ final class AppUpdater {
                 if(dest.exists()&&!dest.delete())throw new IOException("Не удалось заменить файл");
                 if(!part.renameTo(dest))throw new IOException("Не удалось сохранить APK");
                 a.runOnUiThread(()->{if(closed)return;busy=false;ready=true;install();});
-            }catch(Exception e){part.delete();finish("Ошибка • повторить");}
+            }catch(Exception e){part.delete();android.util.Log.w("AIScalerUpdate","Update failed",e);finish("Ошибка • повторить");a.runOnUiThread(()->{if(!closed&&!a.isFinishing())new AlertDialog.Builder(a).setTitle("Не удалось обновить AIScaler").setMessage(e.getClass().getSimpleName()+": "+(e.getMessage()==null?"Неизвестная ошибка":e.getMessage())).setPositiveButton("OK",null).show();});}
         });
     }
     private void finish(String message){a.runOnUiThread(()->{if(closed)return;busy=false;ready=false;state(message,-1,true);});}
     private static HttpURLConnection connect(String address)throws IOException{
         URL u=new URL(address);if(!"https".equals(u.getProtocol()))throw new IOException("HTTPS required");
-        HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setRequestProperty("User-Agent","AIScaler-Android");c.setInstanceFollowRedirects(true);return c;
+        HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setConnectTimeout(12000);c.setReadTimeout(60000);c.setRequestProperty("User-Agent","AIScaler-Android");c.setInstanceFollowRedirects(true);return c;
     }
     private static String readJson(String url)throws Exception{
         HttpURLConnection c=connect(url);c.setRequestProperty("Accept","application/vnd.github+json");

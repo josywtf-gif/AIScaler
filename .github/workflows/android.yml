@@ -65,13 +65,13 @@ jobs:
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.4-ifrnet-alpha-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.4-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
           path: AIScaler-*.apk
       - name: Publish APK
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/npu-snapdragon'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -79,10 +79,10 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.2 / $TAG" --notes "Fix 2x original/midpoint ordering; reject nonconvergent flow; single-anchor synthesis to preserve texture detail."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.4 IFRNet Alpha / $TAG" --notes "Experimental Snapdragon NPU build. First generation downloads the separate IFRNet-S model from AIScaler GitHub Releases. NPU execution has not yet been verified on device. APK filename retains compatibility with the legacy in-app updater."
           fi
       - name: Retain latest 10 build releases
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/npu-snapdragon'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
