@@ -1,6 +1,10 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.7 — capture A/B isolation
+- Settings > native resolution removes the 720-pixel short-edge cap within the existing virtual-display limits (2560 long edge, 1440 short edge). Default remains 720p for lower GPU load; source and touch geometry resize together. Disable stretch, quality and frame generation to compare unprocessed capture. Native-resolution capture may increase game and GPU load.
+- Session log includes capture mode, saturation, stretch and crop rectangle. No changes to frame synthesis or quality shaders.
+
 ## 0.9.6 — GPU-only stability
 - Return to the built-in Adreno/OpenGL ES generator on main. No IFRNet, QNN, CPU frame readback for generation, or external model; the NPU experiment remains on its own branch.
 - Continuous phase blending of mutually validated warps, exact static-pixel protection and stricter motion confidence. No recursive synthetic input or motion history.
