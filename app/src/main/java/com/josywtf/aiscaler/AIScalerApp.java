@@ -4,6 +4,8 @@ public final class AIScalerApp extends Application {
     @Override public void onCreate(){
         super.onCreate();
         android.content.SharedPreferences prefs=Ui.prefs(this);
+        if(prefs.contains("rgbaCapture")||prefs.contains("hardwareImport")||prefs.contains("directOutput")||prefs.contains("nativeCapture"))
+            prefs.edit().remove("rgbaCapture").remove("hardwareImport").remove("directOutput").remove("nativeCapture").apply();
         int oldMode=prefs.getInt("frameMode",0),mode=FrameGeneration.normalize(oldMode);
         if(oldMode!=mode)prefs.edit().putInt("frameMode",mode).apply();
         // Full-screen is the new default; user may switch it off after this one-time migration.

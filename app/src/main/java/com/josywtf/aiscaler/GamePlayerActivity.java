@@ -22,10 +22,6 @@ public final class GamePlayerActivity extends Activity {
     private static GamePlayerActivity active;
     static boolean isActive(){return active!=null&&!active.closed;}
     static void stopActive(){if(active!=null)active.requestExit();}
-    static String panelFps(){
-        GamePlayerActivity a=active;if(a==null||a.closed||!a.seenFrame||a.directOutput)return "— FPS";
-        return FrameGeneration.mode(Ui.prefs(a))>0?a.fps+" → "+a.outputFps+" FPS":a.outputFps+" FPS";
-    }
     static int[] panelSize(){
         GamePlayerActivity a=active;
         if(a==null||a.closed||!a.opened||a.root==null||a.root.getWidth()<=0||a.root.getHeight()<=0)return null;
@@ -42,7 +38,7 @@ public final class GamePlayerActivity extends Activity {
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=0;updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k))updateHud();if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("nativeCapture".equals(k)||AIRenderScale.ENABLED.equals(k)||AIRenderScale.MODE.equals(k))scheduleGeometry();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k))updateHud();if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if(AIRenderScale.ENABLED.equals(k)||AIRenderScale.MODE.equals(k))scheduleGeometry();};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -62,7 +58,7 @@ public final class GamePlayerActivity extends Activity {
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         android.util.DisplayMetrics physical=new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(physical);
-        directOutput=Ui.prefs(this).getBoolean("directOutput",false);
+        directOutput=false;
         int[] initial=AIRenderScale.size(getIntent().getIntExtra("initialWidth",physical.widthPixels),getIntent().getIntExtra("initialHeight",physical.heightPixels),getIntent().getIntExtra("initialDensity",physical.densityDpi),Ui.prefs(this),directOutput);
         sourceWidth=initial[0];sourceHeight=initial[1];sourceDensity=initial[2];
         root=new FrameLayout(this);root.setFitsSystemWindows(false);root.setPadding(0,0,0,0);root.setBackgroundColor(0xff000000);setContentView(root);
@@ -81,7 +77,7 @@ public final class GamePlayerActivity extends Activity {
             root.addView(directView,new FrameLayout.LayoutParams(-1,-1));
             directView.setOnTouchListener((v,e)->touch(e));
         }else{
-        gl=new GLSurfaceView(this);gl.getHolder().setFormat(android.graphics.PixelFormat.RGBX_8888);gl.setEGLContextClientVersion(Ui.prefs(this).getBoolean("rgbaCapture",false)&&((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getDeviceConfigurationInfo().reqGlEsVersion>=0x30000?3:2);gl.setEGLConfigChooser(8,8,8,0,0,0);gl.setPreserveEGLContextOnPause(true);
+        gl=new GLSurfaceView(this);gl.getHolder().setFormat(android.graphics.PixelFormat.RGBX_8888);gl.setEGLContextClientVersion(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getDeviceConfigurationInfo().reqGlEsVersion>=0x30000?3:2);gl.setEGLConfigChooser(8,8,8,0,0,0);gl.setPreserveEGLContextOnPause(true);
         renderer=new GameRenderer(gl,Ui.prefs(this),sourceWidth,sourceHeight,new GameRenderer.Listener(){
             public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else scheduleStart();});}
             public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;outputFps=output;updateFpsText();updateHud();});}

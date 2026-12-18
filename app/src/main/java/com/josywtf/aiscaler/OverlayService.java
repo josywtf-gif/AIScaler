@@ -102,17 +102,13 @@ public final class OverlayService extends Service {
             LinearLayout content=Ui.col(this);Ui.pad(content,20);content.setClickable(true);scroll.addView(content);
             LinearLayout title=Ui.row(this);
             title.addView(Ui.heading(this,"AIScaler",24),new LinearLayout.LayoutParams(0,-2,1));
-            TextView fps=Ui.text(this,"— FPS",16,Ui.TEXT);title.addView(fps);Ui.live(fps,()->fps.setText(GamePlayerActivity.panelFps()));content.addView(title);
+            boolean active=GamePlayerActivity.isActive();
+            TextView launch=Ui.button(this,active?"Выключить":"Включить",!active,this::toggleProcessing);
+            launch.setTextSize(14);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,14),Ui.dp(this,9),Ui.dp(this,14),Ui.dp(this,9));launch.setContentDescription(active?"Выключить обработку":"Включить обработку");title.addView(launch);content.addView(title);
             Ui.space(content,16);Ui.line(content);Ui.space(content,12);
             Ui.upscaling(content);Ui.space(content,12);Ui.generation(content);Ui.space(content,12);Ui.filters(content);Ui.line(content);Ui.stretch(content);Ui.switchSetting(content,"Статистика FPS","fpsHud");Ui.space(content,10);
-            TextView launch=Ui.button(this,GamePlayerActivity.isActive()?"Выключить обработку":"Включить обработку",true,this::toggleProcessing);content.addView(launch);Ui.space(content,8);
-            TextView reset=Ui.button(this,"Сбросить настройки",false,()->Ui.reset(this));reset.setMinHeight(Ui.dp(this,42));content.addView(reset);Ui.space(content,8);
             int panelW=Math.min(Ui.dp(this,370),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,32)));
-            FrameLayout panel=new FrameLayout(this);panel.setClipChildren(false);
-            FrameLayout.LayoutParams inner=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);inner.bottomMargin=Ui.dp(this,20);panel.addView(scroll,inner);
-            TextView close=Ui.button(this,"↓",false,this::collapse);close.setTextSize(23);close.setPadding(0,0,0,0);close.setMinHeight(0);close.setBackground(Ui.panel(this));close.setElevation(Ui.dp(this,4));close.setContentDescription("Свернуть AIScaler");
-            FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Ui.dp(this,46),Ui.dp(this,46),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);panel.addView(close,cp);
-            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-2,Gravity.CENTER);position.setMargins(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10));scrim.addView(panel,position);window=scrim;sheet=panel;
+            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-2,Gravity.CENTER);position.setMargins(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10));scrim.addView(scroll,position);window=scrim;sheet=scroll;
         }
         try{wm.addView(window,lp);running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setScaleX(animate?.96f:1f);sheet.setScaleY(animate?.96f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,72):Ui.dp(this,72)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }

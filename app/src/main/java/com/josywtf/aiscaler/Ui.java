@@ -72,7 +72,7 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key)||"hardwareImport".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setOnCheckedChangeListener((b,v)->{if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setOnCheckedChangeListener((b,v)->{if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(checked.getAsBoolean());};
         toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(checked.getAsBoolean());}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});return toggle;
     }
@@ -112,7 +112,10 @@ final class Ui {
             radio.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{ACCENT,0xffa0a2a4}));
             radio.setPadding(dp(c,2),0,0,0);group.addView(radio,new RadioGroup.LayoutParams(-1,-2));
         }
-        group.setOnCheckedChangeListener((g,id)->{for(int i=0;i<ids.length;i++)if(ids[i]==id&&AIRenderScale.mode(p)!=AIRenderScale.MODES[i])p.edit().putInt(AIRenderScale.MODE,AIRenderScale.MODES[i]).apply();});
+        // Only explicit user clicks persist a profile. RadioGroup.check() must never write prefs.
+        for(int i=0;i<ids.length;i++){final int mode=AIRenderScale.MODES[i];
+            group.getChildAt(i).setOnClickListener(v->{if(AIRenderScale.mode(p)!=mode)p.edit().putInt(AIRenderScale.MODE,mode).apply();});
+        }
         space(controls,10);LinearLayout info=card(controls,12);
         TextView heading=text(c,"Виртуальный экран → вывод",12,MUTED);heading.setGravity(Gravity.CENTER);info.addView(heading);space(info,6);
         TextView resolution=heading(c,"",19);resolution.setGravity(Gravity.CENTER);info.addView(resolution);space(info,6);
@@ -121,7 +124,7 @@ final class Ui {
         Runnable refresh=()->{
             android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
             int[] actual=GamePlayerActivity.panelSize();int dw=actual==null?metrics.widthPixels:actual[2],dh=actual==null?metrics.heightPixels:actual[3];
-            boolean direct=actual==null?p.getBoolean("directOutput",false):actual[5]!=0;
+            boolean direct=false;
             int[] planned=AIRenderScale.size(dw,dh,metrics.densityDpi,p,direct);
             int sw=actual==null?planned[0]:actual[0],sh=actual==null?planned[1]:actual[1];
             resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
@@ -129,10 +132,10 @@ final class Ui {
             details.setText(String.format(java.util.Locale.forLanguageTag("ru"),"Сокращение числа пикселей: %.1f%%",Math.max(0,savings)));
             note.setText(direct?"Прямой вывод: FSR не работает":actual==null?"Расчёт до запуска игры":actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":"FSR 1 · EASU + RCAS");
         };
-        Runnable sync=()->{for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==AIRenderScale.mode(p))group.check(ids[i]);controls.setVisibility(AIRenderScale.enabled(p)?View.VISIBLE:View.GONE);refresh.run();};
+        Runnable sync=()->{int mode=AIRenderScale.mode(p);for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==mode&&group.getCheckedRadioButtonId()!=ids[i])group.check(ids[i]);int visibility=AIRenderScale.enabled(p)?View.VISIBLE:View.GONE;if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);refresh.run();};
         sync.run();
         LayoutTransition transition=new LayoutTransition();transition.enableTransitionType(LayoutTransition.CHANGING);transition.setDuration(240);transition.setAnimateParentHierarchy(true);section.setLayoutTransition(transition);
-        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if(AIRenderScale.ENABLED.equals(key)||AIRenderScale.MODE.equals(key)||"directOutput".equals(key)||"nativeCapture".equals(key))sync.run();};
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if(AIRenderScale.ENABLED.equals(key)||AIRenderScale.MODE.equals(key))sync.run();};
         section.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}
             public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}

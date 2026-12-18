@@ -12,7 +12,7 @@ final class AIRenderScale {
     static int[] size(int width,int height,int density,SharedPreferences p,boolean direct){
         width=Math.max(1,width);height=Math.max(1,height);
         double cap=Math.min(1.0,Math.min(1440.0/Math.min(width,height),2560.0/Math.max(width,height)));
-        double scale=enabled(p)&&!direct?Math.min(cap,ratio(mode(p))):Math.min(cap,p.getBoolean("nativeCapture",false)?1.0:720.0/Math.min(width,height));
+        double scale=enabled(p)&&!direct?Math.min(cap,ratio(mode(p))):cap;
         int w=Math.max(240,2*(int)Math.round(width*scale/2)),h=Math.max(240,2*(int)Math.round(height*scale/2));
         if(Math.max(w,h)<320){if(w>=h)w=320;else h=320;}
         return new int[]{w,h,Math.max(72,Math.min(480,(int)Math.round(density*scale)))};

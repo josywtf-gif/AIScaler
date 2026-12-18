@@ -13,7 +13,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
     private TextView status, start, left, right;
-    private LinearLayout homePage,settingsPage;private LinearLayout shell,headerOverlay;
+    private LinearLayout homePage,settingsPage;private LinearLayout shell,headerOverlay,bottomOverlay;
     private TextView homeTab,settingsTab;private LiquidSegments navigation,sideSegments;private int selectedTab=-1;
     private AppUpdater updater;
     private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(android.graphics.Color.TRANSPARENT);window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
         window.setStatusBarContrastEnforced(false);window.setNavigationBarContrastEnforced(false);
         FrameLayout root=new FrameLayout(this);root.setBackground(Ui.pageBackground(this));root.setClipChildren(false);setContentView(root);
-        shell=Ui.col(this);shell.setPadding(Ui.dp(this,18),0,Ui.dp(this,18),Ui.dp(this,12));root.addView(shell,new FrameLayout.LayoutParams(-1,-1));
+        shell=Ui.col(this);shell.setPadding(Ui.dp(this,18),0,Ui.dp(this,18),0);root.addView(shell,new FrameLayout.LayoutParams(-1,-1));
         headerOverlay=Ui.col(this);
         android.graphics.drawable.GradientDrawable fade=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xe8222222,0xd91b1b1b,0xb0191919,0x00191919});
         fade.setColors(new int[]{0xe8222222,0xd91b1b1b,0xb0191919,0x00191919},new float[]{0f,.50f,.76f,1f});
@@ -51,22 +51,27 @@ public final class MainActivity extends Activity {
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
         left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
         sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Обработка изображения");LinearLayout processing=Ui.card(settingsPage,16);Ui.upscaling(processing);Ui.space(processing,10);Ui.generation(processing);Ui.space(processing,12);Ui.filters(processing);Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Захват изображения");LinearLayout capture=Ui.card(settingsPage,16);Ui.switchSetting(capture,"Исходное разрешение","nativeCapture");capture.addView(Ui.text(this,"Исходный размер виртуального дисплея (до 2560×1440), если FSR выключен. Для проверки текстур отключите растяжение, FSR, генерацию и качество.",12,Ui.MUTED));Ui.line(capture);Ui.switchSetting(capture,"Прямой вывод (тест)","directOutput");capture.addView(Ui.text(this,"Обходит SurfaceTexture, OpenGL и все фильтры. Действует при следующем запуске игрового экрана; FPS и генерация в этом режиме недоступны.",12,Ui.MUTED));Ui.line(capture);Ui.switchSetting(capture,"RGBA-захват (тест)","rgbaCapture");capture.addView(Ui.text(this,"Альтернативный вход ImageReader без SurfaceTexture. Работает с генерацией и качеством. Требует перезапуска игрового экрана; временное копирование через CPU может повысить нагрузку. Прямой вывод имеет приоритет.",12,Ui.MUTED));Ui.line(capture);Ui.switchSetting(capture,"Импорт HardwareBuffer","hardwareImport");capture.addView(Ui.text(this,"GPU-импорт RGBA на Android 13+. При ошибке используется обычная загрузка. Если появились артефакты, отключите и перезапустите игровой экран.",12,Ui.MUTED));Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Логирование");LinearLayout logs=Ui.card(settingsPage,16);Ui.switchSetting(logs,"Диагностический лог","diagnosticLog");logs.addView(Ui.text(this,"Файлы TXT в Загрузки/AIScaler. FPS, интервалы, пропуски, нагрузка и ошибки. Без записи изображения.",12,Ui.MUTED));Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Приложение");LinearLayout updates=Ui.card(settingsPage,16);
         LinearLayout updateHeader=Ui.row(this);LinearLayout version=Ui.col(this);version.addView(Ui.heading(this,"Обновления",17));Ui.space(version,4);version.addView(Ui.text(this,"Версия "+BuildConfig.VERSION_NAME+" • сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updateHeader.addView(version,new LinearLayout.LayoutParams(0,-2,1));updates.addView(updateHeader);Ui.space(updates,14);updater=new AppUpdater(this,updates);
         String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.space(settingsPage,20);Ui.section(settingsPage,"Диагностика");LinearLayout report=Ui.card(settingsPage,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,10);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(report,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);report.setVisibility(View.GONE);}));}
-        Ui.space(shell,12);LiquidSegments tabs=new LiquidSegments(this);navigation=tabs;
-        homeTab=Ui.button(this,"Главная",false,()->selectTab(0));settingsTab=Ui.button(this,"Настройки",false,()->selectTab(1));homeTab.setMinHeight(Ui.dp(this,44));settingsTab.setMinHeight(Ui.dp(this,44));tabs.addView(homeTab,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(tabs,5);tabs.addView(settingsTab,new LinearLayout.LayoutParams(0,-2,1));shell.addView(tabs);
+        bottomOverlay=Ui.col(this);
+        android.graphics.drawable.GradientDrawable bottomFade=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x00191919,0xb0191919,0xd91b1b1b,0xe8222222});
+        bottomFade.setColors(new int[]{0x00191919,0xb0191919,0xd91b1b1b,0xe8222222},new float[]{0f,.24f,.50f,1f});
+        bottomOverlay.setBackground(bottomFade);bottomOverlay.setPadding(Ui.dp(this,18),Ui.dp(this,24),Ui.dp(this,18),Ui.dp(this,12));
+        LiquidSegments tabs=new LiquidSegments(this);navigation=tabs;
+        homeTab=Ui.button(this,"Главная",false,()->selectTab(0));settingsTab=Ui.button(this,"Настройки",false,()->selectTab(1));homeTab.setMinHeight(Ui.dp(this,44));settingsTab.setMinHeight(Ui.dp(this,44));tabs.addView(homeTab,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(tabs,5);tabs.addView(settingsTab,new LinearLayout.LayoutParams(0,-2,1));bottomOverlay.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
+        root.addView(bottomOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         root.addView(headerOverlay,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         headerOverlay.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,or,ob)->{if(bt-t!=ob-ot)updateScrollInsets();});
+        bottomOverlay.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,or,ob)->{if(bt-t!=ob-ot)updateScrollInsets();});
         root.setOnApplyWindowInsetsListener((v,insets)->{
             int top,bottom,leftInset,rightInset;
             if(Build.VERSION.SDK_INT>=30){android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());top=a.top;bottom=a.bottom;leftInset=a.left;rightInset=a.right;}
             else{top=insets.getSystemWindowInsetTop();bottom=insets.getSystemWindowInsetBottom();leftInset=insets.getSystemWindowInsetLeft();rightInset=insets.getSystemWindowInsetRight();}
             headerOverlay.setPadding(leftInset+Ui.dp(this,18),top+Ui.dp(this,14),rightInset+Ui.dp(this,18),Ui.dp(this,24));
-            shell.setPadding(leftInset+Ui.dp(this,18),0,rightInset+Ui.dp(this,18),bottom+Ui.dp(this,12));
+            shell.setPadding(leftInset+Ui.dp(this,18),0,rightInset+Ui.dp(this,18),0);
+            bottomOverlay.setPadding(leftInset+Ui.dp(this,18),Ui.dp(this,24),rightInset+Ui.dp(this,18),bottom+Ui.dp(this,12));
             return WindowInsets.CONSUMED;
         });root.requestApplyInsets();
         if(b!=null){pendingStart=b.getBoolean("pendingStart");waitingOverlay=b.getBoolean("waitingOverlay");waitingShizuku=b.getBoolean("waitingShizuku");updater.restore(b);}
@@ -75,9 +80,10 @@ public final class MainActivity extends Activity {
     }
     private LinearLayout page(FrameLayout parent){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=Ui.col(this);content.setPadding(Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,2),Ui.dp(this,10));scroll.addView(content);parent.addView(scroll,new FrameLayout.LayoutParams(-1,-1));return content;}
     private void updateScrollInsets(){
-        if(homePage==null||settingsPage==null||headerOverlay==null)return;
+        if(homePage==null||settingsPage==null||headerOverlay==null||bottomOverlay==null)return;
         int top=Math.max(0,headerOverlay.getHeight()-Ui.dp(this,4));
-        for(LinearLayout page:new LinearLayout[]{homePage,settingsPage}){View scroll=(View)page.getParent();if(scroll.getPaddingTop()!=top)scroll.setPadding(0,top,0,0);}
+        int bottom=Math.max(0,bottomOverlay.getHeight()-Ui.dp(this,4));
+        for(LinearLayout page:new LinearLayout[]{homePage,settingsPage}){View scroll=(View)page.getParent();if(scroll.getPaddingTop()!=top||scroll.getPaddingBottom()!=bottom)scroll.setPadding(0,top,0,bottom);}
     }
     private void selectTab(int tab){
         int next=tab==1?1:0,old=selectedTab;if(old==next)return;selectedTab=next;
