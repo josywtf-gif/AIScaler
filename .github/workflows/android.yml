@@ -42,11 +42,15 @@ jobs:
           mkdir -p /tmp/fg-test
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIFrameGen.java app/src/main/java/com/josywtf/aiscaler/OriginalCadence.java tests/PairCadenceTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.PairCadenceTest
+      - name: Test spatial quality policy
+        run: |
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIQuality.java tests/QualityPolicyTest.java
+          java -cp /tmp/fg-test com.josywtf.aiscaler.QualityPolicyTest
       - run: gradle :app:assembleDebug --build-cache --parallel -PbuildNumber=${{ github.run_number }}
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.13-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.14-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
@@ -60,7 +64,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.13 / $TAG" --notes "Stronger spatial quality slider with bounded local contrast and smooth noise gating; includes 0.9.12 frame generation fixes."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.14 / $TAG" --notes "Reworked spatial scaling with positive directional reconstruction, adaptive anti-aliasing and strictly bounded detail; frame generation unchanged."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'
