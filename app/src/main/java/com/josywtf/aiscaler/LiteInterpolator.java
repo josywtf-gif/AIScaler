@@ -274,7 +274,7 @@ final class LiteInterpolator {
             cacheA[i]=stamps[a];cacheB[i]=stamps[b];useFlow(i);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
-    void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
+    void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height,AIUpscaler fsr){
         int tex=heldSelection?shownTexture:textures[selectedA];
         if(!heldSelection&&phase>0f&&selectedA!=selectedB&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR){
             if(matchesPrepared(selectedA,selectedB,phase)){tex=textures[PREPARED];preparedHits++;}else{preparedMisses++;
@@ -289,6 +289,7 @@ final class LiteInterpolator {
             tex=textures[SYNTH];}
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
+        if(fsr!=null&&fsr.render(tex,GLES20.GL_TEXTURE_2D,w,h,null,crop,q,s,x,y,width,height)){shownTexture=tex;return;}
         GLES20.glUseProgram(output.id);bind(output,"image",0,tex);
         GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),1f/w,1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);
         draw(output);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);shownTexture=tex;

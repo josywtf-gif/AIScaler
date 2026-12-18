@@ -49,7 +49,7 @@ def texture(w,h,data=None):
 quad=(F*8)(-1,-1,1,-1,-1,1,1,1)
 fb=U();g("GenFramebuffers",None,I,C.POINTER(U))(1,C.byref(fb))
 g("Disable",None,U)(0x0BD0)
-def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False):
+def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False,matrices=None,floats=None):
     g("ActiveTexture",None,U)(0x84C0);out=texture(w,h)
     if nearest:
         for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
@@ -64,6 +64,8 @@ def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False):
     if pixel:g("Uniform2f",None,I,F,F)(loc("uPixel"),*pixel)
     for key,value in (extra or {}).items():g("Uniform2f",None,I,F,F)(loc(key),*value)
     if phase is not None:g("Uniform1f",None,I,F)(loc("uPhase"),phase)
+    for key,value in (floats or {}).items():g("Uniform1f",None,I,F)(loc(key),value)
+    for key,value in (matrices or {}).items():g("UniformMatrix4fv",None,I,I,U,C.POINTER(F))(loc(key),1,0,(F*16)(*value))
     g("EnableVertexAttribArray",None,U)(0);g("VertexAttribPointer",None,U,I,U,U,I,P)(0,2,0x1406,0,0,quad)
     g("DrawArrays",None,U,I,I)(5,0,4)
     assert g("GetError",U)()==0
@@ -146,3 +148,24 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)
     print(label,"MAE",e,"blend",ref)
     assert e<ref,label+" failed to improve reference blend"
+
+# Compile the production spatial upscaler and validate its flat-field and edge behavior.
+import re
+fsr_source=(pathlib.Path(__file__).resolve().parents[1]/"app/src/main/java/com/josywtf/aiscaler/AIUpscaler.java").read_text()
+def fsr_shader(name):
+    body=re.search(r'String '+name+r'="""(.*?)"""',fsr_source,re.S).group(1)
+    return body.replace("#extension GL_OES_EGL_image_external : require","").replace("samplerExternalOES","sampler2D")
+easu,rcas=program(fsr_shader("EASU")),program(fsr_shader("RCAS"))
+ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+def upscale(pixels,sharp=0.6):
+    t=texture(16,12,pixels)
+    scaled=draw(easu,24,18,{"image":t},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":ident})
+    return read(draw(rcas,24,18,{"image":scaled},(1/24,1/18),floats={"uSharp":sharp,"uSat":1}),24,18)
+for color in [(0,0,0,255),(255,255,255,255),(40,120,200,255)]:
+    out=upscale(bytes(color)*16*12)
+    assert max(abs(a-b) for a,b in zip(out,bytes(color)*24*18))<=1,"FSR constant color"
+edge=bytes(channel for y in range(12) for x in range(16) for channel in ((32,32,32,255) if x<8 else (224,224,224,255)))
+out=upscale(edge,0.)
+assert min(out[0::4])>=31 and max(out[0::4])<=225,"EASU deringing"
+assert out[4*3]==32 and out[4*20]==224,"FSR edge orientation"
+print("FSR EASU + RCAS shader regression passed")

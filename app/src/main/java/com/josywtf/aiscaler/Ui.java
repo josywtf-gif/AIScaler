@@ -15,12 +15,12 @@ final class Ui {
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable bg(Context c,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;}
     static GradientDrawable outlined(Context c,int color,int radius){GradientDrawable d=bg(c,color,radius);d.setStroke(dp(c,1),LINE);return d;}
-    static GradientDrawable pageBackground(Context c){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff232323,BG,0xff171717});}
+    static GradientDrawable pageBackground(Context c){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff333638,0xff151618,0xff242628});}
     static GradientDrawable glass(Context c,boolean active,int radius){
-        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,active?new int[]{0xffffffff,PRIMARY}:new int[]{0xff303030,0xff222222});
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,active?new int[]{0xffffffff,PRIMARY}:new int[]{0xee36383b,0xf21d1e20});
         d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),active?0xffdddddd:0xff484848);return d;
     }
-    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xf52c2c2c,0xf51a1a1a});d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xff4a4a4a);return d;}
+    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xe536383b,0xf21c1d1f,0xe5303234});d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xff66696d);return d;}
     static GradientDrawable gradient(Context c,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff353535,0xff252525,0xff202020});d.setCornerRadius(dp(c,radius));return d;}
     static LinearLayout col(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -54,27 +54,27 @@ final class Ui {
         LinearLayout row=row(c);TextView label=text(c,title,14,TEXT), value=heading(c,"",14);value.setTextColor(ACCENT);
         row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(value);l.addView(row);
         SeekBar bar=new SeekBar(c);bar.setMin(min);bar.setMax(max);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));
-        GradientDrawable track=bg(c,0xff151515,6);GradientDrawable progress=bg(c,ACCENT,6);
+        GradientDrawable track=bg(c,0xff505255,6);GradientDrawable progress=bg(c,ACCENT,6);
         LayerDrawable layers=new LayerDrawable(new Drawable[]{track,new ClipDrawable(progress,Gravity.LEFT,ClipDrawable.HORIZONTAL)});
         layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.progress);
         for(int j=0;j<2;j++){layers.setLayerHeight(j,dp(c,6));layers.setLayerGravity(j,Gravity.FILL_HORIZONTAL|Gravity.CENTER_VERTICAL);}
-        bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,0xfff5f5f5,14);thumb.setSize(dp(c,24),dp(c,16));thumb.setStroke(dp(c,1),0xffcccccc);bar.setThumb(thumb);bar.setThumbOffset(dp(c,12));bar.setSplitTrack(false);
+        bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,0xff252729,16);thumb.setSize(dp(c,20),dp(c,20));thumb.setStroke(dp(c,2),ACCENT);bar.setThumb(thumb);bar.setThumbOffset(dp(c,10));bar.setSplitTrack(false);
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);l.addView(bar,new LinearLayout.LayoutParams(-1,dp(c,44)));
         boolean stepped="qualityLevel".equals(key);
-        if(stepped){bar.setKeyProgressIncrement(1);GradientDrawable tick=bg(c,MUTED,3);tick.setSize(dp(c,4),dp(c,4));bar.setTickMark(tick);}
+        if(stepped)bar.setKeyProgressIncrement(1);
         value.setText(stepped?ImageQuality.levelLabel(bar.getProgress()):bar.getProgress()+suffix);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(stepped?ImageQuality.levelLabel(v):v+suffix);if(user)p.edit().putInt(key,v).apply();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=ImageQuality.clamp(settings.getInt(key,def),min,max);if(bar.getProgress()!=v)bar.setProgress(v);}};
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
     static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран","stretch");}
-    static void switchSetting(LinearLayout l,String label,String key){
-        Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(14);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
+    static Switch switchSetting(LinearLayout l,String label,String key){
+        Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
-        StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,0xff858585,20),off=bg(c,0xff151515,20);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
+        StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
         boolean def="stretch".equals(key)||"hardwareImport".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setOnCheckedChangeListener((b,v)->{if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(checked.getAsBoolean());};
-        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(checked.getAsBoolean());}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
+        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(checked.getAsBoolean());}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});return toggle;
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
@@ -86,15 +86,58 @@ final class Ui {
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
     }
     static void generation(LinearLayout l){
-        l.addView(text(l.getContext(),"Встроенная генерация • Lite GPU",12,MUTED));space(l,8);
-        switchSetting(l,"Генерация кадров","frameMode");space(l,8);
-        switchSetting(l,"Статистика FPS","fpsHud");
+        switchSetting(l,"Генерация кадров","frameMode");
     }
     static void filters(LinearLayout l){
         slider(l,"Качество","qualityLevel",0,ImageQuality.MIN,ImageQuality.MAX,"");
-        Context c=l.getContext();LinearLayout labels=row(c);labels.setPadding(dp(c,0),0,dp(c,0),0);
-        for(int i=0;i<=5;i++){TextView label=text(c,ImageQuality.levelLabel(i),11,MUTED);label.setGravity(Gravity.CENTER);labels.addView(label,new LinearLayout.LayoutParams(0,-2,1));}
-        l.addView(labels);l.addView(text(c,"Сверхразрешение • Snapdragon GSR",11,MUTED));space(l,10);slider(l,"Насыщенность","sat",100,200,"%");
+        space(l,8);slider(l,"Насыщенность","sat",100,200,"%");
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
+    // Stop polling immediately when this section/panel is detached.
+    static void live(TextView t,Runnable refresh){
+        Runnable tick=new Runnable(){public void run(){if(!t.isAttachedToWindow())return;refresh.run();t.postDelayed(this,1000);}};
+        t.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){t.removeCallbacks(tick);tick.run();}
+            public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
+        });refresh.run();
+    }
+    static void upscaling(LinearLayout parent){
+        Context c=parent.getContext();SharedPreferences p=prefs(c);
+        LinearLayout section=col(c);parent.addView(section,new LinearLayout.LayoutParams(-1,-2));
+        Switch enabled=switchSetting(section,"Апскейлинг",AIRenderScale.ENABLED);enabled.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        LinearLayout controls=col(c);section.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+        RadioGroup group=new RadioGroup(c);group.setOrientation(RadioGroup.VERTICAL);controls.addView(group,new LinearLayout.LayoutParams(-1,-2));
+        int[] ids=new int[AIRenderScale.MODES.length];
+        for(int i=0;i<ids.length;i++){
+            RadioButton radio=new RadioButton(c);ids[i]=View.generateViewId();radio.setId(ids[i]);radio.setText(AIRenderScale.LABELS[i]);radio.setTextSize(15);radio.setTextColor(TEXT);radio.setMinHeight(dp(c,42));
+            radio.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{ACCENT,0xffa0a2a4}));
+            radio.setPadding(dp(c,2),0,0,0);group.addView(radio,new RadioGroup.LayoutParams(-1,-2));
+        }
+        group.setOnCheckedChangeListener((g,id)->{for(int i=0;i<ids.length;i++)if(ids[i]==id&&AIRenderScale.mode(p)!=AIRenderScale.MODES[i])p.edit().putInt(AIRenderScale.MODE,AIRenderScale.MODES[i]).apply();});
+        space(controls,10);LinearLayout info=card(controls,12);
+        TextView heading=text(c,"Виртуальный экран → вывод",12,MUTED);heading.setGravity(Gravity.CENTER);info.addView(heading);space(info,6);
+        TextView resolution=heading(c,"",19);resolution.setGravity(Gravity.CENTER);info.addView(resolution);space(info,6);
+        TextView details=text(c,"",12,MUTED);details.setGravity(Gravity.CENTER);info.addView(details);
+        TextView note=text(c,"",11,MUTED);note.setGravity(Gravity.CENTER);info.addView(note);
+        Runnable refresh=()->{
+            android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
+            int[] actual=GamePlayerActivity.panelSize();int dw=actual==null?metrics.widthPixels:actual[2],dh=actual==null?metrics.heightPixels:actual[3];
+            boolean direct=actual==null?p.getBoolean("directOutput",false):actual[5]!=0;
+            int[] planned=AIRenderScale.size(dw,dh,metrics.densityDpi,p,direct);
+            int sw=actual==null?planned[0]:actual[0],sh=actual==null?planned[1]:actual[1];
+            resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
+            double savings=100*(1-(double)sw*sh/Math.max(1.,(double)dw*dh));
+            details.setText(String.format(java.util.Locale.forLanguageTag("ru"),"Сокращение числа пикселей: %.1f%%",Math.max(0,savings)));
+            note.setText(direct?"Прямой вывод: FSR не работает":actual==null?"Расчёт до запуска игры":actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":"FSR 1 · EASU + RCAS");
+        };
+        Runnable sync=()->{for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==AIRenderScale.mode(p))group.check(ids[i]);controls.setVisibility(AIRenderScale.enabled(p)?View.VISIBLE:View.GONE);refresh.run();};
+        sync.run();
+        LayoutTransition transition=new LayoutTransition();transition.enableTransitionType(LayoutTransition.CHANGING);transition.setDuration(240);transition.setAnimateParentHierarchy(true);section.setLayoutTransition(transition);
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if(AIRenderScale.ENABLED.equals(key)||AIRenderScale.MODE.equals(key)||"directOutput".equals(key)||"nativeCapture".equals(key))sync.run();};
+        section.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}
+            public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}
+        });
+        live(resolution,()->{if(AIRenderScale.enabled(p))refresh.run();});
+    }
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
 }
