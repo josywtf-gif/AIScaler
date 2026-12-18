@@ -33,6 +33,9 @@ jobs:
             echo 'ready=false' >> "$GITHUB_OUTPUT"
           fi
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Install missing SDK components
         if: steps.sdk.outputs.ready != 'true'
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
