@@ -10,15 +10,16 @@ final class AIQuality {
         "#define AQ_EDGE_HIGH .16\n"+
         "#define AQ_NOISE_LOW .003\n"+
         "#define AQ_NOISE_HIGH .018\n"+
-        "#define AQ_NORMAL_RADIUS 1.05\n"+
-        "#define AQ_TANGENT_RADIUS 1.85\n"+
-        "#define AQ_ISO_RADIUS 1.40\n"+
+        "#define AQ_NORMAL_RADIUS 1.00\n"+
+        "#define AQ_TANGENT_RADIUS 1.75\n"+
+        "#define AQ_ISO_RADIUS 1.18\n"+
         "#define AQ_AA_STRENGTH .80\n"+
-        "#define AQ_TEXTURE_AA .38\n"+
-        "#define AQ_GAIN_BASE .12\n"+
-        "#define AQ_GAIN_MAX .60\n"+
-        "#define AQ_DETAIL_LIMIT .035\n"+
-        "#define AQ_LOCAL_CONTRAST .10\n";
+        "#define AQ_TEXTURE_AA .22\n"+
+        "#define AQ_GAIN_BASE .25\n"+
+        "#define AQ_GAIN_MAX 1.15\n"+
+        "#define AQ_DETAIL_LIMIT .065\n"+
+        "#define AQ_LOCAL_CONTRAST .18\n"+
+        "#define AQ_FINE_GAIN .55\n";
     // The 12-sample footprint was adapted from AMD FidelityFX FSR 1 (MIT, 2021
     // Advanced Micro Devices); see assets/third_party_licenses/amd-fsr1.txt.
     // Our positive reconstruction kernel and structure tensor avoid ringing.
@@ -66,17 +67,22 @@ final class AIQuality {
         "vec3 antialias=mix(reconstruction,mix(along,across,.30),coherent*.55);"+
         "float aa=mix(AQ_TEXTURE_AA,AQ_AA_STRENGTH,coherent)*strong;"+
         "vec3 sr=mix(c,antialias,aa);"+
-        // Only small luma detail in low-contrast textures. Coherent silhouettes,
-        // shadow edges and dense high-contrast patterns receive AA, not sharpening.
+        // Restore texture detail in two spatial bands; coherent silhouettes and
+        // very strong discontinuities get predominantly directional AA.
         "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
         "float detail=lum(c-surround);"+
-        "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-smoothstep(.055,.20,contrast))*(1.-coherent);"+
-        "float delta=clamp(detail*(AQ_GAIN_BASE+AQ_GAIN_MAX*q+AQ_LOCAL_CONTRAST)*textureGate,-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
-        // Do not permit a new local extremum or channel-dependent sharpening halo.
+        "float fine=lum(c-.5*(along+across));"+
+        "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.85*coherent)*(1.-.75*smoothstep(.28,.65,contrast));"+
+        "float detailGate=smoothstep(.002,.012,abs(detail)+abs(fine));"+
+        "float delta=clamp((detail*(AQ_GAIN_BASE+AQ_GAIN_MAX*q+AQ_LOCAL_CONTRAST)+fine*AQ_FINE_GAIN*q)*textureGate*detailGate,-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
+        // Allocate bounded luminance detail into the available RGB headroom.
+        // Unlike a common RGB offset, one saturated channel cannot disable
+        // all detail restoration; no channel may exceed its local envelope.
         "vec3 safeLo=min(lo,sr),safeHi=max(hi,sr);"+
-        "vec3 up=safeHi-sr,down=sr-safeLo;"+
-        "float upper=max(0.,min(up.r,min(up.g,up.b))),lower=max(0.,min(down.r,min(down.g,down.b)));"+
-        "vec3 enhanced=clamp(sr+vec3(clamp(delta,-lower,upper)),allLo,allHi);"+
+        "vec3 room=delta>=0.?safeHi-sr:sr-safeLo;"+
+        "float available=lum(room);float fraction=min(abs(delta)/max(available,.0001),1.);"+
+        "vec3 enhanced=clamp(sr+sign(delta)*room*fraction,safeLo,safeHi);"+
+        "enhanced=clamp(enhanced,allLo,allHi);"+
         "result=mix(c,enhanced,q);}"+
         "return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
 }
