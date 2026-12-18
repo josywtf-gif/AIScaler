@@ -7,7 +7,7 @@ import java.nio.*;
 // Pair-only GPU engine. Four original surfaces, two coarse and two fine flow
 // targets. No history, global brightness switch, readback or full GPU wait.
 final class LiteInterpolator {
-    private static final int N=AIFrameGen.RING,PYRAMID=2*N,CAMERA=3*N,COARSE=CAMERA+1,MID=COARSE+2,FINE=MID+1,SYNTH=FINE+4,TOTAL=SYNTH+1;
+    private static final int N=AIFrameGen.RING,PYRAMID=2*N,CAMERA=3*N,COARSE=CAMERA+1,MID=COARSE+2,FINE=MID+1,SYNTH=FINE+4,PREPARED=SYNTH+1,TOTAL=PREPARED+1;
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String COPY="#extension GL_OES_EGL_image_external : require\nprecision highp float;varying vec2 vUV;uniform highp samplerExternalOES image;uniform mat4 uMatrix;void main(){gl_FragColor=vec4(texture2D(image,(uMatrix*vec4(vUV,0.,1.)).xy).rgb,1.);}";
     private static final String HOLD_COPY="precision highp float;varying vec2 vUV;uniform highp sampler2D image;void main(){gl_FragColor=texture2D(image,vUV);}";
@@ -19,6 +19,7 @@ final class LiteInterpolator {
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final int w,h,lw,lh,pw,ph,cw,ch,mw,mh,fw,fh;private final float flowScale,flowStepX,flowStepY;private final boolean rgbaInput;
     private Program copy,luma,pyramid,camera,motion,mid,refine,synth,output,holdCopy,probeProgram;
+    private long preparedA=Long.MIN_VALUE,preparedB=Long.MIN_VALUE,preparedFence;private float preparedPhase=-1f;private int preparedHits,preparedMisses;
     private int current=-1,frames,selectedA,selectedB,shownTexture=-1;
     private final long[] cacheA={Long.MIN_VALUE,Long.MIN_VALUE},cacheB={Long.MIN_VALUE,Long.MIN_VALUE};private int flowSlot,replaceFlow;private GpuDiagnostics diagnostics;private long flowA=Long.MIN_VALUE,flowB=Long.MIN_VALUE,synthA=Long.MIN_VALUE,synthB=Long.MIN_VALUE;
     private long lastTime=Long.MIN_VALUE,lastA=Long.MIN_VALUE,lastB=Long.MIN_VALUE,selectedTime;
@@ -90,7 +91,7 @@ final class LiteInterpolator {
             if(probeProgram==null)initProbe();
             pollProbe();int i=-1;for(int j=0;j<probeFence.length;j++)if(probeFence[j]==0){i=j;break;}
             if(i<0){probeDrops++;return;}
-            boolean generated=!heldSelection&&phase>0f&&selectedA!=selectedB&&shownTexture==textures[SYNTH];
+            boolean generated=!heldSelection&&phase>0f&&selectedA!=selectedB&&(shownTexture==textures[SYNTH]||shownTexture==textures[PREPARED]);
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,probeFbo[0]);GLES20.glViewport(0,0,PW,PH);GLES20.glUseProgram(probeProgram.id);
             bind(probeProgram,"image",0,shownTexture);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
             try{
@@ -153,7 +154,7 @@ final class LiteInterpolator {
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
                 int tw,th;
-                if(i<N||i==SYNTH){tw=w;th=h;}else if(i<PYRAMID){tw=lw;th=lh;}else if(i<CAMERA){tw=pw;th=ph;}
+                if(i<N||i>=SYNTH){tw=w;th=h;}else if(i<PYRAMID){tw=lw;th=lh;}else if(i<CAMERA){tw=pw;th=ph;}
                 else if(i==CAMERA){tw=th=1;}else if(i<MID){tw=cw;th=ch;}else if(i==MID){tw=mw;th=mh;}else{tw=fw;th=fh;}
                 if(i>=CAMERA&&i<FINE){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);}
                 GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,tw,th,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
@@ -165,7 +166,7 @@ final class LiteInterpolator {
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private static int div(int x,int d){return Math.max(1,(x+d-1)/d);}
-    void reset(){probeSerial+=2;prevSerial=-1;prevStep=-1;current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;java.util.Arrays.fill(cacheA,Long.MIN_VALUE);java.util.Arrays.fill(cacheB,Long.MIN_VALUE);flowSlot=replaceFlow=0;skipped=dropped=0;java.util.Arrays.fill(skipReasons,0);changed=heldSelection=false;lastGap=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
+    void reset(){clearPrepared();probeSerial+=2;prevSerial=-1;prevStep=-1;current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;java.util.Arrays.fill(cacheA,Long.MIN_VALUE);java.util.Arrays.fill(cacheB,Long.MIN_VALUE);flowSlot=replaceFlow=0;skipped=dropped=0;java.util.Arrays.fill(skipReasons,0);changed=heldSelection=false;lastGap=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
     void capture(int external,float[] matrix,long timestamp,long rawTimestamp){
         int next=(current+1)%N;
         if(frames==N&&stamps[next]>lastTime&&lastTime!=Long.MIN_VALUE)dropped++;
@@ -221,7 +222,7 @@ final class LiteInterpolator {
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
@@ -239,12 +240,21 @@ final class LiteInterpolator {
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return;}
         if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return;}
         if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;return;}
-        if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;return;}
-        buildFlow(nextChoice.a,nextChoice.b);precomputed++;
+        if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;}else{buildFlow(nextChoice.a,nextChoice.b);precomputed++;}
+        if(shownTexture==textures[PREPARED]||!preparedReady())return;
+        if(matchesPrepared(nextChoice.a,nextChoice.b,nextChoice.phase))return;
+        int cached=findFlow(nextChoice.a,nextChoice.b);if(cached<0)return;
+        clearPrepared();
+        try{drawSynthesis(PREPARED,nextChoice.a,nextChoice.b,nextChoice.phase,cached);preparedA=stamps[nextChoice.a];preparedB=stamps[nextChoice.b];preparedPhase=nextChoice.phase;preparedFence=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);GLES20.glFlush();if(preparedFence==0)clearPrepared();}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private void prepareNewest(long slot,long maxPair,boolean gridAligned){int a=(current+N-1)%N;long gap=stamps[current]-stamps[a],rawGap=rawStamps[current]-rawStamps[a];if(rawGap<=0||rawGap>maxPair||gap<=0||gap>maxPair||stamps[current]<=lastTime||findFlow(a,current)>=0)return;buildFlow(a,current);precomputed++;eagerFlows++;}
+    private boolean matchesPrepared(int a,int b,float phase){return preparedA==stamps[a]&&preparedB==stamps[b]&&Float.floatToIntBits(preparedPhase)==Float.floatToIntBits(phase);}
+    private boolean preparedReady(){if(preparedFence==0)return true;int status=android.opengl.GLES30.glClientWaitSync(preparedFence,0,0);return status==android.opengl.GLES30.GL_ALREADY_SIGNALED||status==android.opengl.GLES30.GL_CONDITION_SATISFIED;}
+    private void clearPrepared(){if(preparedFence!=0)android.opengl.GLES30.glDeleteSync(preparedFence);preparedFence=0;preparedA=preparedB=Long.MIN_VALUE;preparedPhase=-1f;}
+    private void drawSynthesis(int dest,int a,int b,float phase,int flow){synthBuilds++;target(dest,w,h,synth);bind(synth,"a",0,textures[a]);bind(synth,"b",1,textures[b]);bind(synth,"forwardFlow",2,textures[FINE+2*flow]);bind(synth,"backwardFlow",3,textures[FINE+2*flow+1]);GLES20.glUniform1f(synth.u("uPhase"),phase);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);draw(synth);check("prepared synthesis");}
     void estimate(){
         if(heldSelection||selectedA==selectedB||pairGap()<=0||pairGap()>AIFrameGen.MAX_PAIR)return;
+        if(matchesPrepared(selectedA,selectedB,selectedPhase)&&preparedReady())return;
         int cached=findFlow(selectedA,selectedB);if(cached>=0){useFlow(cached);flowHits++;return;}
         flowLate++;buildFlow(selectedA,selectedB);
     }
@@ -263,6 +273,7 @@ final class LiteInterpolator {
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
         int tex=heldSelection?shownTexture:textures[selectedA];
         if(!heldSelection&&phase>0f&&selectedA!=selectedB&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR){
+            if(matchesPrepared(selectedA,selectedB,phase)&&preparedReady()){tex=textures[PREPARED];preparedHits++;}else{preparedMisses++;
             if(flowA!=stamps[selectedA]||flowB!=stamps[selectedB])throw new IllegalStateException("FG flow does not belong to selected pair");
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)){
                 try{
@@ -271,7 +282,7 @@ final class LiteInterpolator {
                     synthA=stamps[selectedA];synthB=stamps[selectedB];synthPhase=phase;
                 }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
             }else synthHits++;
-            tex=textures[SYNTH];
+            tex=textures[SYNTH];}
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
         GLES20.glUseProgram(output.id);bind(output,"image",0,tex);
@@ -294,7 +305,7 @@ final class LiteInterpolator {
         try{GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}finally{if(query!=0)diagnostics.endPass();GLES20.glDisableVertexAttribArray(p.pos);if(p.uv>=0)GLES20.glDisableVertexAttribArray(p.uv);}
     }
     private static void check(String stage){int e=GLES20.glGetError();if(e!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Pair FG "+stage+" GL "+e);}
-    void release(){
+    void release(){clearPrepared();
         releaseProbe();
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
         for(Program p:new Program[]{copy,luma,pyramid,camera,motion,mid,refine,synth,output,holdCopy})if(p!=null)p.delete();
