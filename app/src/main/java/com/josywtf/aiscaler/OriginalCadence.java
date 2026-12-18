@@ -17,9 +17,15 @@ final class OriginalCadence {
         if(next<=tick)next+=((tick-next)/slot+1)*slot;
         return next;
     }
+    static long pairLimit(double period,long slot){
+        return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));
+    }
     // Nearest original wins within 40% of a display slot. At 30->60 the
     // midpoint remains synthetic; at 45->60 most source frames stay original.
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,Choice out){
+        select(stamps,current,frames,target,slot,lastTime,AIFrameGen.MAX_PAIR,out);
+    }
+    static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,Choice out){
         int n=stamps.length,oldest=(current-frames+1+n)%n;
         long t=Math.max(target,lastTime);
         int nearest=oldest;long best=Long.MAX_VALUE;
@@ -36,13 +42,17 @@ final class OriginalCadence {
         if(left<0){out.set(oldest,oldest,0f,stamps[oldest]);return;}
         if(right<0){out.set(left,left,0f,stamps[left]);return;}
         long a=stamps[left],b=stamps[right],gap=b-a;
-        if(gap<=0||gap>AIFrameGen.MAX_PAIR||t-a>AIFrameGen.STALE_ORIGINAL){
+        if(gap<=0||gap>maxPair||t-a>AIFrameGen.STALE_ORIGINAL||gap<slot*AIFrameGen.MIN_SYNTH_RATIO){
             if(a>=lastTime){out.set(left,left,0f,a);return;}
             out.set(right,right,0f,b);return;
         }
         float phase=(float)((double)(t-a)/gap);
         if(phase<=AIFrameGen.MIN_PHASE&&a>=lastTime){out.set(left,left,0f,a);return;}
         if(phase>=AIFrameGen.MAX_PHASE){out.set(right,right,0f,b);return;}
+        // Suppress tiny phase oscillations around the nominal 2x midpoint.
+        if(gap>=slot*1.8&&gap<=slot*2.2&&phase>=.40f&&phase<=.60f&&a+gap/2>=lastTime){
+            out.set(left,right,.5f,a+gap/2);return;
+        }
         out.set(left,right,Math.max(AIFrameGen.MIN_PHASE,Math.min(AIFrameGen.MAX_PHASE,phase)),t);
     }
 }

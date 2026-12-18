@@ -67,14 +67,14 @@ final class LiteInterpolator {
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private int index(long t){for(int i=0;i<frames;i++){int j=(current-i+N)%N;if(stamps[j]==t)return j;}return -1;}
-    float select(long timestamp,long slot,boolean scheduled){
+    float select(long timestamp,long slot,boolean scheduled,long maxPair){
         if(frames==0)throw new IllegalStateException("No captured frames");
         if(!scheduled&&lastPhase>=0f){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase,lastTime);}
-        OriginalCadence.select(stamps,current,frames,timestamp,slot,lastTime,choice);
+        OriginalCadence.select(stamps,current,frames,timestamp,slot,lastTime,maxPair,choice);
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(choice.time<lastTime){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase,lastTime);choice.set(current,current,0f,stamps[current]);}
-        if(choice.a==choice.b&&choice.a!=current){int b=(choice.a+1)%N;if(stamps[b]-stamps[choice.a]>AIFrameGen.MAX_PAIR&&timestamp>stamps[choice.a]&&timestamp<stamps[b])skipped++;}
+        if(choice.a==choice.b&&choice.a!=current){int b=(choice.a+1)%N;if(stamps[b]-stamps[choice.a]>maxPair&&timestamp>stamps[choice.a]&&timestamp<stamps[b])skipped++;}
         return choose(choice.a,choice.b,choice.phase,choice.time);
     }
     private float choose(int a,int b,float phase,long time){
@@ -107,6 +107,7 @@ final class LiteInterpolator {
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
         int tex=textures[selectedA];
         if(phase>0f&&selectedA!=selectedB&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR){
+            if(flowA!=stamps[selectedA]||flowB!=stamps[selectedB])throw new IllegalStateException("FG flow does not belong to selected pair");
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Math.abs(synthPhase-phase)>.0001f){
                 try{
                     target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);bind(synth,"forwardFlow",2,textures[FINE]);bind(synth,"backwardFlow",3,textures[FINE+1]);
@@ -124,7 +125,8 @@ final class LiteInterpolator {
     private void target(int i,int w,int h,Program p){
         for(int unit=0;unit<4;unit++){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0);}
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbos[i]);GLES20.glViewport(0,0,w,h);
-        GLES20.glDisable(GLES20.GL_BLEND);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_STENCIL_TEST);GLES20.glDisable(GLES20.GL_CULL_FACE);GLES20.glColorMask(true,true,true,true);GLES20.glUseProgram(p.id);
+        // Packed motion fields are numeric data, not colors. Never dither their bytes.
+        GLES20.glDisable(GLES20.GL_DITHER);GLES20.glDisable(GLES20.GL_BLEND);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_STENCIL_TEST);GLES20.glDisable(GLES20.GL_CULL_FACE);GLES20.glColorMask(true,true,true,true);GLES20.glUseProgram(p.id);
     }
     private static void bind(Program p,String name,int unit,int texture){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);GLES20.glUniform1i(p.u(name),unit);}
     private void draw(Program p){

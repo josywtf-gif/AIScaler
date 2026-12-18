@@ -18,14 +18,14 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final AtomicBoolean pending=new AtomicBoolean();
     private final FloatBuffer quad=ByteBuffer.allocateDirect(16*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final float[] matrix=new float[16],drawMatrix=new float[16],cropTransform=new float[16];
-    private final ContentCrop crop=new ContentCrop();private volatile android.graphics.RectF activeCrop=new android.graphics.RectF(0,0,1,1);private long nextCropProbe;private boolean lastStretch;
+    private final ContentCrop crop=new ContentCrop();private volatile android.graphics.RectF activeCrop=new android.graphics.RectF(0,0,1,1);private long nextCropProbe;private int fgCropProbes;private boolean lastStretch;
     android.graphics.RectF sourceCrop(){return new android.graphics.RectF(activeCrop);}
     private SurfaceTexture texture;private Surface surface;
     private int program,tex,position,uv,transform,cropUniform,quality,sat,step;
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
     private LiteInterpolator interpolation;private int lastMode,lastTarget;private long sourceId,lastOriginal=-1,submittedId=-1,submittedTimestamp=Long.MIN_VALUE;private float shownPhase;private long clockDue,slotInterval,timeAnchor,playbackDelay,presentationTarget;private double period=AIFrameGen.DEFAULT_PERIOD;
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed,pulseTime;private long usedPulse;private volatile int displayCap=60;private volatile boolean generationFault;
-    private boolean generationPaused,bypass;private int bypassSamples;
+    private boolean generationPaused;
     private final long[] sourceIntervals=new long[AIFrameGen.RATE_WINDOW],rateScratch=new long[AIFrameGen.RATE_WINDOW];private int intervalCount,intervalIndex;private long intervalSum;
     private double sourcePeriod=AIFrameGen.DEFAULT_PERIOD;
     private void clearIntervals(){intervalCount=intervalIndex=0;intervalSum=0;sourcePeriod=AIFrameGen.DEFAULT_PERIOD;}
@@ -44,7 +44,6 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(interpolation!=null){interpolation.release();interpolation=null;}
         shownPhase=0f;clockDue=slotInterval=0;timeAnchor=playbackDelay=presentationTarget=0;submittedId=-1;submittedTimestamp=Long.MIN_VALUE;
         nextDue=Long.MAX_VALUE;nextAllowed=0;
-        bypass=false;bypassSamples=0;
     }
     void displayCap(int cap){displayCap=Math.max(1,cap);}
     private static final String VERTEX="attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
@@ -69,33 +68,36 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     @Override public void onSurfaceChanged(GL10 gl,int width,int height){outW=width;outH=height;}
     @Override public void onDrawFrame(GL10 gl){
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glColorMask(true,true,true,true);GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glDisable(GLES20.GL_DITHER);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glColorMask(true,true,true,true);GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         if(!valid||texture==null||resizing)return;
         try{
             long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false;long oldTimestamp=lastTimestamp;
             int requested=FrameGeneration.mode(prefs);if(requested==0)generationFault=false;
             int mode=generationFault||generationPaused?0:requested;
             int cap=FrameGeneration.cap(mode,displayCap);
-            if(mode!=lastMode||cap!=lastTarget){
-                resetGeneration();nextCropProbe=0;lastMode=mode;lastTarget=cap;event("mode="+mode+" cap="+cap+" display="+displayCap);
+            if(mode!=lastMode){
+                resetGeneration();fgCropProbes=0;if(mode==0||nextCropProbe==Long.MAX_VALUE&&crop.confirming())nextCropProbe=0;lastMode=mode;lastTarget=cap;event("mode="+mode+" cap="+cap+" display="+displayCap);
+            }else if(cap!=lastTarget){
+                // Refresh-rate changes must not destroy the live frame ring or rewind playout.
+                lastTarget=cap;clockDue=0;nextAllowed=0;event("display cap="+cap);
             }
             nextDue=Long.MAX_VALUE;
             if(mode==0)nextAllowed=0;
-            if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){
+            // Unscheduled UI redraws must not overwrite an original still being displayed.
+            boolean captureDue=mode==0||!first||clockDue==0||(newPulse&&tick+AIFrameGen.PULSE_TOLERANCE>=clockDue);
+            if(captureDue&&pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){
                 lastTimestamp=ts;sourceId++;count++;fresh=true;
                 if(first){long delta=ts-oldTimestamp;observeInterval(delta);maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;if(delta>=6_000_000L&&delta<=150_000_000L){double weight=(delta>period*1.5||delta<period*.65)?.055:.18;period=period*(1.-weight)+delta*weight;}else if(delta>150_000_000L||delta<=0){if(interpolation!=null){interpolation.reset();historyResets++;event("history reset capture_gap_ns="+delta);}clockDue=0;submittedTimestamp=Long.MIN_VALUE;period=AIFrameGen.DEFAULT_PERIOD;}}
                 else{first=true;listener.frame(0,0,0);}
             }}
             if(!first)return;
             boolean stretch=prefs.getBoolean("stretch",true);
-            android.graphics.RectF oldCrop=activeCrop;
-            if(!stretch){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;}
-            else if(now>=nextCropProbe&&(fresh||crop.confirming()||!lastStretch)){
-                long cropStart=System.nanoTime();activeCrop=crop.sample(tex,matrix);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);probes++;
-                nextCropProbe=mode>0&&!crop.confirming()?Long.MAX_VALUE:now+(crop.confirming()?750_000_000L:3_000_000_000L);
+            if(!stretch){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;}
+            else if(now>=nextCropProbe&&(fresh||!lastStretch)&&(mode==0||fgCropProbes<2)){
+                long cropStart=System.nanoTime();activeCrop=crop.sample(tex,matrix);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);probes++;if(mode>0)fgCropProbes++;
+                nextCropProbe=mode>0&&(!crop.confirming()||fgCropProbes>=2)?Long.MAX_VALUE:now+(crop.confirming()?750_000_000L:3_000_000_000L);
                 if(crop.confirming()&&mode==0)view.postDelayed(view::requestRender,800);
             }
-            boolean geometryChanged=lastStretch!=stretch||!oldCrop.equals(activeCrop);
             lastStretch=stretch;
             // Crop is applied only at presentation; never recreate a Vulkan context for a border change.
             android.graphics.RectF c=activeCrop;
@@ -103,18 +105,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             cropTransform[0]=c.width();cropTransform[5]=c.height();cropTransform[12]=c.left;cropTransform[13]=1f-c.bottom;
             android.opengl.Matrix.multiplyMM(drawMatrix,0,matrix,0,cropTransform,0);
             android.graphics.Rect r=fit(outW,outH,sourceWidth,sourceHeight,stretch);
-            // When the source already reaches the output cap, interpolation cannot
-            // add useful frames. Hysteresis avoids repeatedly rebuilding the engine.
-            if(mode>0&&fresh&&intervalCount>=sourceIntervals.length){
-                double ratio=sourcePeriod*cap/1_000_000_000.0;
-                boolean change=bypass?ratio>AIFrameGen.BYPASS_EXIT:ratio<AIFrameGen.BYPASS_ENTER;
-                bypassSamples=change?bypassSamples+1:0;
-                if(bypassSamples>=(bypass?AIFrameGen.BYPASS_EXIT_SAMPLES:AIFrameGen.BYPASS_ENTER_SAMPLES)){
-                    boolean next=!bypass;resetGeneration();bypass=next;event("bypass="+bypass);
-                    nextAllowed=0;
-                }
-            }
-            if(mode>0&&!bypass){
+            // Keep one output pipeline in FG mode even when source FPS meets the cap.
+            // Pair selection bypasses synthesis without switching to a newer live texture.
+            if(mode>0){
                 try{
                     if(interpolation==null)interpolation=new LiteInterpolator(sourceWidth,sourceHeight);
                     // Capture and presentation have independent clocks; a bounded
@@ -150,7 +143,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         clockDue=OriginalCadence.nextDue(clockDue,tick,slotInterval);
                     }else redraws++;
                     nextDue=clockDue;nextAllowed=clockDue;
-                    shownPhase=interpolation.select(presentationTarget,slotInterval,scheduled);
+                    shownPhase=interpolation.select(presentationTarget,slotInterval,scheduled,OriginalCadence.pairLimit(sourcePeriod,slotInterval));
                     if(shownPhase>0f)pairGap=interpolation.pairGap();
                     sourceWins+=interpolation.takeDroppedOriginals();skipped+=interpolation.takeSkippedSynthesis();
                     if(shownPhase>0f){
@@ -195,7 +188,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private void resetTiming(){clearIntervals();shownPhase=0f;lastOutput=0;pairGap=AIFrameGen.DEFAULT_PERIOD;clockDue=0;count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=AIFrameGen.DEFAULT_PERIOD;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     void prepareResize(int w,int h){
-        event("resize "+w+"x"+h);resizing=true;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;
+        event("resize "+w+"x"+h);resizing=true;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;
         if(interpolation!=null){interpolation.release();interpolation=null;}resetTiming();
         if(texture!=null)texture.setDefaultBufferSize(w,h);
     }
@@ -208,5 +201,5 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private int uniform(String name){return GLES20.glGetUniformLocation(program,name);}
     private static int shader(int type,String src){int id=GLES20.glCreateShader(type);GLES20.glShaderSource(id,src);GLES20.glCompileShader(id);int[] ok=new int[1];GLES20.glGetShaderiv(id,GLES20.GL_COMPILE_STATUS,ok,0);if(ok[0]==0){String msg=GLES20.glGetShaderInfoLog(id);GLES20.glDeleteShader(id);throw new IllegalStateException(msg);}return id;}
     static int link(String v,String f){int a=shader(GLES20.GL_VERTEX_SHADER,v),b=shader(GLES20.GL_FRAGMENT_SHADER,f),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,a);GLES20.glAttachShader(p,b);GLES20.glLinkProgram(p);GLES20.glDeleteShader(a);GLES20.glDeleteShader(b);int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(p));return p;}
-    void release(){crop.release();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;lastStretch=false;valid=false;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.release();interpolation=null;}if(surface!=null){surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}program=0;tex=0;}
+    void release(){crop.release();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;lastStretch=false;valid=false;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.release();interpolation=null;}if(surface!=null){surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}program=0;tex=0;}
 }

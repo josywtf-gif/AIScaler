@@ -6,10 +6,10 @@ final class AIFrameGen {
     static final int RING=3,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=24;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
-        MIN_DELAY=16_000_000L,MAX_DELAY=45_000_000L,MAX_PAIR=70_000_000L,
-        STALE_ORIGINAL=65_000_000L,HISTORY_MIN_GAP=100_000_000L;
-    static final double BYPASS_ENTER=1.025,BYPASS_EXIT=1.09;
-    static final int BYPASS_ENTER_SAMPLES=30,BYPASS_EXIT_SAMPLES=6;
+        MIN_DELAY=16_000_000L,MAX_DELAY=45_000_000L,MAX_PAIR=60_000_000L,
+        STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
+    // Reject pairs outside the current cadence rather than changing the display pipeline.
+    static final double PAIR_GAP_FACTOR=1.65,MIN_SYNTH_RATIO=1.10;
     static final float MIN_PHASE=.08f,MAX_PHASE=.92f;
     private static final String P=
         "#define FG_RANGE 30.\n"+
@@ -54,18 +54,22 @@ final class AIFrameGen {
     static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep;uniform float uPhase;"+FLOW_COMMON+
         "float diff(vec3 x,vec3 y){vec3 d=abs(x-y);return max(d.r,max(d.g,d.b));}"+
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);vec3 old=texture2D(a,z).rgb,now=texture2D(b,z).rgb;"+
-        "vec3 base=t<.5?old:now;float localDelta=diff(old,now);"+
-        "if(localDelta<.008){gl_FragColor=vec4(base,1.);return;}"+
+        "vec3 base=t<=.55?old:now;float localDelta=diff(old,now);"+
         "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
         "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
         "f=texture2D(forwardFlow,pa).rgb;g=texture2D(backwardFlow,pb).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
-        "float reciprocal=1.-smoothstep(FG_RECIP_LOW,FG_RECIP_HIGH,length(decode(f)+decode(g)));"+
+        "vec2 df=decode(f),dg=decode(g);vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
+        "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
+        "float err=max(length(df+decode(rev)),length(dg+decode(fwd)));"+
+        "float reciprocal=(1.-smoothstep(FG_RECIP_LOW,FG_RECIP_HIGH,err))*inside(matchA)*inside(matchB);"+
         "float agreement=1.-smoothstep(FG_AGREE_LOW,FG_AGREE_HIGH,diff(ca,cb));"+
-        "float confidence=min(f.b,g.b)*reciprocal*agreement*inside(pa)*inside(pb);"+
+        "float confidence=min(min(f.b,g.b),min(rev.b,fwd.b))*reciprocal*agreement*inside(pa)*inside(pb);"+
         "float w=smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence);"+
-        "vec3 fallback=mix(base,mix(old,now,t),1.-smoothstep(.02,.07,localDelta));"+
+        // Do not turn small endpoint changes into an alternating hard per-pixel decision.
+        "w*=smoothstep(.004,.035,max(localDelta,diff(ca,cb)));"+
+        "vec3 fallback=mix(base,mix(old,now,t),1.-smoothstep(.015,.055,localDelta));"+
         "vec3 warped=mix(ca,cb,t);"+
         "gl_FragColor=vec4(clamp(mix(fallback,warped,w),0.,1.),1.);}";
 }

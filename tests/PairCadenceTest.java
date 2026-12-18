@@ -18,6 +18,18 @@ public final class PairCadenceTest {
         require(c.phase==0f,"no synth across gap");
         require(OriginalCadence.delay(33_333_333L,slot)==33_333_333L,"one period delay");
         require(OriginalCadence.nextDue(100*ms,111*ms,slot)==100*ms+slot,"no vsync drift");
+        s=new long[]{0,16_666_667L,33_333_334L};
+        OriginalCadence.select(s,2,3,8_333_333L,slot,0,c);
+        require(c.phase==0f,"no unnecessary synthesis at native output rate");
+        s=new long[]{0,33_333_333L,66_666_666L};
+        OriginalCadence.select(s,2,3,15*ms,slot,0,c);
+        require(c.phase==.5f,"stable 2x midpoint");
+        OriginalCadence.select(s,2,3,18*ms,slot,16_666_666L,c);
+        require(c.phase==.5f,"midpoint survives cadence jitter");
+        s=new long[]{0,50*ms,72*ms};
+        OriginalCadence.select(s,2,3,25*ms,slot,0,OriginalCadence.pairLimit(22*ms,slot),c);
+        require(c.phase==0f,"reject relative capture gap");
+        require(OriginalCadence.pairLimit(22*ms,slot)<50*ms,"relative pair bound");
         System.out.println("PairCadenceTest passed");
     }
 }
