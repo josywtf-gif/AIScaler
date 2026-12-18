@@ -3,13 +3,13 @@ package com.josywtf.aiscaler;
 /** Pair-only GPU frame interpolation. Spatial quality remains in AIQuality. */
 final class AIFrameGen {
     private AIFrameGen(){}
-    static final int RING=3,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=24;
+    static final int RING=4,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=24;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
-        MIN_DELAY=16_000_000L,MAX_DELAY=45_000_000L,MAX_PAIR=60_000_000L,
+        MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
         STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
     // Reject pairs outside the current cadence rather than changing the display pipeline.
-    static final double PAIR_GAP_FACTOR=1.65,MIN_SYNTH_RATIO=1.10;
+    static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.10;
     static final float MIN_PHASE=.08f,MAX_PHASE=.92f;
     private static final String P=
         "#define FG_RANGE 30.\n"+
@@ -19,6 +19,8 @@ final class AIFrameGen {
         "#define FG_RECIP_HIGH 3.5\n"+
         "#define FG_AGREE_LOW .035\n"+
         "#define FG_AGREE_HIGH .14\n"+
+        "#define FG_MOTION_GAIN_LOW .015\n"+
+        "#define FG_MOTION_GAIN_HIGH .060\n"+
         "#define FG_CONF_LOW .10\n"+
         "#define FG_CONF_HIGH .60\n";
     static final String LUMA=P+"precision highp float;varying vec2 vUV;uniform sampler2D image;uniform vec2 uStep;"+
@@ -48,13 +50,15 @@ final class AIFrameGen {
         "if(zero<=v){best=vec2(0.);v=zero;}"+
         "if(v>FG_REFINE_STATIC){vec2 center=best;for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){vec2 d=clamp(center+vec2(float(x),float(y))*.75,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.0004*length(d);if(c<v){best=d;v=c;}}}}"+
         "float err=cost(best);float good=1.-smoothstep(.018,.105,err);"+
-        "if(length(best)>.5)good*=smoothstep(.002,.025,zero-err)*mix(.55,1.,coarse.b);"+
+        "if(length(best)>.5)good*=smoothstep(.004,.035,zero-err)*mix(.25,1.,coarse.b);"+
         "gl_FragColor=vec4(packFlow(best,good),1.);}";
     // Local occlusion rejection. Never blend an entire frame or accumulate history.
     static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep;uniform float uPhase;"+FLOW_COMMON+
         "float diff(vec3 x,vec3 y){vec3 d=abs(x-y);return max(d.r,max(d.g,d.b));}"+
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);vec3 old=texture2D(a,z).rgb,now=texture2D(b,z).rgb;"+
-        "vec3 base=t<=.55?old:now;float localDelta=diff(old,now);"+
+        "vec3 fallback=mix(old,now,t);float localDelta=diff(old,now);"+
+        // Exactly static pixels must never be displaced by neighboring block vectors.
+        "if(localDelta<=.007){gl_FragColor=vec4(fallback,1.);return;}"+
         "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
         "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
@@ -67,14 +71,16 @@ final class AIFrameGen {
         "float meeting=max(length((matchB-pb)/uStep),length((matchA-pa)/uStep));"+
         "float convergence=1.-smoothstep(.75,2.,meeting);"+
         "float reciprocal=(1.-smoothstep(FG_RECIP_LOW,FG_RECIP_HIGH,err))*inside(matchA)*inside(matchB);"+
-        "float agreement=1.-smoothstep(FG_AGREE_LOW,FG_AGREE_HIGH,diff(ca,cb));"+
+        // Both directions must describe the same surface before combining warped RGB.
+        "float r1=diff(ca,cb);float residual=min(localDelta,r1);"+
+        "float agreement=1.-smoothstep(FG_AGREE_LOW,FG_AGREE_HIGH,r1);"+
         "float confidence=min(min(f.b,g.b),min(rev.b,fwd.b))*reciprocal*agreement*convergence*inside(pa)*inside(pb);"+
         "float w=smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence);"+
-        // Do not turn small endpoint changes into an alternating hard per-pixel decision.
-        "w*=smoothstep(.004,.035,max(localDelta,max(diff(base,ca),diff(base,cb))));"+
-        // A single warped anchor preserves detail. The other image validates motion,
-        // it must not be averaged into a second differently positioned texture.
-        "vec3 fallback=base;"+
-        "vec3 warped=t<=.55?ca:cb;"+
+        // Reject low-motion shadows and matches that are not better than zero motion.
+        "float moving=smoothstep(FG_MOTION_GAIN_LOW,FG_MOTION_GAIN_HIGH,localDelta);"+
+        "float improvement=smoothstep(.002,.025,localDelta-residual);"+
+        "w*=moving*improvement*smoothstep(0.,.18,t)*smoothstep(0.,.18,1.-t);"+
+        // Continuous phase and confidence: no anchor flip at 0.55, no temporal history.
+        "vec3 warped=mix(ca,cb,t);"+
         "gl_FragColor=vec4(clamp(mix(fallback,warped,w),0.,1.),1.);}";
 }

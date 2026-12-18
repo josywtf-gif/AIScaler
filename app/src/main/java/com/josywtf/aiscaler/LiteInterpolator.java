@@ -4,7 +4,7 @@ import android.opengl.GLES20;
 import android.opengl.GLES11Ext;
 import java.nio.*;
 
-// Pair-only GPU engine. Three original surfaces, two coarse and two fine flow
+// Pair-only GPU engine. Four original surfaces, two coarse and two fine flow
 // targets. No history, global brightness switch, readback or full GPU wait.
 final class LiteInterpolator {
     private static final int N=AIFrameGen.RING,COARSE=2*N,FINE=COARSE+2,SYNTH=FINE+2,TOTAL=SYNTH+1;
@@ -23,7 +23,7 @@ final class LiteInterpolator {
     private long lastTime=Long.MIN_VALUE,lastA=Long.MIN_VALUE,lastB=Long.MIN_VALUE,selectedTime;
     private float lastPhase=-1f,synthPhase=-1f,selectedPhase;
     private boolean changed;
-    private int skipped,dropped;
+    private int skipped,dropped;private final int[] skipReasons=new int[6];
     private final OriginalCadence.Choice choice=new OriginalCadence.Choice();
     private static final class Program {
         final int id,pos,uv;final java.util.HashMap<String,Integer> uniforms=new java.util.HashMap<>();
@@ -56,7 +56,7 @@ final class LiteInterpolator {
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private static int div(int x,int d){return Math.max(1,(x+d-1)/d);}
-    void reset(){current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;skipped=dropped=0;changed=false;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
+    void reset(){current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;skipped=dropped=0;java.util.Arrays.fill(skipReasons,0);changed=false;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
     void capture(int external,float[] matrix,long timestamp){
         int next=(current+1)%N;
         if(frames==N&&stamps[next]>lastTime&&lastTime!=Long.MIN_VALUE)dropped++;
@@ -75,7 +75,12 @@ final class LiteInterpolator {
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(choice.time<lastTime){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase,lastTime);choice.set(current,current,0f,stamps[current]);}
-        if(choice.a==choice.b&&choice.a!=current){int b=(choice.a+1)%N;if(stamps[b]-stamps[choice.a]>maxPair&&timestamp>stamps[choice.a]&&timestamp<stamps[b])skipped++;}
+        if(scheduled&&choice.reason!=OriginalCadence.NONE){
+            skipReasons[choice.reason]++;
+            if(choice.reason==OriginalCadence.PAIR_GAP||choice.reason==OriginalCadence.TOO_LATE||choice.reason==OriginalCadence.RING_OVERRUN){
+                skipped++;flowA=flowB=synthA=synthB=Long.MIN_VALUE;synthPhase=-1f;
+            }
+        }
         return choose(choice.a,choice.b,choice.phase,choice.time);
     }
     private float choose(int a,int b,float phase,long time){
@@ -87,6 +92,7 @@ final class LiteInterpolator {
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
+    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];java.util.Arrays.fill(skipReasons,0);return s;}
     void presented(float phase){lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;

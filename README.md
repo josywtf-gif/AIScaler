@@ -1,6 +1,11 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.6 — GPU-only stability
+- Return to the built-in Adreno/OpenGL ES generator on main. No IFRNet, QNN, CPU frame readback for generation, or external model; the NPU experiment remains on its own branch.
+- Continuous phase blending of mutually validated warps, exact static-pixel protection and stricter motion confidence. No recursive synthetic input or motion history.
+- Four original surfaces, bounded lookahead (+ up to 8 ms), hysteresis around 2x, actual pair-gap rejection, mandatory originals and per-reason cadence counters. Quality/upscaling controls are unchanged. Visual quality, GPU execution time and physical presentation must be verified on device.
+
 ## 0.7.2 — UI motion
 - Animated capsule indicator shared by bottom navigation, handle-side selection and generation options; stretch while moving and settle into the selected segment.
 - Fade/slide page transitions, spring-like eased button press/release, and overlay fade/scale/slide. Native animations respect system animator settings. No changes to frame generation, capture, input or quality shaders.
