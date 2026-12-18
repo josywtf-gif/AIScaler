@@ -236,9 +236,9 @@ final class LiteInterpolator {
     void prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate,boolean gridAligned){
         if(frames<2){precomputeNoPair++;prepTooFew++;return;}
         OriginalCadence.selectUniform(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);rejectRawGap(nextChoice,maxPair);
-        if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;if(nextChoice.reason==OriginalCadence.UNDERRUN&&!nativeRate)prepareNewest(slot,maxPair,gridAligned);return;}
+        if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return;}
         if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return;}
-        if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;if(!nativeRate)prepareNewest(slot,maxPair,gridAligned);return;}
+        if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;return;}
         if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;return;}
         buildFlow(nextChoice.a,nextChoice.b);precomputed++;
     }
@@ -251,6 +251,7 @@ final class LiteInterpolator {
     private int findFlow(int a,int b){for(int i=0;i<2;i++)if(cacheA[i]==stamps[a]&&cacheB[i]==stamps[b])return i;return -1;}
     private void useFlow(int i){flowSlot=i;flowA=cacheA[i];flowB=cacheB[i];replaceFlow=1-i;}
     private void buildFlow(int a,int b){
+        int existing=findFlow(a,b);if(existing>=0){useFlow(existing);return;}
         int i=replaceFlow;
         flowBuilds++;
         try{

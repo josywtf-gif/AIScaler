@@ -17,7 +17,7 @@ final class OriginalCadence {
             if(slot<=0)return anchor;
             samples[index]=arrival-pts;index=(index+1)%samples.length;size=Math.min(samples.length,size+1);
             long floor=samples[0];for(int i=1;i<size;i++)floor=Math.min(floor,samples[i]);
-            error=floor-anchor;long bound=Math.max(1,slot/64);
+            error=floor-anchor;long bound=Math.max(1,slot/128);
             correction=Math.abs(error)<100_000L?0:Math.max(-bound,Math.min(bound,error/4));
             anchor+=correction;return anchor;
         }
@@ -112,6 +112,10 @@ final class OriginalCadence {
             out.original(left,stamps,UNDERRUN);return;
         }
         out.set(left,right,(float)((double)(target-a)/gap),target);
+    }
+    static long boundedAdvance(long previous,long desired,long slot){
+        long expected=previous+slot,limit=Math.max(1,slot/64);
+        return expected+Math.max(-limit,Math.min(limit,desired-expected));
     }
     static long recoveryTarget(long target,long oldest,long now,long refillUntil){
         return now<refillUntil?oldest:target;

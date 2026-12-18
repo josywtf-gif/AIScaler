@@ -176,7 +176,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
                     if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
-                    if(drain!=0||!rgbaInput||rgbaCapture.synchronous()||!rgbaCapture.captureReady()||System.nanoTime()-now>4_000_000L)break;
+                    if(newPulse||drain!=0||!rgbaInput||rgbaCapture.synchronous()||!rgbaCapture.captureReady()||System.nanoTime()-now>4_000_000L)break;
                     long extra=rgbaCapture.acquireAsync(matrix);if(!acceptSource(extra,now))break;fresh=true;drainedFrames++;pending.set(rgbaCapture.captureReady());
                     }
                     if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
@@ -190,6 +190,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long grid=fullRate?tick:clockDue+missed*slotInterval;
                         lastGrid=grid;gridStarted=true;
                         long baseTarget=grid-timeAnchor-playbackDelay;
+                        if(presentationTarget!=0&&missed==0&&recoveryUntil==0)baseTarget=OriginalCadence.boundedAdvance(presentationTarget-phaseOffset,baseTarget,slotInterval);
                         // Align stable 30fps originals/midpoints to the logical grid, never to a previously selected image.
                         // Fractional rates retain an exact uniform output timeline.
                         long desiredOffset=doubleCadence?playoutGrid.offset(baseTarget,phaseOffset,slotInterval):0;
@@ -199,7 +200,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long bounded=OriginalCadence.uniformTarget(target,interpolation.oldestTimestamp(),logicalTimestamp,playbackDelay,slotInterval);
                         if(tick<recoveryUntil){target=OriginalCadence.recoveryTarget(target,interpolation.oldestTimestamp(),tick,recoveryUntil);bounded=target;}
                         else if(recoveryUntil!=0){recoveryUntil=0;event("recovery buffer restored");}
-                        if(bounded!=target&&Math.abs(bounded-target)<=slotInterval/8){target=bounded;}else if(bounded!=target){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(bounded-target));timeAnchor=grid-playbackDelay-bounded;sourceClock.reset(timeAnchor);phaseOffset=0;target=bounded;}
+                        if(bounded!=target&&Math.abs(bounded-target)<=slotInterval/8){target=bounded;}else if(bounded!=target&&fresh&&bounded>presentationTarget){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(bounded-target));timeAnchor=grid-playbackDelay-bounded;sourceClock.reset(timeAnchor);phaseOffset=0;target=bounded;}
                         maxPlayoutLag=Math.max(maxPlayoutLag,logicalTimestamp-target);
                         presentationTarget=target;
                     }else redraws++;
@@ -225,12 +226,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         displaySlots++;
                         if(interpolation.changed()){
                             markOutput(now,mode,cap);if(shownPhase>0f)generatedCount++;else originalSlots++;
-                        }else repeatSlots++;
+                        }else {repeatSlots++;if(log!=null)event("frame_hold target_us="+target/1000+" latest_us="+logicalTimestamp/1000+" capture_age_us="+(now-captureArrival)/1000+" missed="+lateSlots+" fresh="+fresh);}
                         gpuDiagnostics.noteOutput(interpolation.changed()?(shownPhase>0f?2:1):3);
                         interpolation.sampleContent(log!=null&&es3,shownPhase);
                         interpolation.presented(shownPhase);
                     }
-                    if(scheduled||fresh){if(System.nanoTime()-now<(fresh&&shownPhase==0f?slotInterval/2:slotInterval/3)&&now-tick<slotInterval/2){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,nativeRate,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}else precomputeDeferred++;}
+                    if(scheduled&&fresh&&shownPhase==0f){if(System.nanoTime()-now<slotInterval/4&&now-tick<slotInterval/3&&(!rgbaInput||rgbaCapture==null||!rgbaCapture.captureReady())){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,nativeRate,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}else precomputeDeferred++;}
                     nextAllowed=clockDue;finishDraw(now);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.release();interpolation=null;}
