@@ -25,7 +25,8 @@ final class RgbaCapture implements AutoCloseable {
     private static final int UNPACK_ROW_LENGTH=0x0CF2;
     private final Object statsLock=new Object();private volatile boolean rowLengthSupported;private int rowStride,directRows,packedRows,uploads;private long acquireMax,packMax,uploadMax;private boolean hardwareDisabled;private int hardwareImports,hardwareFallbacks,hardwareFenceTimeouts;private volatile String hardwarePath="not_attempted";
 
-    RgbaCapture(int w,int h,ImageReader.OnImageAvailableListener listener){
+    RgbaCapture(int w,int h,boolean hardwareImport,ImageReader.OnImageAvailableListener listener){
+        hardwareDisabled=!hardwareImport;if(hardwareDisabled)hardwarePath="disabled_by_user";
         width=w;height=h;
         reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,6); // acquired-image limit only; playout ring and mailbox remain unchanged
         worker.start();handler=new Handler(worker.getLooper());
@@ -83,7 +84,7 @@ final class RgbaCapture implements AutoCloseable {
                 boolean readyForGpu=false;
                 try(android.hardware.SyncFence fence=image.getFence()){
                     readyForGpu=!fence.isValid()||fence.await(java.time.Duration.ofMillis(4));
-                }catch(RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="fence_unavailable";}
+                }catch(java.io.IOException|RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="fence_unavailable";}
                 if(readyForGpu){
                     try(android.hardware.HardwareBuffer buffer=image.getHardwareBuffer()){
                         if(buffer!=null&&GpuNative.copyBuffer(buffer,tex,width,height)){

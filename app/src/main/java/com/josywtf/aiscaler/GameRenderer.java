@@ -27,7 +27,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private int sourceTarget(){return rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;}
     private void frameAvailable(){callbacks.incrementAndGet();if(pending.getAndSet(true))coalesced.incrementAndGet();if(FrameGeneration.mode(prefs)==0||generationFault)view.requestRender();}
     private void rgbaAvailable(android.media.ImageReader reader){RgbaCapture c=rgbaCapture;if(c!=null&&c.reader==reader)frameAvailable();}
-    private RgbaCapture newRgbaCapture(int w,int h){return new RgbaCapture(w,h,this::rgbaAvailable);}
+    private RgbaCapture newRgbaCapture(int w,int h){return new RgbaCapture(w,h,prefs.getBoolean("hardwareImport",true),this::rgbaAvailable);}
     private int inputTexture(){return rgbaInput&&rgbaCapture!=null?rgbaCapture.sourceTexture(tex):tex;}
     private int program,tex,position,uv,transform,cropUniform,quality,sat,step;
     private final long[] drawFences=new long[8],drawFenceTimes=new long[8];private int drawFenceSamples,drawFenceDropped;private long drawFenceMax;private final long[] drawFenceObserved=new long[256];private int drawFenceObservedCount;
