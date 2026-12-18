@@ -47,7 +47,7 @@ public final class PairCadenceTest {
         require(OriginalCadence.nextDue(100*MS,111*MS,SLOT)==100*MS+SLOT,"fixed grid");
         require(OriginalCadence.missedSlots(100*MS,135*MS,SLOT)==2,"skip only genuinely missed slots");
         for(int rate:new int[]{30,45,60}){runRate(rate,false);runRate(rate,true);}
-        require(!AIFrameGen.SYNTH.contains("mix(old,now,t)")&&AIFrameGen.SYNTH.contains("mix(ca,cb,t)")&&AIFrameGen.SYNTH.contains("uPhase"),"only aligned temporal synthesis");
+        require(!AIFrameGen.SYNTH.contains("useA")&&!AIFrameGen.SYNTH.contains("if(weight")&&AIFrameGen.SYNTH.contains("mix(baseA,baseB,t)")&&AIFrameGen.SYNTH.contains("mix(ca,cb,t)")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)"),"continuous synthesis without hard branch");
         System.out.println("PairCadenceTest passed");
     }
 }
