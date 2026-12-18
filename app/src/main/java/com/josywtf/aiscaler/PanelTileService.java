@@ -8,6 +8,7 @@ import android.service.quicksettings.TileService;
 
 public final class PanelTileService extends TileService {
     static void refresh(Context c){try{requestListeningState(c,new ComponentName(c,PanelTileService.class));}catch(RuntimeException ignored){}}
+    @Override public void onTileAdded(){super.onTileAdded();refresh(this);}
     @Override public void onStartListening(){super.onStartListening();sync();}
     private void sync(){Tile t=getQsTile();if(t==null)return;boolean active=OverlayService.running||OverlayService.connecting;t.setLabel("AIScaler");t.setState(active?Tile.STATE_ACTIVE:Tile.STATE_INACTIVE);t.setSubtitle(OverlayService.connecting?"Подключение":active?"Панель включена":"Панель выключена");t.updateTile();}
     @Override public void onClick(){super.onClick();if(isLocked()){unlockAndRun(this::togglePanel);return;}togglePanel();}

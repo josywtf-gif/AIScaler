@@ -88,6 +88,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 texture=new SurfaceTexture(tex);texture.setDefaultBufferSize(sourceWidth,sourceHeight);texture.setOnFrameAvailableListener(t->{if(t==texture)frameAvailable();});
                 surface=new Surface(texture);
             }
+            // Compile shaders and allocate the bounded ring before starting the producer.
+            if(!generationPaused&&FrameGeneration.mode(prefs)>0){long init=System.nanoTime();try{interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput);lastMode=FrameGeneration.mode(prefs);lastTarget=FrameGeneration.cap(lastMode,displayCap);event("fg_warmup=ok mode="+lastMode+" cap="+lastTarget);}catch(RuntimeException|LinkageError failure){generationFault=true;event("fg_warmup=failed "+failure);listener.generationError(failure.toString());}finally{maxInit=Math.max(maxInit,System.nanoTime()-init);}}
             valid=true;event("capture_backend="+(rgbaInput?"rgba_reader":"surface_texture"));listener.surface(surface);
         }catch(RuntimeException e){listener.error("OpenGL: "+e.getMessage());}
     }

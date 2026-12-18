@@ -1,3 +1,8 @@
+## 0.9.19 — frame pacing and Quick Settings
+- One frame generation switch targets up to 60 FPS; legacy enabled modes migrate to 60. Add AIScaler to Android Quick Settings to start or stop the panel.
+- Fractional cadence keeps a bounded 41 ms playout budget for 30/45 FPS, allows jittered pairs under the 55 ms safety cap, and precomputes flow independent of the last presented frame type. Quality shaders are unchanged.
+- Separate ImageReader and shared GL upload threads; nonblocking early retirement of already-signaled source fences; startup allocation before producer start. Fence percentiles are observation ages, not GPU execution time or display-present timestamps. HardwareBuffer zero-copy remains unimplemented.
+
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 

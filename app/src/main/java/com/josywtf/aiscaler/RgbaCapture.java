@@ -18,6 +18,7 @@ final class RgbaCapture implements AutoCloseable {
     private ByteBuffer packed;
     private final HandlerThread worker=new HandlerThread("AIScaler-rgba");
     private final Handler handler;
+    private HandlerThread uploadWorker;private Handler uploadHandler;
     private volatile AsyncRgbaUpload async;private boolean syncFresh;private String importCaps="not_checked";
     private final Object mailbox=new Object();private Image ready;private long readyAt;private boolean closed;
     private int acquired,replaced,acquireErrors;private long workerAcquireMax,mailboxAgeMax;private volatile long uploadedArrival;private long previousPts=Long.MIN_VALUE,previousArrival,workerPtsGapMax,workerArrivalGapMax;private volatile String hardwareBufferInfo="unchecked";
@@ -41,7 +42,9 @@ final class RgbaCapture implements AutoCloseable {
         String e=android.opengl.EGL14.eglQueryString(android.opengl.EGL14.eglGetCurrentDisplay(),android.opengl.EGL14.EGL_EXTENSIONS);
         String gl=GLES20.glGetString(GLES20.GL_EXTENSIONS);
         importCaps="native_client:"+hasExt(e,"EGL_ANDROID_get_native_client_buffer")+",native_image:"+hasExt(e,"EGL_ANDROID_image_native_buffer")+",egl_image:"+hasExt(gl,"GL_OES_EGL_image")+",frame_timestamps:"+hasExt(e,"EGL_ANDROID_get_frame_timestamps");
-        async=new AsyncRgbaUpload(this,handler,()->listener.onImageAvailable(reader));
+        // GL uploads may block in the driver; never let them block ImageReader callbacks.
+        uploadWorker=new HandlerThread("AIScaler-upload");uploadWorker.start();uploadHandler=new Handler(uploadWorker.getLooper());
+        async=new AsyncRgbaUpload(this,uploadHandler,()->listener.onImageAvailable(reader));
     }
     private static boolean hasExt(String all,String ext){return all!=null&&(" "+all+" ").contains(" "+ext+" ");}
     boolean synchronous(){AsyncRgbaUpload a=async;return a==null||a.state()==2;}
@@ -116,9 +119,9 @@ final class RgbaCapture implements AutoCloseable {
         }finally{image.close();}
     }
     boolean hasReady(){synchronized(mailbox){return ready!=null;}}
-    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}return s+workerStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy=not_enabled"+(async==null?" async_rgba=disabled":async.takeStats());}
+    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}return s+workerStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy=not_enabled capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
     private static void check(String stage){
         int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("RGBA "+stage+" GL "+error);
     }
-    @Override public void close(){Image old;synchronized(mailbox){if(closed)return;closed=true;old=ready;ready=null;}if(old!=null)old.close();reader.setOnImageAvailableListener(null,null);if(async!=null)async.close();handler.post(()->{try{reader.close();}finally{worker.quitSafely();}});}
+    @Override public void close(){Image old;synchronized(mailbox){if(closed)return;closed=true;old=ready;ready=null;}if(old!=null)old.close();reader.setOnImageAvailableListener(null,null);Runnable finish=()->handler.post(()->{try{reader.close();}finally{worker.quitSafely();}});if(async!=null&&uploadHandler!=null){async.close();uploadHandler.post(finish);uploadWorker.quitSafely();}else finish.run();}
 }

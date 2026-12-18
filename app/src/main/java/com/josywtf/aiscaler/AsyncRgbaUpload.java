@@ -19,8 +19,9 @@ final class AsyncRgbaUpload {
     private volatile String reason="starting";
     private final Runnable task=this::pump;
     private Slot active;
-    private int drops,starved,completed,earlyRelease,readyDepthMax;
-    private long fenceMax,releaseMax,readyAgeMax;private boolean sourceUsed;
+    private int drops,starved,completed,earlyRelease,readyDepthMax,releaseImmediate;
+    private long fenceMax,releaseMax,readyAgeMax,releaseAgeMax;private final long[] uploadAges=new long[256];private int uploadAgeCount;
+    private long uploadPercentile(double p){int n=Math.min(uploadAgeCount,uploadAges.length);if(n==0)return 0;long[] a=java.util.Arrays.copyOf(uploadAges,n);java.util.Arrays.sort(a);return a[(int)Math.ceil(p*n)-1]/1000;}private boolean sourceUsed;
     AsyncRgbaUpload(RgbaCapture src,Handler h,Runnable callback){
         source=src;handler=h;notify=callback;
         display=EGL14.eglGetCurrentDisplay();share=EGL14.eglGetCurrentContext();
@@ -64,7 +65,7 @@ final class AsyncRgbaUpload {
                 GLES30.glDeleteSync(s.fence);s.fence=0;long elapsed=System.nanoTime()-s.at;
                 synchronized(this){
                     if(st==WRITING){
-                        fenceMax=Math.max(fenceMax,elapsed);completed++;
+                        fenceMax=Math.max(fenceMax,elapsed);uploadAges[uploadAgeCount++%uploadAges.length]=elapsed;completed++;
                         if(active!=null&&active.stamp>=s.stamp){s.state=FREE;drops++;}
                         else{s.readyAt=System.nanoTime();s.state=READY;announce=true;int depth=0;for(Slot other:slots)if(other.state==READY)depth++;readyDepthMax=Math.max(readyDepthMax,depth);}
                     }else{releaseMax=Math.max(releaseMax,elapsed);s.state=FREE;}
@@ -107,7 +108,13 @@ final class AsyncRgbaUpload {
             if(f==0){at=System.nanoTime();f=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
                 if(f==0)throw new IllegalStateException("release fence failed");GLES20.glFlush();
             }else synchronized(this){earlyRelease++;}
-            synchronized(this){old.at=at;old.fence=f;old.state=RETIRING;}
+            // A sealed source may have been idle for seconds. Check its fence
+            // now; report that age separately from time actually awaiting reuse.
+            int status=GLES30.glClientWaitSync(f,0,0);
+            if(status==GLES30.GL_WAIT_FAILED)throw new IllegalStateException("source retirement wait failed");
+            boolean done=status==GLES30.GL_ALREADY_SIGNALED||status==GLES30.GL_CONDITION_SATISFIED;
+            if(done)GLES30.glDeleteSync(f);
+            synchronized(this){releaseAgeMax=Math.max(releaseAgeMax,System.nanoTime()-at);old.at=System.nanoTime();old.fence=done?0:f;old.state=done?FREE:RETIRING;if(done)releaseImmediate++;}
         }
         kick();return next.stamp;
     }
@@ -121,7 +128,7 @@ final class AsyncRgbaUpload {
         if(s.fence!=0)GLES30.glDeleteSync(s.fence);
         s.fence=f;s.at=System.nanoTime();GLES20.glFlush();
     }
-    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_release_fence_max_us="+releaseMax/1000+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;completed=drops=starved=earlyRelease=readyDepthMax=0;fenceMax=releaseMax=readyAgeMax=0;return s;}
+    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_upload_fence_p50_us="+uploadPercentile(.50)+" async_upload_fence_p95_us="+uploadPercentile(.95)+" async_upload_fence_p99_us="+uploadPercentile(.99)+" async_release_fence_max_us="+releaseMax/1000+" async_release_age_at_retire_max_us="+releaseAgeMax/1000+" async_release_immediate="+releaseImmediate+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;completed=drops=starved=earlyRelease=readyDepthMax=releaseImmediate=uploadAgeCount=0;fenceMax=releaseMax=readyAgeMax=releaseAgeMax=0;return s;}
     private void fail(Throwable e){reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}
     void close(){
         closed=true;handler.removeCallbacks(task);
