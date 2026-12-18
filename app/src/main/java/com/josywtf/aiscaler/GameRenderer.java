@@ -38,7 +38,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     void sessionLog(SessionLog value){log=value;}
     private void event(String message){SessionLog v=log;if(v!=null)v.event(message);}
     boolean needsPulse(long frameTime){
-        if(frameTime+AIFrameGen.PULSE_TOLERANCE<nextAllowed||(!pending.get()&&frameTime+AIFrameGen.PULSE_TOLERANCE<nextDue))return false;
+        if(!pending.get()&&frameTime+AIFrameGen.PULSE_TOLERANCE<nextDue)return false;
         pulseTime=frameTime;return true;
     }
     // These are GL-thread events, before pausing and after resuming GLSurfaceView.
@@ -142,25 +142,27 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long desiredDelay=OriginalCadence.delay(sourcePeriod,slotInterval);
                         if(submittedTimestamp==Long.MIN_VALUE){
                             timeAnchor=tick-lastTimestamp;playbackDelay=desiredDelay;
-                            presentationTarget=lastTimestamp-playbackDelay;
-                            event("pair engine delay_us="+playbackDelay/1000);
-                        }else{
-                            // Correct slow producer/display clock drift without moving the playout clock backwards.
-                            long offsetError=tick-lastTimestamp-timeAnchor;
-                            timeAnchor+=Math.max(-250_000L,Math.min(250_000L,offsetError));
-                            playbackDelay+=Math.max(-500_000L,Math.min(500_000L,desiredDelay-playbackDelay));
+                            presentationTarget=lastTimestamp;
+                            clockDue=tick+playbackDelay;
+                            event("uniform playout delay_us="+playbackDelay/1000);
                         }
                         long t=System.nanoTime();interpolation.capture(tex,matrix,lastTimestamp);maxCapture=Math.max(maxCapture,System.nanoTime()-t);
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
-                    boolean scheduled=clockDue==0||(newPulse&&tick+AIFrameGen.PULSE_TOLERANCE>=clockDue);
+                    if(clockDue==0)clockDue=tick;
+                    boolean scheduled=newPulse&&tick+AIFrameGen.PULSE_TOLERANCE>=clockDue;
                     if(scheduled){
-                        if(clockDue!=0&&tick-clockDue>slotInterval)lateSlots++;
-                        presentationTarget=Math.max(presentationTarget,tick-timeAnchor-playbackDelay);
-                        clockDue=OriginalCadence.nextDue(clockDue,tick,slotInterval);
+                        long missed=OriginalCadence.missedSlots(clockDue,tick,slotInterval);
+                        if(missed>0){lateSlots+=missed;presentationTarget+=missed*slotInterval;}
                     }else redraws++;
+                    // Source arrival never advances presentation; only the VSync grid does.
+                    long target=presentationTarget;
+                    shownPhase=interpolation.select(target,slotInterval,scheduled,OriginalCadence.pairLimit(sourcePeriod,slotInterval));
+                    if(scheduled){
+                        presentationTarget+=slotInterval;
+                        clockDue=OriginalCadence.nextDue(clockDue,tick,slotInterval);
+                    }
                     nextDue=clockDue;nextAllowed=clockDue;
-                    shownPhase=interpolation.select(presentationTarget,slotInterval,scheduled,OriginalCadence.pairLimit(sourcePeriod,slotInterval),doubleCadence);
                     if(shownPhase>0f)pairGap=interpolation.pairGap();
                     sourceWins+=interpolation.takeDroppedOriginals();skipped+=interpolation.takeSkippedSynthesis();
                     if(shownPhase>0f){

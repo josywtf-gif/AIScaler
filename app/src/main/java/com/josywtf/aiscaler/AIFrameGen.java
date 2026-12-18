@@ -3,7 +3,7 @@ package com.josywtf.aiscaler;
 /** Pair-only GPU frame interpolation. Spatial quality remains in AIQuality. */
 final class AIFrameGen {
     private AIFrameGen(){}
-    static final int RING=4,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=24;
+    static final int RING=5,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=24;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
         MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
@@ -52,13 +52,14 @@ final class AIFrameGen {
         "float err=cost(best);float good=1.-smoothstep(.015,.085,err);"+
         "if(length(best)>.5)good*=smoothstep(.004,.035,zero-err)*mix(.10,1.,coarse.b);"+
         "gl_FragColor=vec4(packFlow(best,good),1.);}";
-    // Single-reference synthesis. An uncertain match keeps an original sample,
-    // never cross-fades two unaligned originals (alternating sharp/blurred detail).
+    // Phase-correct motion compensation. Only mutually aligned color samples may blend.
+    // If correspondence is ambiguous, keep a single original reference.
     static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep;uniform float uPhase;"+FLOW_COMMON+
         "float diff(vec3 x,vec3 y){vec3 d=abs(x-y);return max(d.r,max(d.g,d.b));}"+
         "float matchCost(vec2 pa,vec2 pb){vec2 s=uStep*.5;"+
         "return .5*diff(texture2D(a,pa).rgb,texture2D(b,pb).rgb)+.125*(diff(texture2D(a,pa+vec2(s.x,0.)).rgb,texture2D(b,pb+vec2(s.x,0.)).rgb)+diff(texture2D(a,pa-vec2(s.x,0.)).rgb,texture2D(b,pb-vec2(s.x,0.)).rgb)+diff(texture2D(a,pa+vec2(0.,s.y)).rgb,texture2D(b,pb+vec2(0.,s.y)).rgb)+diff(texture2D(a,pa-vec2(0.,s.y)).rgb,texture2D(b,pb-vec2(0.,s.y)).rgb));}"+
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);bool useA=t<=.5;"+
+        "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,1.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,1.);return;}"+
         "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
         "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
@@ -73,8 +74,12 @@ final class AIFrameGen {
         "float agreement=1.-smoothstep(.025,.10,r);"+
         "float confidence=min(min(f.b,g.b),min(rev.b,fwd.b))*reciprocal*convergence*agreement*inside(pa)*inside(pb);"+
         "float weight=smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence)*smoothstep(FG_IMPROVE_LOW,FG_IMPROVE_HIGH,zero-r);"+
-        // Attenuate displacement, not RGB. Do not mix samples from different surfaces.
-        "vec2 pos=clamp(mix(z,useA?pa:pb,weight),vec2(0.),vec2(1.));"+
+        // Reliable flow moves at the requested phase, never at a hardcoded midpoint.
+        // Blend only motion-aligned samples with very small RGB disagreement.
+        "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
+        "if(weight>=.65){float aligned=1.-smoothstep(.012,.045,diff(ca,cb));vec3 anchor=useA?ca:cb;"+
+        "gl_FragColor=vec4(mix(anchor,mix(ca,cb,t),aligned),1.);return;}"+
+        "vec2 pos=clamp(mix(z,useA?pa:pb,smoothstep(.12,.65,weight)),vec2(0.),vec2(1.));"+
         "vec3 color=useA?texture2D(a,pos).rgb:texture2D(b,pos).rgb;"+
         "gl_FragColor=vec4(color,1.);}";
 }

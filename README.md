@@ -1,6 +1,11 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.11 — uniform temporal resampling
+- Replace nearest-original and special 2x scheduling with a fixed output grid. At stable 30 to 60: one original plus a midpoint. At stable 45 to 60: one aligned original plus three phase-correct samples (.75, .50, .25) per four output slots. Exact timestamp alignment takes priority over displaying every original.
+- Capture may occur between scheduled output slots without advancing playout. Start after a bounded lookahead, hold on missing future samples and do not synthesize across invalid gaps. Five original buffers. Full displacement for reliable correspondence; blend only mutually aligned samples with small RGB residual. Ambiguous motion still requires fallback.
+- Regression tests cover 600 slots for each of 30, 45, 60 FPS with and without timestamp jitter. Tests do not certify GPU visual quality.
+
 ## 0.9.10 — single-reference frame generation
 - Remove unaligned RGB cross-fade from synthetic frames. Use one temporal reference per output phase; apply displacement only when bidirectional flow, local patch agreement and improvement over zero motion support it. Uncertain motion preserves source texture detail rather than blending two different surfaces. May trade some motion smoothness for stability in ambiguous regions.
 - Exact nearest-neighbor copy for uncropped RGBA frames into the ring, restore linear filtering after copy; highp sampler declarations; neutral quality bypass in FG output.
