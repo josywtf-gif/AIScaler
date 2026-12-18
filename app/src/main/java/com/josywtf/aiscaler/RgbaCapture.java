@@ -7,22 +7,33 @@ import android.media.ImageReader;
 import android.opengl.GLES20;
 import android.opengl.Matrix;
 import android.os.Handler;
-import android.os.Looper;
+import android.os.HandlerThread;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 
-/** Diagnostic RGBA capture path. GL-thread ownership of images and texture upload. */
+/** Worker acquires the latest RGBA image; GL owns it only during upload. */
 final class RgbaCapture implements AutoCloseable {
     final ImageReader reader;
     private final int width,height;
     private ByteBuffer packed;
+    private final HandlerThread worker=new HandlerThread("AIScaler-rgba");
+    private final Handler handler;
+    private final Object mailbox=new Object();private Image ready;private long readyAt;private boolean closed;
+    private int acquired,replaced,acquireErrors;private long workerAcquireMax,mailboxAgeMax;
     private static final int UNPACK_ROW_LENGTH=0x0CF2;
     private boolean rowLengthSupported;private int rowStride,directRows,packedRows,uploads;private long acquireMax,packMax,uploadMax;
 
     RgbaCapture(int w,int h,ImageReader.OnImageAvailableListener listener){
         width=w;height=h;
-        reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3);
-        reader.setOnImageAvailableListener(listener,new Handler(Looper.getMainLooper()));
+        reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,4);
+        worker.start();handler=new Handler(worker.getLooper());
+        reader.setOnImageAvailableListener(rr->{
+            long start=System.nanoTime();Image image;
+            try{image=rr.acquireLatestImage();}catch(RuntimeException e){synchronized(mailbox){if(!closed)acquireErrors++;}return;}
+            long end=System.nanoTime();Image old=null;boolean notify=false;
+            synchronized(mailbox){workerAcquireMax=Math.max(workerAcquireMax,end-start);if(image!=null){if(closed)old=image;else{old=ready;if(old!=null)replaced++;ready=image;readyAt=end;acquired++;notify=true;}}}
+            if(old!=null)old.close();if(notify)listener.onImageAvailable(rr);
+        },handler);
     }
     Surface surface(){return reader.getSurface();}
     static String sampler2D(String source){
@@ -33,10 +44,12 @@ final class RgbaCapture implements AutoCloseable {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,width,height,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
         check("allocation");
-        String ext=GLES20.glGetString(GLES20.GL_EXTENSIONS);rowLengthSupported=ext!=null&&(" "+ext+" ").contains(" GL_EXT_unpack_subimage ");
+        String ext=GLES20.glGetString(GLES20.GL_EXTENSIONS);String version=GLES20.glGetString(GLES20.GL_VERSION);rowLengthSupported=(version!=null&&version.startsWith("OpenGL ES 3"))||(ext!=null&&(" "+ext+" ").contains(" GL_EXT_unpack_subimage "));
     }
     long uploadLatest(int tex,float[] transform){
-        long acquireStart=System.nanoTime();Image image=reader.acquireLatestImage();acquireMax=Math.max(acquireMax,System.nanoTime()-acquireStart);
+        long acquireStart=System.nanoTime();Image image;
+        synchronized(mailbox){image=ready;ready=null;if(image!=null)mailboxAgeMax=Math.max(mailboxAgeMax,System.nanoTime()-readyAt);}
+        acquireMax=Math.max(acquireMax,System.nanoTime()-acquireStart);
         if(image==null)return Long.MIN_VALUE;
         try{
             if(image.getWidth()!=width||image.getHeight()!=height||image.getFormat()!=PixelFormat.RGBA_8888)
@@ -81,9 +94,10 @@ final class RgbaCapture implements AutoCloseable {
             return image.getTimestamp();
         }finally{image.close();}
     }
-    String takeStats(){String s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;return s;}
+    boolean hasReady(){synchronized(mailbox){return ready!=null;}}
+    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000;acquired=replaced=acquireErrors=0;workerAcquireMax=mailboxAgeMax=0;}String s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;return s+workerStats;}
     private static void check(String stage){
         int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("RGBA "+stage+" GL "+error);
     }
-    @Override public void close(){reader.setOnImageAvailableListener(null,null);reader.close();packed=null;}
+    @Override public void close(){Image old;synchronized(mailbox){if(closed)return;closed=true;old=ready;ready=null;}if(old!=null)old.close();reader.setOnImageAvailableListener(null,null);handler.post(()->{try{reader.close();}finally{worker.quitSafely();}});packed=null;}
 }

@@ -70,6 +70,8 @@ public final class PairCadenceTest {
         OriginalCadence.select(s,3,4,36*MS,SLOT,0,AIFrameGen.MAX_PAIR,true,c);require(c.a==1&&c.b==1,"2:1 snap original despite drift");
         OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,c);phase(c,.5f,"2:1 snap midpoint");
         require(Math.abs(OriginalCadence.phaseCorrection(6*MS,SLOT))<=SLOT/32,"bounded phase correction");
+        OriginalCadence.select(s,3,4,41*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,c);require(c.a==1&&c.b==1,"locked original even outside old snap window");
+        OriginalCadence.select(s,3,4,57*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,c);phase(c,.5f,"locked midpoint even outside old snap window");
         OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,false,c);require(Math.abs(c.phase-.5f)>.01f,"non-2:1 preserves exact phase");
         require(OriginalCadence.missedSlots(100*MS,116*MS,SLOT)==1,"missed slot honors early pulse tolerance");
         require(OriginalCadence.phaseOffset(SLOT,0,SLOT)==SLOT/2,"total phase offset bounded");

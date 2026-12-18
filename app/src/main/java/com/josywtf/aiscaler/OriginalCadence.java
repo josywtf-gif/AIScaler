@@ -50,7 +50,17 @@ final class OriginalCadence {
             if(dist<best){best=dist;nearest=idx;}
             if(stamp<=t)left=idx;else if(right<0)right=idx;
         }
-        // Snap only sub-millisecond timestamp noise, never 5-7ms phase errors.
+        // At a normal 2:1 cadence choose the nearest discrete original/midpoint.
+        // Unlike a narrow snap window this cannot synthesize two different phases
+        // for the same normal pair when the source clock drifts.
+        if(locked&&left>=0&&right>=0){long a=stamps[left],b=stamps[right],gap=b-a;
+            if(gap>=slot*1.65&&gap<=slot*2.35&&gap<=maxPair){
+                long mid=a+gap/2;long dMid=Math.abs(t-mid),dOriginal=Math.abs(t-stamps[nearest]);
+                if(stamps[nearest]>=lastTime&&dOriginal<=dMid&&dOriginal<=slot*0.60){out.original(nearest,stamps,NONE);return;}
+                if(mid>=lastTime&&dMid<=slot*0.60){out.set(left,right,.5f,mid);return;}
+            }
+        }
+        // Snap only sub-millisecond timestamp noise outside the locked cadence.
         long epsilon=locked?Math.min(6_000_000L,slot*3/8):Math.min(750_000L,slot/24);
         if(best<=epsilon&&stamps[nearest]>=lastTime){out.original(nearest,stamps,NONE);return;}
         if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
