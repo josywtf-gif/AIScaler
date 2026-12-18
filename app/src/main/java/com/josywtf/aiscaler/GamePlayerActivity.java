@@ -23,7 +23,7 @@ public final class GamePlayerActivity extends Activity {
     static boolean isActive(){return active!=null&&!active.closed;}
     static void stopActive(){if(active!=null)active.requestExit();}
     private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps;private boolean seenFrame;
-    private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(now))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
+    private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
     private int sourceWidth,sourceHeight,sourceDensity;
     private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
     private final Runnable backgroundExit=()->{if(stopped&&!closed&&!exiting)requestExit();};

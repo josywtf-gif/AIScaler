@@ -94,7 +94,7 @@ final class Ui {
         slider(l,"Качество","qualityLevel",0,ImageQuality.MIN,ImageQuality.MAX,"");
         Context c=l.getContext();LinearLayout labels=row(c);labels.setPadding(dp(c,0),0,dp(c,0),0);
         for(int i=0;i<=5;i++){TextView label=text(c,ImageQuality.levelLabel(i),11,MUTED);label.setGravity(Gravity.CENTER);labels.addView(label,new LinearLayout.LayoutParams(0,-2,1));}
-        l.addView(labels);l.addView(text(c,"Резкость и сглаживание контуров",11,MUTED));space(l,10);slider(l,"Насыщенность","sat",100,200,"%");
+        l.addView(labels);l.addView(text(c,"Сверхразрешение • Snapdragon GSR",11,MUTED));space(l,10);slider(l,"Насыщенность","sat",100,200,"%");
     }
     static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
 }
