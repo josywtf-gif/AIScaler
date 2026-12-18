@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(aiscaler_htp LANGUAGES CXX)
+add_library(aiscaler_htp SHARED ifrnet_htp.cpp)
+target_compile_features(aiscaler_htp PRIVATE cxx_std_17)
+target_compile_options(aiscaler_htp PRIVATE -O3 -Wall)
+target_include_directories(aiscaler_htp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/qnn_headers" "${CMAKE_CURRENT_SOURCE_DIR}/qnn_headers/QNN")
+target_link_libraries(aiscaler_htp PRIVATE dl log)

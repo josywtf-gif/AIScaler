@@ -16,7 +16,7 @@ final class LiteInterpolator {
     private final int[] textures=new int[TOTAL],fbos=new int[TOTAL];
     private final long[] stamps=new long[N],lumaStamps=new long[N];
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private final int w,h,lw,lh,mw,mh,fw,fh;
+    private final int w,h,lw,lh,mw,mh,fw,fh;private final int modelW,modelH,modelX,modelY;private final float[] modelCrop=new float[16];
     private Program copy,luma,motion,refine,synth,output,resize;
     private NpuFrameGen npu;private final java.util.function.Consumer<String> event;private long npuA=Long.MIN_VALUE,npuB=Long.MIN_VALUE;private boolean useNpu;private long requestedA=Long.MIN_VALUE,requestedB=Long.MIN_VALUE;private ByteBuffer lastRead;private long lastReadStamp=Long.MIN_VALUE;
     private int current=-1,frames,selectedA,selectedB,shownTexture=-1;
@@ -34,7 +34,7 @@ final class LiteInterpolator {
     }
     LiteInterpolator(int width,int height,android.content.Context context,java.util.function.Consumer<String> event){
         this.event=event;
-        w=width;h=height;lw=div(w,AIFrameGen.LUMA_DIVISOR);lh=div(h,AIFrameGen.LUMA_DIVISOR);
+        w=width;h=height;float ms=Math.min(NpuFrameGen.W/(float)w,NpuFrameGen.H/(float)h);modelW=Math.min(NpuFrameGen.W,Math.max(1,Math.round(w*ms)));modelH=Math.min(NpuFrameGen.H,Math.max(1,Math.round(h*ms)));modelX=(NpuFrameGen.W-modelW)/2;modelY=(NpuFrameGen.H-modelH)/2;lw=div(w,AIFrameGen.LUMA_DIVISOR);lh=div(h,AIFrameGen.LUMA_DIVISOR);
         mw=div(w,AIFrameGen.COARSE_BLOCK);mh=div(h,AIFrameGen.COARSE_BLOCK);fw=div(w,AIFrameGen.FINE_BLOCK);fh=div(h,AIFrameGen.FINE_BLOCK);
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         reset();
@@ -54,7 +54,7 @@ final class LiteInterpolator {
                 GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,textures[i],0);
                 if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Pair FG framebuffer "+i);
             }
-            check("init");if(NpuFrameGen.supported())npu=new NpuFrameGen(context,event);else event.accept("NPU unsupported; GPU backend");
+            check("init");if(NpuFrameGen.supported()&&ModelStore.installed(context))npu=new NpuFrameGen(context,event);else event.accept("NPU unavailable or model not installed; GPU backend");
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private static int div(int x,int d){return Math.max(1,(x+d-1)/d);}
@@ -81,7 +81,7 @@ final class LiteInterpolator {
     private ByteBuffer readSmall(int i){
         ByteBuffer pixels=ByteBuffer.allocateDirect(NpuFrameGen.PIXELS*4);
         try{
-            target(NPU_INPUT,NpuFrameGen.W,NpuFrameGen.H,resize);bind(resize,"image",0,textures[i]);draw(resize);
+            target(NPU_INPUT,NpuFrameGen.W,NpuFrameGen.H,resize);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);GLES20.glViewport(modelX,modelY,modelW,modelH);bind(resize,"image",0,textures[i]);draw(resize);
             GLES20.glReadPixels(0,0,NpuFrameGen.W,NpuFrameGen.H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels);
             check("NPU readback");return pixels;
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
@@ -163,7 +163,7 @@ final class LiteInterpolator {
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
         GLES20.glUseProgram(output.id);bind(output,"image",0,tex);
-        GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),tex==textures[NPU_OUTPUT]?1f/NpuFrameGen.W:1f/w,tex==textures[NPU_OUTPUT]?1f/NpuFrameGen.H:1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);
+        if(tex==textures[NPU_OUTPUT]){System.arraycopy(crop,0,modelCrop,0,16);float sx=modelW/(float)NpuFrameGen.W,sy=modelH/(float)NpuFrameGen.H;modelCrop[0]*=sx;modelCrop[5]*=sy;modelCrop[12]=crop[12]*sx+modelX/(float)NpuFrameGen.W;modelCrop[13]=crop[13]*sy+modelY/(float)NpuFrameGen.H;GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,modelCrop,0);}else GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),tex==textures[NPU_OUTPUT]?1f/NpuFrameGen.W:1f/w,tex==textures[NPU_OUTPUT]?1f/NpuFrameGen.H:1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);
         draw(output);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);shownTexture=tex;
     }
     private void target(int i,int w,int h,Program p){

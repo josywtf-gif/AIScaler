@@ -1,8 +1,10 @@
-RIFE v4.9: Practical-RIFE (https://github.com/hzwer/Practical-RIFE), ONNX export mirror https://huggingface.co/edgetools/rife.
+IFRNet-S (Kong et al., CVPR 2022), original GoPro weights: https://github.com/ltkong218/IFRNet
+QNN conversion: https://huggingface.co/AbrahamPJ/nightmare-ifrnet
+Source revision: d8203aacf0911aec92181e66f634544c19ace179
+
 MIT License
 
-Copyright (c) 2021 hzwer
-Copyright (c) Megvii Inc.
+Copyright (c) 2022 Lingtong Kong
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

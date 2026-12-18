@@ -18,7 +18,9 @@ public final class GamePlayerActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private IGameDisplay remote;private Surface inputSurface;private Shizuku.UserServiceArgs args;private String component;
-    private boolean bound,opening,opened,inputReady,closed,touchActive,exiting,failed;
+    private boolean bound,opening,opened,inputReady,closed,touchActive,exiting,failed,modelPrompt;
+    private java.util.concurrent.atomic.AtomicBoolean modelCancel;
+    private android.app.Dialog modelDialog;
     private static GamePlayerActivity active;
     static boolean isActive(){return active!=null&&!active.closed;}
     static void stopActive(){if(active!=null)active.requestExit();}
@@ -85,12 +87,52 @@ public final class GamePlayerActivity extends Activity {
     private void updatePulse(){
         Choreographer.getInstance().removeFrameCallback(pulse);
         int mode=FrameGeneration.mode(Ui.prefs(this));
+        if(mode>0&&resumed&&NpuFrameGen.supported()&&!ModelStore.installed(this)){
+            requestModel(mode);return;
+        }
         float requested=0;
         if(FrameGeneration.fixed(mode))requested=mode;
         else if(mode>0){Display screen=getWindowManager().getDefaultDisplay();requested=screen.getRefreshRate();for(Display.Mode supported:screen.getSupportedModes()){if(supported.getPhysicalWidth()==screen.getMode().getPhysicalWidth()&&supported.getPhysicalHeight()==screen.getMode().getPhysicalHeight())requested=Math.max(requested,supported.getRefreshRate());}}
         WindowManager.LayoutParams lp=getWindow().getAttributes();lp.preferredRefreshRate=requested;getWindow().setAttributes(lp);
         updateDisplayCap();
         if(resumed&&!closed&&!failed&&!exiting&&mode>0)Choreographer.getInstance().postFrameCallback(pulse);
+    }
+    private void requestModel(int wanted){
+        if(modelPrompt||closed||exiting)return;
+        modelPrompt=true;
+        Ui.prefs(this).edit().putInt("frameMode",0).apply();
+        try{
+            ModelStore.Spec spec=ModelStore.spec(this);
+            String mb=String.format(java.util.Locale.US,"%.1f",spec.size/1048576.0);
+            android.app.AlertDialog d=new android.app.AlertDialog.Builder(this)
+                .setTitle("Установка генератора IFRNet-S")
+                .setMessage("Для генерации на NPU Snapdragon нужно один раз скачать модель ("+mb+" МБ) из GitHub AIScaler. После установки интернет не требуется.")
+                .setNegativeButton("Отмена",(dialog,which)->modelPrompt=false)
+                .setPositiveButton("Скачать",(dialog,which)->downloadModel(wanted)).create();
+            d.setOnCancelListener(dialog->modelPrompt=false);modelDialog=d;d.show();
+        }catch(Exception e){modelPrompt=false;Toast.makeText(this,"Модель недоступна: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void downloadModel(int wanted){
+        android.app.ProgressDialog d=new android.app.ProgressDialog(this);
+        d.setTitle("IFRNet-S");d.setMessage("Скачивание из GitHub AIScaler…");d.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);
+        java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();modelCancel=cancel;
+        d.setCancelable(true);d.setCanceledOnTouchOutside(false);d.setOnCancelListener(dialog->cancel.set(true));modelDialog=d;d.show();
+        Context app=getApplicationContext();
+        new Thread(()->{
+            String error=null;
+            try{ModelStore.download(app,p->main.post(()->{if(!closed&&d.isShowing())d.setProgress(p);}),cancel::get);}
+            catch(Exception e){error=e.getMessage();}
+            final String result=error;
+            main.post(()->{
+                modelPrompt=false;modelCancel=null;
+                if(closed||exiting||isFinishing())return;
+                if(d.isShowing())d.dismiss();modelDialog=null;
+                if(cancel.get())return;
+                if(result!=null){Toast.makeText(this,"Не удалось скачать IFRNet-S: "+result,Toast.LENGTH_LONG).show();return;}
+                Toast.makeText(this,"IFRNet-S установлен",Toast.LENGTH_SHORT).show();
+                Ui.prefs(this).edit().putInt("frameMode",wanted).apply();
+            });
+        },"AIScaler-model-download").start();
     }
     private void immersive(){
         if(closed||isFinishing()||isDestroyed())return;
@@ -191,7 +233,7 @@ public final class GamePlayerActivity extends Activity {
     }
     @Override protected void onStop(){super.onStop();stopped=true;if(!isFinishing()){main.removeCallbacks(backgroundExit);main.postDelayed(backgroundExit,5000);}}
     @Override protected void onDestroy(){
-        closed=true;if(sessionLog!=null){if(renderer!=null)renderer.sessionLog(null);sessionLog.close();sessionLog=null;}Choreographer.getInstance().removeFrameCallback(pulse);cancelTouch();if(active==this)active=null;main.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(settings);Shizuku.removeBinderDeadListener(dead);
+        closed=true;if(modelCancel!=null)modelCancel.set(true);if(modelDialog!=null&&modelDialog.isShowing())modelDialog.dismiss();if(sessionLog!=null){if(renderer!=null)renderer.sessionLog(null);sessionLog.close();sessionLog=null;}Choreographer.getInstance().removeFrameCallback(pulse);cancelTouch();if(active==this)active=null;main.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(settings);Shizuku.removeBinderDeadListener(dead);
         IGameDisplay s=remote;
         if(!worker.isShutdown())worker.execute(()->{if(s!=null)try{s.close();}catch(Exception ignored){}main.post(()->{if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;});});worker.shutdown();
         if(renderer!=null&&gl!=null)gl.queueEvent(renderer::release);super.onDestroy();
