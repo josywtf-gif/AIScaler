@@ -23,9 +23,9 @@ final class ContentCrop {
     void reset(){java.util.Arrays.fill(current,0);java.util.Arrays.fill(candidate,0);confirmations=0;}
     boolean confirming(){return confirmations==1;}
     private RectF rect(){return new RectF(current[0]/(float)W,current[3]/(float)H,1f-current[1]/(float)W,1f-current[2]/(float)H);}
-    private void init(){
+    private void init(boolean rgbaInput){
         if(program!=0)return;
-        program=GameRenderer.link(V,F);GLES20.glGenTextures(1,texture,0);GLES20.glGenFramebuffers(1,fbo,0);
+        program=GameRenderer.link(V,rgbaInput?RgbaCapture.sampler2D(F):F);GLES20.glGenTextures(1,texture,0);GLES20.glGenFramebuffers(1,fbo,0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture[0]);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
@@ -36,11 +36,11 @@ final class ContentCrop {
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,texture[0],0);
         if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Crop FBO");
     }
-    RectF sample(int external,float[] matrix){
+    RectF sample(int external,float[] matrix,boolean rgbaInput){
         if(failed)return rect();
         try{
-            init();GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,W,H);GLES20.glUseProgram(program);
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,external);
+            init(rgbaInput);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,W,H);GLES20.glUseProgram(program);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES,external);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(program,"image"),0);GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program,"m"),1,false,matrix,0);
             int p=GLES20.glGetAttribLocation(program,"p"),u=GLES20.glGetAttribLocation(program,"uv");
             quad.position(0);GLES20.glEnableVertexAttribArray(p);GLES20.glVertexAttribPointer(p,2,GLES20.GL_FLOAT,false,16,quad);

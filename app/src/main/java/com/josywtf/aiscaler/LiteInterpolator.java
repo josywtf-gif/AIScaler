@@ -16,7 +16,7 @@ final class LiteInterpolator {
     private final int[] textures=new int[TOTAL],fbos=new int[TOTAL];
     private final long[] stamps=new long[N],lumaStamps=new long[N];
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private final int w,h,lw,lh,mw,mh,fw,fh;
+    private final int w,h,lw,lh,mw,mh,fw,fh;private final boolean rgbaInput;
     private Program copy,luma,motion,refine,synth,output;
     private int current=-1,frames,selectedA,selectedB,shownTexture=-1;
     private long flowA=Long.MIN_VALUE,flowB=Long.MIN_VALUE,synthA=Long.MIN_VALUE,synthB=Long.MIN_VALUE;
@@ -31,13 +31,14 @@ final class LiteInterpolator {
         int u(String name){Integer v=uniforms.get(name);if(v==null){v=GLES20.glGetUniformLocation(id,name);uniforms.put(name,v);}return v;}
         void delete(){GLES20.glDeleteProgram(id);}
     }
-    LiteInterpolator(int width,int height){
+    LiteInterpolator(int width,int height,boolean rgbaInput){
+        this.rgbaInput=rgbaInput;
         w=width;h=height;lw=div(w,AIFrameGen.LUMA_DIVISOR);lh=div(h,AIFrameGen.LUMA_DIVISOR);
         mw=div(w,AIFrameGen.COARSE_BLOCK);mh=div(h,AIFrameGen.COARSE_BLOCK);fw=div(w,AIFrameGen.FINE_BLOCK);fh=div(h,AIFrameGen.FINE_BLOCK);
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         reset();
         try{
-            copy=new Program(COPY);luma=new Program(AIFrameGen.LUMA);motion=new Program(AIFrameGen.MOTION);
+            copy=new Program(rgbaInput?RgbaCapture.sampler2D(COPY):COPY);luma=new Program(AIFrameGen.LUMA);motion=new Program(AIFrameGen.MOTION);
             refine=new Program(AIFrameGen.REFINE);synth=new Program(AIFrameGen.SYNTH);output=new Program(OUTPUT);
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){
@@ -61,7 +62,7 @@ final class LiteInterpolator {
         int next=(current+1)%N;
         if(frames==N&&stamps[next]>lastTime&&lastTime!=Long.MIN_VALUE)dropped++;
         try{
-            target(next,w,h,copy);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,external);
+            target(next,w,h,copy);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES,external);
             GLES20.glUniform1i(copy.u("image"),0);GLES20.glUniformMatrix4fv(copy.u("uMatrix"),1,false,matrix,0);draw(copy);check("capture");
             current=next;stamps[current]=timestamp;lumaStamps[current]=Long.MIN_VALUE;frames=Math.min(N,frames+1);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}

@@ -1,6 +1,10 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.9 — alternative RGBA capture
+- Settings > RGBA capture (test) uses ImageReader RGBA8888 and a 2D texture instead of SurfaceTexture/external OES. Explicit row stride, crop and vertical orientation. Latest image only, closed after synchronous client-buffer upload. Works with existing frame generation, crop and spatial enhancement. CPU upload is a diagnostic tradeoff, not a zero-copy solution. Default remains existing capture; direct output still takes priority. Restart the game session to change backend.
+- Explicit RGBX8888 output holder and 8-bit RGB EGL config for both GL input paths; source resize replaces the fixed-size reader and releases the old one after the virtual display is reconfigured. GPU synthesis shaders unchanged. Hardware testing required.
+
 ## 0.9.8 — direct output diagnostic
 - Settings > Direct output (test) sends the existing virtual display directly to an RGBX SurfaceView. No application SurfaceTexture, EGL, shaders, crop, quality or frame generation. Takes effect on the next game session. Keeps the same selected virtual-display resolution and touch forwarding; FPS unavailable. SurfaceFlinger and the game's own rendering still participate. Device verification required.
 - Normal output at neutral quality and saturation returns the sampled source directly. Logs actual GL color bits, renderer, initial SurfaceTexture transform and virtual display refresh rate. Generator shaders unchanged.

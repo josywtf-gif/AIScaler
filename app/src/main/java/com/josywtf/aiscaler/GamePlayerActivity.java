@@ -72,7 +72,7 @@ public final class GamePlayerActivity extends Activity {
             root.addView(directView,new FrameLayout.LayoutParams(-1,-1));
             directView.setOnTouchListener((v,e)->touch(e));
         }else{
-        gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);gl.setPreserveEGLContextOnPause(true);
+        gl=new GLSurfaceView(this);gl.getHolder().setFormat(android.graphics.PixelFormat.RGBX_8888);gl.setEGLContextClientVersion(2);gl.setEGLConfigChooser(8,8,8,0,0,0);gl.setPreserveEGLContextOnPause(true);
         renderer=new GameRenderer(gl,Ui.prefs(this),sourceWidth,sourceHeight,new GameRenderer.Listener(){
             public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else scheduleStart();});}
             public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;outputFps=output;updateFpsText();updateHud();});}
@@ -163,20 +163,25 @@ public final class GamePlayerActivity extends Activity {
         if(!replace&&next[0]==sourceWidth&&next[1]==sourceHeight&&next[2]==sourceDensity)return;
         cancelTouch();resizing=true;final IGameDisplay service=remote;
         Runnable resizeWork=()->{
-            try{if(renderer!=null)renderer.prepareResize(next[0],next[1]);}catch(RuntimeException e){main.post(()->{resizing=false;showError("Изменение GPU-поверхности: "+e);});return;}
+            final Surface resizedSurface;
+            try{resizedSurface=renderer!=null?renderer.prepareResize(next[0],next[1]):surface;}catch(RuntimeException e){main.post(()->{resizing=false;showError("Изменение GPU-поверхности: "+e);});return;}
             main.post(()->{
                 if(closed||exiting||failed||worker.isShutdown())return;
+                if(inputSurface!=surface&&inputSurface!=resizedSurface){resizing=false;scheduleGeometry();return;}
+                if(resizedSurface==null||!resizedSurface.isValid()){resizing=false;showError("Недоступная поверхность захвата");return;}
+                inputSurface=resizedSurface;
+                final boolean replaceTarget=replace||resizedSurface!=attachedSurface;
                 worker.execute(()->{
                     String response;
-                    try{response=service.reconfigure(surface,next[0],next[1],next[2],replace);}catch(Exception e){response="ERROR|"+e.getClass().getSimpleName();}
+                    try{response=service.reconfigure(resizedSurface,next[0],next[1],next[2],replaceTarget);}catch(Exception e){response="ERROR|"+e.getClass().getSimpleName();}
                     final String result=response;
                     main.post(()->{
                         if(closed||exiting||failed)return;resizing=false;
                         if(!"OK".equals(result)){
-                            if(inputSurface!=surface){scheduleGeometry();return;}
+                            if(inputSurface!=resizedSurface){scheduleGeometry();return;}
                             showError(result==null?"Пустой ответ":result.replace("ERROR|",""));return;
                         }
-                        sourceWidth=next[0];sourceHeight=next[1];sourceDensity=next[2];attachedSurface=surface;
+                        sourceWidth=next[0];sourceHeight=next[1];sourceDensity=next[2];attachedSurface=resizedSurface;
                         if(renderer!=null)gl.queueEvent(renderer::completeResize);if(sessionLog!=null)sessionLog.event("display resize "+sourceWidth+"x"+sourceHeight+" dpi="+sourceDensity);scheduleGeometry();
                     });
                 });
