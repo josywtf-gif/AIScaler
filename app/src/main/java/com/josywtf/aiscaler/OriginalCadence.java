@@ -17,7 +17,7 @@ final class OriginalCadence {
             if(slot<=0)return anchor;
             samples[index]=arrival-pts;index=(index+1)%samples.length;size=Math.min(samples.length,size+1);
             long floor=samples[0];for(int i=1;i<size;i++)floor=Math.min(floor,samples[i]);
-            error=floor-anchor;long bound=Math.max(1,slot/32);
+            error=floor-anchor;long bound=Math.max(1,slot/64);
             correction=Math.abs(error)<100_000L?0:Math.max(-bound,Math.min(bound,error/4));
             anchor+=correction;return anchor;
         }
@@ -119,6 +119,8 @@ final class OriginalCadence {
     static long uniformTarget(long target,long oldest,long latest,long delay,long slot){
         // Normal capture jitter must not rebase the display clock every frame.
         if(target<oldest-slot||target>latest+2*slot)return Math.max(oldest,latest-delay+slot/2);
+        // Recover phase gradually before the ring runs out; never jump backwards here.
+        if(target<latest-delay-slot)return Math.min(latest-delay,target+slot/8);
         return target;
     }
     static boolean nativeRate(double period,long slot){return period<=slot*1.10;}

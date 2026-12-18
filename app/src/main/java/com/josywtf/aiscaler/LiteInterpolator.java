@@ -84,6 +84,8 @@ final class LiteInterpolator {
     void sampleContent(boolean enabled,float phase){
         if(!enabled||probeFailed||shownTexture<0){prevSerial=-1;prevStep=-1;probeSerial+=2;return;}
         probeSerial++;
+        // Contiguous one-second sample bursts preserve adjacent-frame metrics.
+        if((android.os.SystemClock.elapsedRealtime()/1000L)%2L!=0){prevSerial=-1;prevStep=-1;return;}
         try{
             if(probeProgram==null)initProbe();
             pollProbe();int i=-1;for(int j=0;j<probeFence.length;j++)if(probeFence[j]==0){i=j;break;}
@@ -236,7 +238,7 @@ final class LiteInterpolator {
         OriginalCadence.selectUniform(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);rejectRawGap(nextChoice,maxPair);
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;if(nextChoice.reason==OriginalCadence.UNDERRUN&&!nativeRate)prepareNewest(slot,maxPair,gridAligned);return;}
         if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return;}
-        if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;return;}
+        if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;if(!nativeRate)prepareNewest(slot,maxPair,gridAligned);return;}
         if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;return;}
         buildFlow(nextChoice.a,nextChoice.b);precomputed++;
     }

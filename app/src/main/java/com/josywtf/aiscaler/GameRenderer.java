@@ -199,7 +199,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long bounded=OriginalCadence.uniformTarget(target,interpolation.oldestTimestamp(),logicalTimestamp,playbackDelay,slotInterval);
                         if(tick<recoveryUntil){target=OriginalCadence.recoveryTarget(target,interpolation.oldestTimestamp(),tick,recoveryUntil);bounded=target;}
                         else if(recoveryUntil!=0){recoveryUntil=0;event("recovery buffer restored");}
-                        if(bounded!=target){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(bounded-target));timeAnchor=grid-playbackDelay-bounded;sourceClock.reset(timeAnchor);phaseOffset=0;target=bounded;}
+                        if(bounded!=target&&Math.abs(bounded-target)<=slotInterval/8){target=bounded;}else if(bounded!=target){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(bounded-target));timeAnchor=grid-playbackDelay-bounded;sourceClock.reset(timeAnchor);phaseOffset=0;target=bounded;}
                         maxPlayoutLag=Math.max(maxPlayoutLag,logicalTimestamp-target);
                         presentationTarget=target;
                     }else redraws++;
@@ -230,7 +230,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         interpolation.sampleContent(log!=null&&es3,shownPhase);
                         interpolation.presented(shownPhase);
                     }
-                    if(scheduled||fresh){if(System.nanoTime()-now<slotInterval/3&&now-tick<slotInterval/3){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,nativeRate,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}else precomputeDeferred++;}
+                    if(scheduled||fresh){if(System.nanoTime()-now<(fresh&&shownPhase==0f?slotInterval/2:slotInterval/3)&&now-tick<slotInterval/2){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,nativeRate,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}else precomputeDeferred++;}
                     nextAllowed=clockDue;finishDraw(now);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.release();interpolation=null;}
