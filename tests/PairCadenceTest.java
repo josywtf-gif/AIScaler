@@ -108,6 +108,8 @@ public final class PairCadenceTest {
     }
     public static void main(String[] args){
         uniformRuntime();
+        require(OriginalCadence.recoveryTarget(90*MS,100*MS,120*MS,141*MS)==100*MS,"recovery holds first original without rebasing");
+        require(OriginalCadence.recoveryTarget(117*MS,100*MS,150*MS,141*MS)==117*MS,"recovery restores normal timeline");
         lockedRuntimeDrift();
         clockRegression();
         OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();

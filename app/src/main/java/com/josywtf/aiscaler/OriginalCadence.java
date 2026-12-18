@@ -113,6 +113,9 @@ final class OriginalCadence {
         }
         out.set(left,right,(float)((double)(target-a)/gap),target);
     }
+    static long recoveryTarget(long target,long oldest,long now,long refillUntil){
+        return now<refillUntil?oldest:target;
+    }
     static long uniformTarget(long target,long oldest,long latest,long delay,long slot){
         // Normal capture jitter must not rebase the display clock every frame.
         if(target<oldest-slot||target>latest+2*slot)return Math.max(oldest,latest-delay+slot/2);

@@ -49,8 +49,10 @@ def texture(w,h,data=None):
 quad=(F*8)(-1,-1,1,-1,-1,1,1,1)
 fb=U();g("GenFramebuffers",None,I,C.POINTER(U))(1,C.byref(fb))
 g("Disable",None,U)(0x0BD0)
-def draw(pid,w,h,inputs,step,phase=None,pixel=None):
+def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False):
     g("ActiveTexture",None,U)(0x84C0);out=texture(w,h)
+    if nearest:
+        for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
     g("BindFramebuffer",None,U,U)(0x8D40,fb.value)
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,out,0)
     assert g("CheckFramebufferStatus",U,U)(0x8D40)==0x8CD5
@@ -60,6 +62,7 @@ def draw(pid,w,h,inputs,step,phase=None,pixel=None):
         g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,tid);g("Uniform1i",None,I,I)(loc(name),i)
     g("Uniform2f",None,I,F,F)(loc("uStep"),*step)
     if pixel:g("Uniform2f",None,I,F,F)(loc("uPixel"),*pixel)
+    for key,value in (extra or {}).items():g("Uniform2f",None,I,F,F)(loc(key),*value)
     if phase is not None:g("Uniform1f",None,I,F)(loc("uPhase"),phase)
     g("EnableVertexAttribArray",None,U)(0);g("VertexAttribPointer",None,U,I,U,U,I,P)(0,2,0x1406,0,0,quad)
     g("DrawArrays",None,U,I,I)(5,0,4)
@@ -70,7 +73,7 @@ def read(t,w,h):
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,t,0)
     buf=(C.c_ubyte*(w*h*4))();g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,buf);return bytes(buf)
 path=pathlib.Path(sys.argv[1])
-programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","MOTION","REFINE","SYNTH")}
+programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","CAMERA","MOTION","MID","REFINE","SYNTH")}
 w,h=128,96; lw,lh=w//4,h//4;step=(1/lw,1/lh)
 def image(dx,brightness=1.):
     b=bytearray()
@@ -81,8 +84,8 @@ def image(dx,brightness=1.):
             v=max(0,min(255,v));b.extend((v,v,v,255))
     return bytes(b)
 a,b,truth=image(0),image(8),image(4);ta,tb=texture(w,h,a),texture(w,h,b)
-def synth(fwd,bwd,t):
-    return read(draw(programs["SYNTH"],w,h,{"a":ta,"b":tb,"forwardFlow":fwd,"backwardFlow":bwd},step,t),w,h)
+def synth(fwd,bwd,t,field=(4,4)):
+    return read(draw(programs["SYNTH"],w,h,{"a":ta,"b":tb,"forwardFlow":fwd,"backwardFlow":bwd},step,t,extra={"uFieldSize":field}),w,h)
 def constant_flow(dx,conf):
     return texture(4,4,bytes((round(128+4*dx),128,conf,255))*16)
 fwd,bwd=constant_flow(2,255),constant_flow(-2,255)
@@ -97,12 +100,39 @@ one=synth(fwd,constant_flow(-2,0),.5);assert err(one,truth)<baseline*.85,("indep
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
 lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
-def flow(x,y,lx,ly):
-    coarse=draw(programs["MOTION"],w//24+1,h//24,{"a":lx,"b":ly},step)
-    return draw(programs["REFINE"],w//8,h//8,{"a":x,"b":y,"seed":coarse},step,pixel=(1/w,1/h))
-fa=flow(ta,tb,la,lb);fbwd=flow(tb,ta,lb,la)
-actual=synth(fa,fbwd,.5)
+pw,ph=(lw+3)//4,(lh+3)//4
+pa=draw(programs["PYRAMID"],pw,ph,{"image":la},step)
+pb=draw(programs["PYRAMID"],pw,ph,{"image":lb},step)
+cw,ch=(w+47)//48,(h+47)//48
+mw,mh=(w+23)//24,(h+23)//24
+fw,fh=(w+7)//8,(h+7)//8
+def flow(x,y,lx,ly,px,py):
+    cam=draw(programs["CAMERA"],1,1,{"a":px,"b":py},step,nearest=True)
+    coarse=draw(programs["MOTION"],cw,ch,{"a":px,"b":py,"camera":cam},step,extra={"uPatch":(1/pw,1/ph)},nearest=True)
+    mid=draw(programs["MID"],mw,mh,{"a":lx,"b":ly,"seed":coarse,"camera":cam},step,extra={"uPatch":(2/lw,2/lh),"uSeedStep":(1/cw,1/ch)},nearest=True)
+    return draw(programs["REFINE"],fw,fh,{"a":x,"b":y,"seed":mid},step,pixel=(1/w,1/h),extra={"uSeedStep":(1/mw,1/mh)})
+fa=flow(ta,tb,la,lb,pa,pb);fbwd=flow(tb,ta,lb,la,pb,pa)
+actual=synth(fa,fbwd,.5,(fw,fh))
 print("motion regression: blend MAE",baseline,"known-flow MAE",err(mid,truth),"single-side MAE",err(one,truth),"full-pipeline MAE",err(actual,truth))
 # The full pipeline must at least improve this known translation; never pass
 # merely because RGB is different or the frame counter increased.
 assert err(actual,truth)<baseline,"optical flow failed to improve synthetic translation"
+
+# A second known camera translation with a fractional midpoint; independently
+# moving opaque object tests local motion instead of globally shifting the HUD.
+def scene(dx,object_dx):
+    data=bytearray(image(dx))
+    for y in range(32,64):
+        for x in range(44+object_dx,68+object_dx):
+            v=190+40*((x-object_dx+y)%2);i=(y*w+x)*4;data[i:i+4]=bytes((v,70,30,255))
+    return bytes(data)
+def pipeline(a,b):
+    global ta,tb
+    ta,tb=texture(w,h,a),texture(w,h,b)
+    la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h));lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
+    pa=draw(programs["PYRAMID"],pw,ph,{"image":la},step);pb=draw(programs["PYRAMID"],pw,ph,{"image":lb},step)
+    return synth(flow(ta,tb,la,lb,pa,pb),flow(tb,ta,lb,la,pb,pa),.5,(fw,fh))
+for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional camera"),(scene(0,0),scene(8,-6),scene(4,-3),"camera and moving object")]:
+    result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)
+    print(label,"MAE",e,"blend",ref)
+    assert e<ref,label+" failed to improve reference blend"

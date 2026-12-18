@@ -38,28 +38,53 @@ final class AIFrameGen {
         "float fitConfidence(float zero,float err,float mag){float fit=1.-smoothstep(.018,.115,err);"+
         "float gain=smoothstep(.035,.38,(zero-err)/max(zero,.008));"+
         "return mag<.35?fit:fit*mix(.35,1.,gain);}";
-    static final String MOTION=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform vec2 uStep;"+FLOW_COMMON+
+    // All levels encode displacement in the same normalized flow units.
+    // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback or temporal history.
+    static final String PYRAMID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
+        "void main(){float v=0.;for(int j=0;j<4;j++)for(int i=0;i<4;i++){vec2 d=vec2(float(i)-1.5,float(j)-1.5);v+=texture2D(image,vUV+d*uStep).r;}v*=.0625;gl_FragColor=vec4(v,v,v,1.);}";
+    // A single robust camera candidate. A local block must independently
+    // improve its own matching cost before adopting it.
+    static final String CAMERA=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform vec2 uStep;"+FLOW_COMMON+
+        "float cost(vec2 d){float total=0.;for(int j=0;j<5;j++)for(int i=0;i<5;i++){vec2 p=(vec2(float(i),float(j))+1.)/6.;vec2 q=p+d*uStep;float e=abs(texture2D(a,p).r-texture2D(b,q).r);total+=min(e,.12)+.12*(1.-inside(q));}return total/25.;}"+
+        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;for(int level=0;level<5;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:(level==3?2.:1.)));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 d=clamp(c+vec2(float(i),float(j))*k,vec2(-FG_RANGE),vec2(FG_RANGE));float e=cost(d)+.0001*length(d);if(e<v){best=d;v=e;}}}gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
+    private static final String LUMA_MATCH=
         "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;float x=texture2D(a,p).r,y=texture2D(b,z).r;return abs(x-y)*shadowScale(max(x,y))+.18*(1.-inside(z));}"+
-        "float cost(vec2 d){vec2 s=uStep*2.;return .32*e(vUV,d)+.17*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
-        "float score(vec2 d){return cost(d)+.00015*length(d);}"+
+        "float cost(vec2 d){vec2 s=uPatch;return .28*e(vUV,d)+.12*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d))+.06*(e(vUV+s,d)+e(vUV-s,d)+e(vUV+vec2(s.x,-s.y),d)+e(vUV+vec2(-s.x,s.y),d));}"+
+        "float score(vec2 d){return cost(d)+.00012*length(d);}"+
+        "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=score(d);if(c<v){v=c;best=d;}}";
+    static final String MOTION=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;"+
-        "if(zero>FG_COARSE_STATIC){for(int level=0;level<6;level++){float stepSize=level==0?2.:(level==1?16.:(level==2?8.:(level==3?4.:(level==4?2.:1.))));vec2 center=level==1?vec2(0.):best;"+
-        "for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){vec2 d=clamp(center+vec2(float(x),float(y))*stepSize,vec2(-FG_RANGE),vec2(FG_RANGE));float c=score(d);if(c<v){v=c;best=d;}}}}}"+
-        "float residual=cost(best);float good=fitConfidence(zero,residual,length(best));"+
-        "gl_FragColor=vec4(packFlow(best,good),1.);}";
-    // Full-resolution RGB refinement, no recurrent state or post-filter history.
-    static final String REFINE=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed;uniform vec2 uStep,uPixel;"+FLOW_COMMON+
+        "candidate(decode(texture2D(camera,vec2(.5)).rgb),best,v);"+
+        "if(zero>FG_COARSE_STATIC){for(int level=0;level<4;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:2.));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);"+
+        "if(level==0){for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(vec2(float(i),float(j))*8.,best,v);}}}"+
+        "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
+    // Discrete neighbouring seeds are re-tested against this block.
+    // Never interpolate competing motion hypotheses before matching.
+    static final String MID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,camera;uniform vec2 uStep,uPatch,uSeedStep;"+FLOW_COMMON+LUMA_MATCH+
+        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;"+
+        "candidate(decode(texture2D(camera,vec2(.5)).rgb),best,v);"+
+        "candidate(decode(texture2D(seed,vUV).rgb),best,v);"+
+        "candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);"+
+        "candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
+        "if(zero>FG_REFINE_STATIC){for(int level=0;level<3;level++){float k=level==0?2.:(level==1?1.:.5);vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);}}"+
+        "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
+    // Full RGB subpixel refinement. Neighbour vectors compete by local error;
+    // a camera or foreground vector cannot spill into a block by averaging.
+    static final String REFINE=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed;uniform vec2 uStep,uPixel,uSeedStep;"+FLOW_COMMON+
         "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;vec3 c=abs(x-y);return dot(c,vec3(.25,.5,.25))*shadowScale(max(peakRGB(x),peakRGB(y)))+.18*(1.-inside(z));}"+
-        "float cost(vec2 d){vec2 s=uPixel*2.;return .32*e(vUV,d)+.17*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
-        "void main(){vec3 coarse=texture2D(seed,vUV).rgb;vec2 best=decode(coarse);float zero=cost(vec2(0.)),residual=cost(best),v=residual+.00015*length(best);"+
-        "if(zero<=v){best=vec2(0.);v=zero;residual=zero;}"+
-        "if(residual>FG_REFINE_STATIC){vec2 center=best;for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){vec2 d=clamp(center+vec2(float(x),float(y))*.75,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00015*length(d);if(c<v){best=d;v=c;}}}}"+
-        "float err=cost(best);float good=fitConfidence(zero,err,length(best));"+
-        "gl_FragColor=vec4(packFlow(best,good),1.);}";
+        "float cost(vec2 d){vec2 s=uPixel*3.;return .32*e(vUV,d)+.17*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
+        "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
+        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;candidate(decode(texture2D(seed,vUV).rgb),best,v);"+
+        "if(v>FG_REFINE_STATIC){candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
+        "for(int level=0;level<2;level++){float k=level==0?.5:.25;vec2 c=best;candidate(c+vec2(k,0.),best,v);candidate(c-vec2(k,0.),best,v);candidate(c+vec2(0.,k),best,v);candidate(c-vec2(0.,k),best,v);}}"+
+        "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
     // Each direction is independently validated at its actual source coordinate.
     // Occlusions use the better visible side; only unreliable local regions blend.
     // No recurrent motion history, no global brightness switch.
-    static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep;uniform float uPhase;"+FLOW_COMMON+
+    static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase;"+FLOW_COMMON+
+        // Bilinear flow is useful within a coherent surface but invalid across
+        // motion discontinuities. Compare against the actual nearest vector.
+        "vec3 field(sampler2D tex,vec2 p){vec2 n=max(uFieldSize,vec2(1.));vec2 q=(floor(clamp(p,vec2(0.),vec2(.999999))*n)+.5)/n;vec3 a=texture2D(tex,q).rgb,b=texture2D(tex,p).rgb;float same=1.-smoothstep(.45,1.5,length(decode(a)-decode(b)));return mix(a,b,same);}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
@@ -67,12 +92,12 @@ final class AIFrameGen {
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
-        "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
-        "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
+        "vec2 pa=z-t*decode(field(forwardFlow,z))*uStep,pb=z-(1.-t)*decode(field(backwardFlow,z))*uStep;"+
+        "vec3 f=field(forwardFlow,pa),g=field(backwardFlow,pb);"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
-        "f=texture2D(forwardFlow,pa).rgb;g=texture2D(backwardFlow,pb).rgb;"+
-        "vec2 df=decode(f),dg=decode(g),matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
-        "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
+        "f=field(forwardFlow,pa);g=field(backwardFlow,pb);"+
+        "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
+        "vec3 rev=field(backwardFlow,matchB),fwd=field(forwardFlow,matchA);"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
         "float ea=diff(ca,texture2D(b,matchB).rgb),eb=diff(cb,texture2D(a,matchA).rgb);"+
         "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
