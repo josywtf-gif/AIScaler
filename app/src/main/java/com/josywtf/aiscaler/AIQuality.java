@@ -61,12 +61,15 @@ final class AIQuality {
         // symmetric four-neighbor envelope. This avoids directional bias at
         // native resolution (and at aligned samples of any scaling ratio).
         "vec2 phaseDistance=min(pp,1.-pp);float aligned=1.-smoothstep(.0,.35,max(phaseDistance.x,phaseDistance.y));"+
-        "if(aligned>0.){vec3 crossLo,crossHi;"+
-        "if(pp.y<.5){if(pp.x<.5){crossLo=min(min(b,e),min(g,j));crossHi=max(max(b,e),max(g,j));}"+
-        "else{crossLo=min(min(cc,f),min(h,k));crossHi=max(max(cc,f),max(h,k));}}"+
-        "else{if(pp.x<.5){crossLo=min(min(f,i),min(k,n));crossHi=max(max(f,i),max(k,n));}"+
-        "else{crossLo=min(min(g,j),min(l,oo));crossHi=max(max(g,j),max(l,oo));}}"+
-        "lo=mix(lo,min(lo,crossLo),aligned);hi=mix(hi,max(hi,crossHi),aligned);}"+
+        "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
+        "if(aligned>0.){vec3 a0,a1,a2,a3,mid;"+
+        "if(pp.y<.5){if(pp.x<.5){a0=b;a1=e;a2=g;a3=j;mid=f;}"+
+        "else{a0=cc;a1=f;a2=h;a3=k;mid=g;}}"+
+        "else{if(pp.x<.5){a0=f;a1=i;a2=k;a3=n;mid=j;}"+
+        "else{a0=g;a1=j;a2=l;a3=oo;mid=k;}}"+
+        "vec3 crossLo=min(mid,min(min(a0,a1),min(a2,a3))),crossHi=max(mid,max(max(a0,a1),max(a2,a3)));"+
+        "lo=mix(lo,crossLo,aligned);hi=mix(hi,crossHi,aligned);"+
+        "surround=mix(surround,.25*(a0+a1+a2+a3),aligned);}"+
         "vec3 range=hi-lo;float contrast=max(range.r,max(range.g,range.b));"+
         "float strong=max(coherent,smoothstep(AQ_EDGE_LOW,AQ_EDGE_HIGH,contrast));"+
         "vec3 reconstruction=clamp(sum/max(w,.0001),lo,hi);"+
@@ -81,7 +84,6 @@ final class AIQuality {
         "vec3 sr=mix(c,antialias,aa);"+
         // Restore texture detail in two spatial bands; coherent silhouettes and
         // very strong discontinuities get predominantly directional AA.
-        "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
         "float detail=lum(c-surround);"+
         "float fine=lum(c-reconstruction);"+
         "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.72*coherent)*(1.-.32*smoothstep(.22,.60,contrast));"+
