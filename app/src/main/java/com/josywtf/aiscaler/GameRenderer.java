@@ -23,10 +23,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private SurfaceTexture texture;private Surface surface;
     private int program,tex,position,uv,transform,cropUniform,quality,sat,step;
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
-    private LiteInterpolator interpolation;private int lastMode,lastTarget;private long sourceId,lastOriginal=-1,submittedId=-1,submittedTimestamp=Long.MIN_VALUE;private int batchSlots,batchSlot;private float shownPhase;private long clockDue,slotInterval;private double period=33_333_333.;private final FrameGeneration.Cadence cadence=new FrameGeneration.Cadence();
+    private LiteInterpolator interpolation;private int lastMode,lastTarget;private long sourceId,lastOriginal=-1,submittedId=-1,submittedTimestamp=Long.MIN_VALUE;private int batchSlots,batchSlot;private float shownPhase;private long clockDue,slotInterval,timeAnchor,playbackDelay,presentationTarget;private double period=33_333_333.;private final FrameGeneration.Cadence cadence=new FrameGeneration.Cadence();
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed,pulseTime;private long usedPulse;private volatile int displayCap=60;private volatile boolean generationFault;
     private boolean generationPaused,bypass;private int bypassSamples;
-    private volatile SessionLog log;private int gaps,skipped,redraws,probes,sourceWins,lateSlots,historyResets;private long maxGap,maxCapture,maxMotion,maxDraw,maxCrop,lastDraw,maxOutputGap,lastOutput,pairGap=33_333_333L,maxPulseDelay;
+    private volatile SessionLog log;private int gaps,skipped,redraws,probes,sourceWins,lateSlots,historyResets,repeatSlots;private long maxGap,maxCapture,maxMotion,maxDraw,maxCrop,lastDraw,maxOutputGap,lastOutput,pairGap=33_333_333L,maxPulseDelay;
     void sessionLog(SessionLog value){log=value;}
     private void event(String message){SessionLog v=log;if(v!=null)v.event(message);}
     boolean needsPulse(long frameTime){
@@ -38,7 +38,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     void resumeGeneration(){event("resume");generationPaused=false;nextAllowed=0;view.requestRender();}
     private void resetGeneration(){
         if(interpolation!=null){interpolation.release();interpolation=null;}
-        batchSlots=batchSlot=0;shownPhase=0f;clockDue=slotInterval=0;submittedId=-1;submittedTimestamp=Long.MIN_VALUE;
+        batchSlots=batchSlot=0;shownPhase=0f;clockDue=slotInterval=0;timeAnchor=playbackDelay=presentationTarget=0;submittedId=-1;submittedTimestamp=Long.MIN_VALUE;
         cadence.reset();nextDue=Long.MAX_VALUE;nextAllowed=0;
         bypass=false;bypassSamples=0;
     }
@@ -68,7 +68,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         if(!valid||texture==null||resizing)return;
         try{
-            long now=System.nanoTime();long pulse=pulseTime;long tick=pulse>usedPulse?pulse:now;if(pulse>usedPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false;long oldTimestamp=lastTimestamp;
+            long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false;long oldTimestamp=lastTimestamp;
             int requested=FrameGeneration.mode(prefs);if(requested==0)generationFault=false;
             int mode=generationFault||generationPaused?0:requested;
             int cap=FrameGeneration.cap(mode,displayCap);
@@ -113,49 +113,48 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(mode>0&&!bypass){
                 try{
                     if(interpolation==null)interpolation=new LiteInterpolator(sourceWidth,sourceHeight);
-                    // Latest source always wins. No delayed originals or queued pairs.
-                    // Estimate motion only on an otherwise empty presentation slot.
+                    // Capture and presentation have independent clocks. Keep four
+                    // bounded source buffers so a new source cannot cancel a midpoint.
                     if(sourceId!=submittedId){
-                        if(batchSlot<batchSlots){skipped++;sourceWins++;}
                         if(submittedTimestamp!=Long.MIN_VALUE){
                             long gap=lastTimestamp-submittedTimestamp;
                             if(gap<=0||gap>Math.max(100_000_000L,(long)(period*3.0))){
-                                interpolation.reset();cadence.reset();historyResets++;event("history reset gap_ns="+gap);
+                                interpolation.reset();historyResets++;event("history reset gap_ns="+gap);
+                                submittedTimestamp=Long.MIN_VALUE;clockDue=0;
                             }else pairGap=gap;
                         }
-                        // A single predicted frame is the mobile low-latency budget.
                         double ratio=period*cap/1_000_000_000.0;
-                        int slots=ratio>=1.65?2:Math.min(2,cadence.slots(mode,period,cap));
-                        long t=System.nanoTime();interpolation.capture(tex,matrix,slots>1);maxCapture=Math.max(maxCapture,System.nanoTime()-t);
-                        batchSlots=interpolation.ready()?slots:1;batchSlot=1;shownPhase=0f;
-                        submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                         slotInterval=1_000_000_000L/cap;
                         if(mode==2&&ratio>2.25)slotInterval=Math.max(slotInterval,(long)(period/2));
-                        clockDue=tick+slotInterval;
-                        markOutput(now,mode,cap);
-                        if(batchSlot<batchSlots)nextDue=clockDue;
-                        GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
-                        interpolation.render(0f,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs));
-                        finishDraw(now);report();return;
-                    }
-                    if(batchSlot<batchSlots&&tick+2_000_000L>=clockDue){
-                        if(tick-clockDue>slotInterval||pending.get()){
-                            skipped++;if(pending.get())sourceWins++;else lateSlots++;batchSlot=batchSlots;
-                        }else{
-                            long t=System.nanoTime();interpolation.estimate();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
-                            batchSlot++;shownPhase=(float)Math.max(.25,Math.min(.55,(double)slotInterval/Math.max(1L,pairGap)));markOutput(now,mode,cap);generatedCount++;
-                            GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
-                            interpolation.render(shownPhase,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs));
-                            finishDraw(now);report();return;
+                        if(submittedTimestamp==Long.MIN_VALUE){
+                            timeAnchor=tick-lastTimestamp;
+                            playbackDelay=Math.max(24_000_000L,Math.min(85_000_000L,(long)period+slotInterval));
+                            presentationTarget=lastTimestamp-playbackDelay;
+                            event("interpolation delay_us="+playbackDelay/1000);
                         }
+                        long t=System.nanoTime();interpolation.capture(tex,matrix,lastTimestamp);maxCapture=Math.max(maxCapture,System.nanoTime()-t);
+                        submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
-                    if(batchSlot<batchSlots)nextDue=clockDue;
-                    // GLSurfaceView may request an unsolicited redraw; retain the
-                    // last presented phase rather than jumping backward to the original.
-                    redraws++;
+                    boolean scheduled=clockDue==0||(newPulse&&tick+2_000_000L>=clockDue);
+                    if(scheduled){
+                        if(clockDue!=0&&tick-clockDue>slotInterval)lateSlots++;
+                        presentationTarget=tick-timeAnchor-playbackDelay;
+                        clockDue=tick+slotInterval;
+                    }else redraws++;
+                    nextDue=clockDue;nextAllowed=clockDue;
+                    shownPhase=interpolation.select(presentationTarget);
+                    if(shownPhase>0f){
+                        long t=System.nanoTime();interpolation.estimate();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
+                    }
                     GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
                     interpolation.render(shownPhase,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs));
-                    finishDraw(now);report();return;
+                    if(scheduled){
+                        if(interpolation.changed()){
+                            markOutput(now,mode,cap);if(shownPhase>0f)generatedCount++;
+                        }else repeatSlots++;
+                        interpolation.presented(shownPhase);
+                    }
+                    nextAllowed=clockDue;finishDraw(now);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.release();interpolation=null;}
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);nextDue=Long.MAX_VALUE;nextAllowed=0;listener.generationError(e.toString());
@@ -179,11 +178,11 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(elapsed>=1000){
             int in=Math.round(count*1000f/elapsed),out=Math.round(outputCount*1000f/elapsed),fg=Math.round(generatedCount*1000f/elapsed);
             listener.frame(in,out,fg);
-            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" mode="+lastMode+" cap="+lastTarget+" quality="+prefs.getInt("qualityLevel",0)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" period_us="+(long)(period/1000)+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" gaps="+gaps+" skipped_fg="+skipped+" source_wins="+sourceWins+" late_slots="+lateSlots+" history_resets="+historyResets+" pulse_delay_max_us="+maxPulseDelay/1000+" pair_gap_us="+pairGap/1000+" redraws="+redraws+" crop_probes="+probes+" crop_cpu_max_us="+maxCrop/1000+" capture_cpu_max_us="+maxCapture/1000+" motion_cpu_max_us="+maxMotion/1000+" draw_cpu_max_us="+maxDraw/1000);
-            count=outputCount=generatedCount=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;since=now;
+            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" mode="+lastMode+" cap="+lastTarget+" quality="+prefs.getInt("qualityLevel",0)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" period_us="+(long)(period/1000)+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" gaps="+gaps+" skipped_fg="+skipped+" source_wins="+sourceWins+" late_slots="+lateSlots+" history_resets="+historyResets+" repeat_slots="+repeatSlots+" playout_delay_us="+playbackDelay/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" pair_gap_us="+pairGap/1000+" redraws="+redraws+" crop_probes="+probes+" crop_cpu_max_us="+maxCrop/1000+" capture_cpu_max_us="+maxCapture/1000+" motion_cpu_max_us="+maxMotion/1000+" draw_cpu_max_us="+maxDraw/1000);
+            count=outputCount=generatedCount=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=repeatSlots=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;since=now;
         }
     }
-    private void resetTiming(){batchSlots=batchSlot=0;shownPhase=0f;lastOutput=0;pairGap=33_333_333L;clockDue=0;count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=33_333_333.;lastMode=lastTarget=0;slotInterval=0;cadence.reset();}
+    private void resetTiming(){batchSlots=batchSlot=0;shownPhase=0f;lastOutput=0;pairGap=33_333_333L;clockDue=0;count=outputCount=generatedCount=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=33_333_333.;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;cadence.reset();}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     void prepareResize(int w,int h){
         event("resize "+w+"x"+h);resizing=true;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;
