@@ -89,3 +89,12 @@ Stretch detects stable embedded black borders and maps touches to the cropped so
 - Replace the previous sharpness/AA filter with a GLES2 adaptation of Qualcomm Snapdragon GSR 1 (BSD-3-Clause), using explicit 12-tap edge-directed Lanczos reconstruction on the actual source texel grid. Single output pass, no temporal history or extra full-resolution intermediate; 0 = bilinear, 1–5 increase reconstruction strength. Works on direct OES and generated 2D paths. License in APK assets. Upstream: https://github.com/SnapdragonGameStudios/snapdragon-gsr/tree/main/sgsr/v1. This is not a pixel-identical upstream implementation or the proprietary GameHub algorithm.
 - VSync-based scheduling, stable near-30 input slot counts and retain motion history through ordinary 16/50 ms source cadence variations. Source priority and single predicted frame budget remain; no synthetic duplicate FPS counts. Backward flow anchored to the latest frame and continuous confidence attenuate displacement instead of hard texture switching. Rapid motion and occlusion remain limitations.
 - Log source collisions, late slots, history resets, VSync-to-render CPU delay and actual pair interval. No GPU execution measurement. Image quality, thermal cost and actual frame presentation need device validation; missing native detail cannot be guaranteed to be restored.
+
+## Engine tuning / Настройка движков
+
+The Android build uses two independent source modules (not Windows DLLs):
+
+- [`AIFrameGen.java`](app/src/main/java/com/josywtf/aiscaler/AIFrameGen.java) — frame-generation GPU shaders, motion search, confidence/blackout guard, buffer timing, cadence and bypass tuning.
+- [`AIQuality.java`](app/src/main/java/com/josywtf/aiscaler/AIQuality.java) — spatial reconstruction, anti-aliasing, detail strength, halo limits and slider curve.
+
+Edit the named parameters in the appropriate module and rebuild the APK. Generation and quality must be tuned independently. `LiteInterpolator`, `GameRenderer` and `OriginalCadence` consume the generation parameters; `ImageQuality` delegates the quality settings. Version 0.8.8 keeps the 0.8.7 tuning values unchanged.
