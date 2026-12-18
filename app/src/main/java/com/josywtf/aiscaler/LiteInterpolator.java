@@ -158,9 +158,17 @@ final class LiteInterpolator {
     }
     private static void bind(Program p,String name,int unit,int texture){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);GLES20.glUniform1i(p.u(name),unit);}
     private void draw(Program p){
+        // A linked shader may optimize away an unused attribute (GUARD has no UV input).
+        if(p.pos<0)throw new IllegalStateException("FG missing position attribute");
         quad.position(0);GLES20.glEnableVertexAttribArray(p.pos);GLES20.glVertexAttribPointer(p.pos,2,GLES20.GL_FLOAT,false,16,quad);
-        quad.position(2);GLES20.glEnableVertexAttribArray(p.uv);GLES20.glVertexAttribPointer(p.uv,2,GLES20.GL_FLOAT,false,16,quad);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(p.pos);GLES20.glDisableVertexAttribArray(p.uv);
+        if(p.uv>=0){
+            quad.position(2);GLES20.glEnableVertexAttribArray(p.uv);GLES20.glVertexAttribPointer(p.uv,2,GLES20.GL_FLOAT,false,16,quad);
+        }
+        try{GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}
+        finally{
+            GLES20.glDisableVertexAttribArray(p.pos);
+            if(p.uv>=0)GLES20.glDisableVertexAttribArray(p.uv);
+        }
     }
     void release(){
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
