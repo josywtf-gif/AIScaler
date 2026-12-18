@@ -54,7 +54,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(inject==null)throw new IllegalStateException("Перенаправление управления недоступно");
             moved=task; // remember before command so partial moves can be rolled back
             TaskTransfer.move(task,0,displayId);
-            return "OK|"+displayId+"|"+(inject!=null?"INPUT":"VIEW");
+            return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+(inject!=null?"INPUT":"VIEW");
         }catch(Exception e){release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
     }

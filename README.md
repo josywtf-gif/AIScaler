@@ -1,6 +1,10 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.8 — direct output diagnostic
+- Settings > Direct output (test) sends the existing virtual display directly to an RGBX SurfaceView. No application SurfaceTexture, EGL, shaders, crop, quality or frame generation. Takes effect on the next game session. Keeps the same selected virtual-display resolution and touch forwarding; FPS unavailable. SurfaceFlinger and the game's own rendering still participate. Device verification required.
+- Normal output at neutral quality and saturation returns the sampled source directly. Logs actual GL color bits, renderer, initial SurfaceTexture transform and virtual display refresh rate. Generator shaders unchanged.
+
 ## 0.9.7 — capture A/B isolation
 - Settings > native resolution removes the 720-pixel short-edge cap within the existing virtual-display limits (2560 long edge, 1440 short edge). Default remains 720p for lower GPU load; source and touch geometry resize together. Disable stretch, quality and frame generation to compare unprocessed capture. Native-resolution capture may increase game and GPU load.
 - Session log includes capture mode, saturation, stretch and crop rectangle. No changes to frame synthesis or quality shaders.
