@@ -36,7 +36,7 @@ final class RgbaCapture implements AutoCloseable {
         String ext=GLES20.glGetString(GLES20.GL_EXTENSIONS);rowLengthSupported=ext!=null&&(" "+ext+" ").contains(" GL_EXT_unpack_subimage ");
     }
     long uploadLatest(int tex,float[] transform){
-        long start=System.nanoTime();Image image=reader.acquireLatestImage();acquireMax=Math.max(acquireMax,System.nanoTime()-start);
+        long acquireStart=System.nanoTime();Image image=reader.acquireLatestImage();acquireMax=Math.max(acquireMax,System.nanoTime()-acquireStart);
         if(image==null)return Long.MIN_VALUE;
         try{
             if(image.getWidth()!=width||image.getHeight()!=height||image.getFormat()!=PixelFormat.RGBA_8888)
