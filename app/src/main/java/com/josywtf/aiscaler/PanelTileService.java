@@ -7,10 +7,13 @@ import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
 public final class PanelTileService extends TileService {
-    static void refresh(Context c){try{requestListeningState(c,new ComponentName(c,PanelTileService.class));}catch(RuntimeException ignored){}}
-    @Override public void onTileAdded(){super.onTileAdded();refresh(this);}
-    @Override public void onStartListening(){super.onStartListening();sync();}
-    private void sync(){Tile t=getQsTile();if(t==null)return;boolean active=OverlayService.running||OverlayService.connecting;t.setLabel("AIScaler");t.setState(active?Tile.STATE_ACTIVE:Tile.STATE_INACTIVE);t.setSubtitle(OverlayService.connecting?"Подключение":active?"Панель включена":"Панель выключена");t.updateTile();}
+    private static PanelTileService listening;
+    static void refresh(Context c){PanelTileService t=listening;if(t!=null)t.getMainExecutor().execute(()->{if(listening==t)t.sync();});}
+    @Override public void onTileAdded(){super.onTileAdded();sync();}
+    @Override public void onStartListening(){super.onStartListening();listening=this;sync();}
+    @Override public void onStopListening(){if(listening==this)listening=null;super.onStopListening();}
+    @Override public void onDestroy(){if(listening==this)listening=null;super.onDestroy();}
+    private void sync(){Tile t=getQsTile();if(t==null)return;boolean active=OverlayService.running||OverlayService.connecting;t.setLabel("AIScaler");t.setState(active?Tile.STATE_ACTIVE:Tile.STATE_INACTIVE);t.setIcon(android.graphics.drawable.Icon.createWithResource(this,active?R.drawable.ic_panel_tile_active:R.drawable.ic_panel_tile));t.setSubtitle(OverlayService.connecting?"Подключение":active?"Панель включена":"Панель выключена");t.updateTile();}
     @Override public void onClick(){super.onClick();if(isLocked()){unlockAndRun(this::togglePanel);return;}togglePanel();}
     private void togglePanel(){
         Intent service=new Intent(this,OverlayService.class);
