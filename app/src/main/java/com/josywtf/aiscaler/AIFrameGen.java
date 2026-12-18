@@ -74,7 +74,8 @@ final class AIFrameGen {
         "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;vec3 c=abs(x-y);return dot(c,vec3(.25,.5,.25))*shadowScale(max(peakRGB(x),peakRGB(y)))+.18*(1.-inside(z));}"+
         "float cost(vec2 d){vec2 s=uPixel*3.;return .32*e(vUV,d)+.17*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
-        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;candidate(decode(texture2D(seed,vUV).rgb),best,v);"+
+        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;vec2 seedD=decode(texture2D(seed,vUV).rgb);"+
+        "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),1.);return;}candidate(seedD,best,v);"+
         "if(v>FG_REFINE_STATIC){candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
         "for(int level=0;level<2;level++){if(v<.003&&v<zero*.18)break;float k=level==0?.5:.25;vec2 c=best;candidate(c+vec2(k,0.),best,v);candidate(c-vec2(k,0.),best,v);candidate(c+vec2(0.,k),best,v);candidate(c-vec2(0.,k),best,v);}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
@@ -89,6 +90,9 @@ final class AIFrameGen {
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
         "float evidence(float zero,float err){return smoothstep(.025,.40,(zero-err)/max(zero,.012));}"+
+        // Evaluate improvement at the actual source anchor, not solely at the output pixel.
+        // Low contrast matches still need positive evidence, reciprocal geometry and photometry.
+        "float anchorEvidence(float zero,float err,float geom,float fit){return max(evidence(zero,err),smoothstep(.003,.018,zero-err)*smoothstep(.65,.95,geom)*smoothstep(.65,.95,fit));}"+
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
@@ -104,7 +108,10 @@ final class AIFrameGen {
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
         "float zero=diff(baseA,baseB),pairErr=diff(ca,cb);"+
-        "float evA=max(evidence(zero,ea),evidence(zero,pairErr)),evB=max(evidence(zero,eb),evidence(zero,pairErr));"+
+        "float zeroA=diff(ca,texture2D(b,pa).rgb),zeroB=diff(cb,texture2D(a,pb).rgb);"+
+        "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zero,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zero,eb));"+
+        // Agreement between warped samples is evidence only when both geometries and fits support it.
+        "float paired=evidence(zero,pairErr)*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
         "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*smoothstep(.15,.65,length(df));"+
         "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*smoothstep(.15,.65,length(dg));"+
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.

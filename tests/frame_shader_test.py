@@ -97,6 +97,16 @@ for t,expected in [(0.,a),(1.,b)]:
     assert err(synth(fwd,bwd,t),expected)<.1,"endpoint mismatch"
 mid=synth(fwd,bwd,.5);assert err(mid,truth)<baseline*.70,("known flow midpoint",err(mid,truth),baseline)
 one=synth(fwd,constant_flow(-2,0),.5);assert err(one,truth)<baseline*.85,("independent forward direction",err(one,truth),baseline)
+# A low-contrast textured translation can have almost identical unwarped
+# output pixels; anchored matching must still move the visible structure.
+low_a=image(0,.3);low_b=image(8,.3);low_truth=image(4,.3)
+ta,tb=texture(w,h,low_a),texture(w,h,low_b)
+low_blend=bytes(round((x+y)/2) for x,y in zip(low_a,low_b))
+assert err(synth(fwd,bwd,.5),low_truth)<err(low_blend,low_truth),"low contrast motion"
+# Identical input must remain identical with zero motion.
+ta,tb=texture(w,h,a),texture(w,h,a)
+assert err(synth(constant_flow(0,255),constant_flow(0,255),.5),a)<.1,"static frame stability"
+ta,tb=texture(w,h,a),texture(w,h,b)
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
 lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))

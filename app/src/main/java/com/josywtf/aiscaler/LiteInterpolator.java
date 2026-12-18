@@ -36,11 +36,11 @@ final class LiteInterpolator {
         "void main(){vec4 c=texture2D(image,vUV);float l=y(c.rgb);"+
         "gl_FragColor=vec4(l,c.a*generated,abs(l-y(texture2D(a,vUV).rgb))*generated,abs(l-y(texture2D(b,vUV).rgb))*generated);}";
     private final int[] probePbo=new int[3],probeTex=new int[1],probeFbo=new int[1];
-    private final long[] probeFence=new long[3],probeId=new long[3];private final boolean[] probeSynth=new boolean[3];
+    private final long[] probeFence=new long[3],probeId=new long[3];private final boolean[] probeSynth=new boolean[3];private final float[] probePhase=new float[3];
     private final byte[] prevLuma=new byte[PW*PH];private long probeSerial,prevSerial=-1;
     private int probeSamples,probePairs,probeUnique,probeDrops,probeGenerated,probeNear,probeMoving,probeWarped,probeConfidence,probeWeight,probeStepCount;
     private final int[] probeReasons=new int[8];private double prevStep=-1,probeStepError;
-    private boolean probeFailed;
+    private boolean probeFailed;private int probeMovingFrames,probeMovingNear;private double probePhaseError;
     private void initProbe(){
         probeProgram=new Program(PROBE);GLES20.glGenTextures(1,probeTex,0);GLES20.glGenFramebuffers(1,probeFbo,0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,probeTex[0]);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
@@ -52,15 +52,16 @@ final class LiteInterpolator {
         check("probe init");
     }
     private void consumeProbe(java.nio.ByteBuffer data,int i){
-        int changedPixels=0,total=0,da=0,db=0;boolean adjacent=prevSerial+1==probeId[i]&&prevSerial>=0;
+        int changedPixels=0,total=0,da=0,db=0,moving=0,movingA=0,movingB=0;boolean adjacent=prevSerial+1==probeId[i]&&prevSerial>=0;
         for(int p=0;p<PW*PH;p++){
             int y=data.get(p*4)&255,meta=data.get(p*4+1)&255,x=data.get(p*4+2)&255,z=data.get(p*4+3)&255;
             if(adjacent){int d=Math.abs(y-(prevLuma[p]&255));total+=d;if(d>=3)changedPixels++;}
             prevLuma[p]=(byte)y;
-            if(probeSynth[i]){da+=x;db+=z;if(x+z>=6){probeMoving++;probeConfidence+=(meta>>3)&3;probeWeight+=meta&7;probeReasons[meta>>5]++;if((meta&7)>=4)probeWarped++;}}
+            if(probeSynth[i]){da+=x;db+=z;if(x+z>=6){moving++;movingA+=x;movingB+=z;probeMoving++;probeConfidence+=(meta>>3)&3;probeWeight+=meta&7;probeReasons[meta>>5]++;if((meta&7)>=4)probeWarped++;}}
         }
         probeSamples++;
-        if(probeSynth[i]){probeGenerated++;if(Math.min(da,db)<PW*PH*2)probeNear++;}
+        if(probeSynth[i]){probeGenerated++;if(Math.min(da,db)<PW*PH*2)probeNear++;
+            if(moving>=PW*PH/50&&movingA+movingB>0){probeMovingFrames++;double fraction=movingA/(double)(movingA+movingB);probePhaseError+=Math.abs(fraction-probePhase[i]);if(Math.min(fraction,1.-fraction)<.15&&probePhase[i]>.2f&&probePhase[i]<.8f)probeMovingNear++;}}
         if(adjacent){probePairs++;if(changedPixels>=Math.max(1,PW*PH/100))probeUnique++;
             double step=total/(double)(PW*PH);
             if(prevStep>=0&&step+prevStep>=2.){probeStepError+=Math.abs(step-prevStep)/(step+prevStep);probeStepCount++;}
@@ -100,7 +101,7 @@ final class LiteInterpolator {
             }finally{GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
             android.opengl.GLES30.glBindBuffer(android.opengl.GLES30.GL_PIXEL_PACK_BUFFER,probePbo[i]);
             android.opengl.GLES30.glReadPixels(0,0,PW,PH,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,0);
-            probeId[i]=probeSerial;probeSynth[i]=generated;probeFence[i]=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+            probeId[i]=probeSerial;probeSynth[i]=generated;probePhase[i]=phase;probeFence[i]=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
             if(probeFence[i]==0){probeFailed=true;probeDrops++;}
             check("content probe");
         }catch(RuntimeException|LinkageError failure){probeFailed=true;probeDrops++;GLES20.glGetError();}
@@ -112,6 +113,8 @@ final class LiteInterpolator {
             +" unique_output_fps_est="+(probePairs==0?-1:Math.round(probeUnique*(probeSamples*1000f/Math.max(1,elapsed))/probePairs))
             +" content_changed_permille="+(probePairs==0?-1:probeUnique*1000/probePairs)
             +" synth_content_samples="+probeGenerated+" synth_near_endpoint="+probeNear
+            +" synth_moving_samples="+probeMovingFrames+" synth_moving_near_endpoint="+probeMovingNear
+            +" synth_motion_phase_proxy_error_permille="+(probeMovingFrames==0?-1:Math.round(probePhaseError*1000/probeMovingFrames))
             +" motion_sample_pixels="+probeMoving+" motion_confidence_permille="+(probeMoving==0?-1:(int)(probeConfidence*1000L/(3L*probeMoving)))
             +" warp_coverage_permille="+(probeMoving==0?-1:(int)(probeWarped*1000L/probeMoving))
             +" fallback_weight_permille="+(probeMoving==0?-1:1000-(int)(probeWeight*1000L/(7L*probeMoving)))
@@ -121,7 +124,7 @@ final class LiteInterpolator {
             +" reject_flow_pixels="+probeReasons[3]+" reject_geometry_pixels="+probeReasons[4]+" reject_photo_pixels="+probeReasons[5]
             +" reject_evidence_pixels="+probeReasons[6]+" reject_visibility_pixels="+probeReasons[7];
         java.util.Arrays.fill(probeReasons,0);
-        probeSamples=probePairs=probeUnique=probeDrops=probeGenerated=probeNear=probeMoving=probeWarped=probeConfidence=probeWeight=probeStepCount=0;probeStepError=0;return s;
+        probeSamples=probePairs=probeUnique=probeDrops=probeGenerated=probeNear=probeMoving=probeWarped=probeConfidence=probeWeight=probeStepCount=0;probeStepError=0;probeMovingFrames=probeMovingNear=0;probePhaseError=0;return s;
     }
     private void releaseProbe(){
         if(probeProgram==null)return;
@@ -235,6 +238,7 @@ final class LiteInterpolator {
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[MID]);GLES20.glUniform2f(refine.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(refine.u("uPixel"),flowScale/w,flowScale/h);GLES20.glUniform2f(refine.u("uSeedStep"),1f/mw,1f/mh);draw(refine);
     }
     void prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate,boolean gridAligned){
+        if(nativeRate)return;
         if(frames<2){precomputeNoPair++;prepTooFew++;return;}
         OriginalCadence.selectUniform(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);rejectRawGap(nextChoice,maxPair);
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return;}
@@ -254,7 +258,7 @@ final class LiteInterpolator {
     private void drawSynthesis(int dest,int a,int b,float phase,int flow){synthBuilds++;target(dest,w,h,synth);bind(synth,"a",0,textures[a]);bind(synth,"b",1,textures[b]);bind(synth,"forwardFlow",2,textures[FINE+2*flow]);bind(synth,"backwardFlow",3,textures[FINE+2*flow+1]);GLES20.glUniform1f(synth.u("uPhase"),phase);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);draw(synth);check("prepared synthesis");}
     void estimate(){
         if(heldSelection||selectedA==selectedB||pairGap()<=0||pairGap()>AIFrameGen.MAX_PAIR)return;
-        if(matchesPrepared(selectedA,selectedB,selectedPhase)&&preparedReady())return;
+        if(matchesPrepared(selectedA,selectedB,selectedPhase))return; // Same GL context: queued writes precede sampling.
         int cached=findFlow(selectedA,selectedB);if(cached>=0){useFlow(cached);flowHits++;return;}
         flowLate++;buildFlow(selectedA,selectedB);
     }
@@ -273,7 +277,7 @@ final class LiteInterpolator {
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
         int tex=heldSelection?shownTexture:textures[selectedA];
         if(!heldSelection&&phase>0f&&selectedA!=selectedB&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR){
-            if(matchesPrepared(selectedA,selectedB,phase)&&preparedReady()){tex=textures[PREPARED];preparedHits++;}else{preparedMisses++;
+            if(matchesPrepared(selectedA,selectedB,phase)){tex=textures[PREPARED];preparedHits++;}else{preparedMisses++;
             if(flowA!=stamps[selectedA]||flowB!=stamps[selectedB])throw new IllegalStateException("FG flow does not belong to selected pair");
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)){
                 try{

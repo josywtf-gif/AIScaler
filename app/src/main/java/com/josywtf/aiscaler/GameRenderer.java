@@ -231,7 +231,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         interpolation.sampleContent(log!=null&&es3,shownPhase);
                         interpolation.presented(shownPhase);
                     }
-                    if(es3&&scheduled&&shownPhase==0f){if(System.nanoTime()-now<slotInterval/4&&now-tick<slotInterval/3&&(!rgbaInput||rgbaCapture==null||!rgbaCapture.captureReady())){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,nativeRate,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}else precomputeDeferred++;}
+                    if(es3&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
+                        long budget=scheduled?Math.max(0,slotInterval-(System.nanoTime()-tick)):Math.max(0,clockDue-System.nanoTime());
+                        if(System.nanoTime()-now<slotInterval/4&&budget>=slotInterval/3&&(!rgbaInput||rgbaCapture==null||!rgbaCapture.captureReady())){long prep=System.nanoTime();interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,false,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}else precomputeDeferred++;
+                    }
                     nextAllowed=clockDue;finishDraw(now);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.release();interpolation=null;}

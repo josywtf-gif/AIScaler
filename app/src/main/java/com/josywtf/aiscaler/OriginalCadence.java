@@ -59,17 +59,23 @@ final class OriginalCadence {
         void reset(){raw=logical=Long.MIN_VALUE;adjustment=0;}
         long accept(long pts,double period,long slot,boolean stable){
             long previous=raw;raw=pts;
-            if(logical==Long.MIN_VALUE||previous==Long.MIN_VALUE||pts<=previous){logical=pts;adjustment=0;return logical;}
+            if(logical==Long.MIN_VALUE||previous==Long.MIN_VALUE||pts<=previous||slot<=0){logical=pts;adjustment=0;return logical;}
             double ratio=period/slot;
             boolean thirty=ratio>=1.88&&ratio<=2.12,fortyFive=ratio>=1.27&&ratio<=1.40;
             long gap=pts-previous,ideal=Math.round(period),candidate=logical+ideal;
-            long tolerance=thirty?slot+2_000_000L:slot*3/4;
+            long tolerance=thirty?slot:slot*3/4;
             if(stable&&(thirty||fortyFive)&&gap<=AIFrameGen.MAX_PAIR&&gap>=slot*0.70
                     &&Math.abs(candidate-pts)<=tolerance&&candidate>logical){
                 // Small correction prevents a fixed-rate predictor accumulating drift.
                 long error=pts-candidate,step=slot/96;
                 logical=candidate+Math.max(-step,Math.min(step,error/16));
-            }else logical=Math.max(logical+1,pts);
+            }else if(gap>AIFrameGen.MAX_PAIR){logical=pts;}else{
+                // Rate transitions should shed prior normalization gradually, not jump a VSync.
+                long oldOffset=logical-previous,step=Math.max(1,slot/8);
+                long offset=oldOffset-Math.max(-step,Math.min(step,oldOffset));
+                logical=Math.max(logical+1,pts+offset);
+            }
+            logical=Math.max(pts-slot,Math.min(pts+slot,logical));
             adjustment=logical-pts;return logical;
         }
     }
@@ -80,10 +86,16 @@ final class OriginalCadence {
         for(int i=0;i<frames;i++){int j=(oldest+i)%n;long s=stamps[j],d=Math.abs(s-target);
             if(d<best){best=d;nearest=j;}if(s<=target)left=j;else if(right<0)right=j;}
         if(target<=lastTime){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
+        if(nativeRate){
+            // Pick a fresh nearby original even when the target falls just after the newest PTS.
+            // A genuinely missing native frame is held, not fabricated from an unrelated pair.
+            if(stamps[nearest]>lastTime&&best<=slot*3/5){out.original(nearest,stamps,NATIVE_RATE);return;}
+            if(right<0||left<0){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
+        }
         // In a locked 2:1 stream, only originals and midpoints are valid
         // samples of a regular pair. A broader monotonic selection window
         // absorbs PLL drift without rendering two fractional images per pair.
-        if(locked){
+        if(locked&&!nativeRate){
             long limit=slot*3/5,distance=Long.MAX_VALUE,chosen=Long.MIN_VALUE;int ca=-1,cb=-1;
             for(int i=0;i<frames;i++){
                 int a=(oldest+i)%n;long s=stamps[a],d=Math.abs(s-target);

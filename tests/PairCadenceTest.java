@@ -91,6 +91,13 @@ public final class PairCadenceTest {
         long[] gap={0,80*MS,113*MS};
         OriginalCadence.selectUniform(gap,2,3,40*MS,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
         require(c.reason==OriginalCadence.PAIR_GAP&&c.a==c.b,"no interpolation across real stall");
+        long[] nativeStamps={0,SLOT,2*SLOT,3*SLOT};
+        OriginalCadence.selectUniform(nativeStamps,3,4,3*SLOT+SLOT/3,SLOT,2*SLOT,AIFrameGen.MAX_PAIR,true,true,c);
+        require(c.a==3&&c.b==3&&c.reason==OriginalCadence.NATIVE_RATE,"native fresh latest bypasses stale 30 lock");
+        OriginalCadence.SourceTimeline transition=new OriginalCadence.SourceTimeline();
+        transition.accept(0,2.*SLOT,SLOT,true);transition.accept(SLOT,2.*SLOT,SLOT,true);
+        long oldOffset=transition.adjustment;transition.accept(2*SLOT,SLOT,SLOT,true);
+        require(Math.abs(transition.adjustment-oldOffset)<=SLOT/8+1,"rate transition normalization slews");
         System.out.println("Uniform runtime cadence passed");
     }
     static void lockedRuntimeDrift(){
