@@ -6,19 +6,19 @@ final class AIQuality {
     static final int MIN=0,MAX=5;
     static final double SLIDER_CURVE=1.0;
     private static final String GPU_PARAMETERS=
-        "\n#define AQ_EDGE_LOW .018\n"+
-        "#define AQ_EDGE_HIGH .13\n"+
-        "#define AQ_NOISE_LOW .003\n"+
-        "#define AQ_NOISE_HIGH .014\n"+
-        "#define AQ_NORMAL_RADIUS 1.02\n"+
-        "#define AQ_TANGENT_RADIUS 1.78\n"+
-        "#define AQ_ISO_RADIUS 1.10\n"+
-        "#define AQ_AA_STRENGTH .88\n"+
-        "#define AQ_TEXTURE_AA .09\n"+
-        "#define AQ_GAIN_BASE .42\n"+
-        "#define AQ_GAIN_MAX 1.10\n"+
-        "#define AQ_DETAIL_LIMIT .055\n"+
-        "#define AQ_FINE_GAIN .45\n";
+        "\n#define AQ_EDGE_LOW .012\n"+
+        "#define AQ_EDGE_HIGH .09\n"+
+        "#define AQ_NOISE_LOW .002\n"+
+        "#define AQ_NOISE_HIGH .012\n"+
+        "#define AQ_NORMAL_RADIUS 1.15\n"+
+        "#define AQ_TANGENT_RADIUS 2.05\n"+
+        "#define AQ_ISO_RADIUS 1.18\n"+
+        "#define AQ_AA_STRENGTH .96\n"+
+        "#define AQ_TEXTURE_AA .06\n"+
+        "#define AQ_GAIN_BASE .55\n"+
+        "#define AQ_GAIN_MAX 1.35\n"+
+        "#define AQ_DETAIL_LIMIT .085\n"+
+        "#define AQ_FINE_GAIN .65\n";
     // The 12-sample footprint was adapted from AMD FidelityFX FSR 1 (MIT, 2021
     // Advanced Micro Devices); see assets/third_party_licenses/amd-fsr1.txt.
     // Positive, subpixel directional reconstruction; one shared 12-tap footprint.
@@ -65,14 +65,14 @@ final class AIQuality {
         // The anisotropic kernel already smooths along edges. Reuse it instead
         // of four extra bilinear texture fetches per destination pixel.
         "vec3 antialias=reconstruction;"+
-        "float aa=mix(AQ_TEXTURE_AA,AQ_AA_STRENGTH,coherent)*strong;"+
+        "float aa=mix(AQ_TEXTURE_AA,AQ_AA_STRENGTH,coherent)*strong*(1.-.25*smoothstep(.35,.85,contrast));"+
         "vec3 sr=mix(c,antialias,aa);"+
         // Restore texture detail in two spatial bands; coherent silhouettes and
         // very strong discontinuities get predominantly directional AA.
         "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
         "float detail=lum(c-surround);"+
         "float fine=lum(c-reconstruction);"+
-        "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.88*coherent)*(1.-.45*smoothstep(.22,.60,contrast));"+
+        "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.72*coherent)*(1.-.32*smoothstep(.22,.60,contrast));"+
         "float detailGate=smoothstep(.003,.014,max(abs(detail),abs(fine)));"+
         "float delta=clamp((detail*(AQ_GAIN_BASE+AQ_GAIN_MAX*q)+fine*AQ_FINE_GAIN*q)*textureGate*detailGate,-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
         // Apply the same luminance offset to all channels, constrained by
