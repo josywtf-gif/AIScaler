@@ -27,7 +27,7 @@ final class ImageQuality {
         "edgeSet(dir,edge,pp.x*pp.y,lum(g),lum(j),lum(k),lum(l),lum(oo));"+
         "float mag=dot(dir,dir);dir=mag<.00003?vec2(1.,0.):dir*inversesqrt(mag);"+
         "edge=clamp(.5*edge,0.,1.);edge*=edge;float stretch=1./max(abs(dir.x),abs(dir.y));"+
-        "vec2 scale=vec2(1.+(stretch-1.)*edge,1.-.5*edge);float lob=.5-.29*edge;"+
+        "vec2 scale=vec2(1.+(stretch-1.)*edge,1.-mix(.50,.65,q)*edge);float lob=.5-.29*edge;"+
         "vec3 sum=vec3(0.);float w=0.;"+
         "tap(sum,w,vec2(0.,-1.)-pp,dir,scale,lob,b);tap(sum,w,vec2(1.,-1.)-pp,dir,scale,lob,cc);"+
         "tap(sum,w,vec2(-1.,0.)-pp,dir,scale,lob,e);tap(sum,w,-pp,dir,scale,lob,f);"+
@@ -36,18 +36,22 @@ final class ImageQuality {
         "tap(sum,w,vec2(1.,1.)-pp,dir,scale,lob,k);tap(sum,w,vec2(2.,1.)-pp,dir,scale,lob,l);"+
         "tap(sum,w,vec2(0.,2.)-pp,dir,scale,lob,n);tap(sum,w,vec2(1.,2.)-pp,dir,scale,lob,oo);"+
         "vec3 lo=min(min(f,g),min(j,k)),hi=max(max(f,g),max(j,k));"+
-        "vec3 sr=clamp(sum/max(w,.001),lo,hi);"+
+        "vec3 sr=abs(w)>.01?clamp(sum/w,lo,hi):c;"+
         "float contrast=max(max(hi.r-lo.r,hi.g-lo.g),hi.b-lo.b);"+
         "float coherent=smoothstep(.15,.65,edge)*smoothstep(.035,.18,contrast);"+
         "vec2 tangent=vec2(-dir.y,dir.x);"+
-        "vec3 along=.5*(qualitySample(p+tangent*px*.65)+qualitySample(p-tangent*px*.65));"+
+        "vec3 along=.5*(qualitySample(p+tangent*px*.72)+qualitySample(p-tangent*px*.72));"+
+        "vec3 across=.5*(qualitySample(p+dir*px*.75)+qualitySample(p-dir*px*.75));"+
         "float lumaRange=lum(hi-lo);float sub=clamp((lum(sr)-lum(lo))/max(lumaRange,.001),0.,1.);"+
         "float shaped=smoothstep(.12,.88,sub);"+
         "vec3 contour=clamp(sr+(shaped-sub)*lumaRange,lo,hi);"+
-        "sr=mix(sr,mix(contour,clamp(along,lo,hi),.24),coherent*q*.8);"+
+        "vec3 edgeFit=clamp(contour+.30*q*(sr-across),lo,hi);"+
+        "sr=mix(sr,mix(edgeFit,clamp(along,lo,hi),.32),coherent*q*.92);"+
         "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
         "float detail=clamp(lum(sr-surround),-.20,.20);"+
-        "float gain=(.5+1.35*q)*(1.-.60*coherent)*smoothstep(.008,.045,abs(detail));"+
+        "float fine=lum(sr-.5*(along+across));"+
+        "detail=mix(detail,clamp(fine*1.6,-.20,.20),.25*q);"+
+        "float gain=(.55+1.65*q)*(1.-.65*coherent)*smoothstep(.008,.045,abs(detail));"+
         "vec3 margin=min(vec3(.11),.24*(hi-lo)+vec3(.015));"+
         "vec3 enhanced=clamp(sr+vec3(detail*gain),lo-margin,hi+margin);"+
         "result=mix(c,enhanced,q);}"+
