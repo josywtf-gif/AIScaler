@@ -33,12 +33,16 @@ jobs:
             echo 'ready=false' >> "$GITHUB_OUTPUT"
           fi
       - uses: android-actions/setup-android@v3
-        if: steps.sdk.outputs.ready != 'true'
       - name: Install missing SDK components
         if: steps.sdk.outputs.ready != 'true'
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Install native build tools
-        run: sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+        shell: bash
+        run: |
+          if [[ -d "$ANDROID_HOME/ndk/27.2.12479018" && -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]]; then exit 0; fi
+          SDKMANAGER="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Test frame playout policy
         run: |
           mkdir -p /tmp/fg-test
