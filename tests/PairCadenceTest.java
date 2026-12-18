@@ -49,7 +49,30 @@ public final class PairCadenceTest {
         require(synth>12000,"long-run generation survives clock drift");
         System.out.println("10min source period="+sourceStep+" synth="+synth+" rebases="+rebases);
     }
+    static void clockRegression(){
+        OriginalCadence.Clock clock=new OriginalCadence.Clock();clock.reset(5*MS);
+        for(int i=0;i<18_000;i++){
+            long pts=i*33_250_000L,offset=5*MS+i*2_000L,jitter=i%5==0?20*MS:0;
+            clock.observe(pts+offset+jitter,pts,SLOT);
+            require(Math.abs(clock.correction)<=SLOT/32,"PLL bounded");
+            if(i>100)require(Math.abs(clock.anchor-offset)<2*MS,"PLL tracks offset despite jitter");
+        }
+        OriginalCadence.CadenceLock lock=new OriginalCadence.CadenceLock();
+        for(int i=0;i<6;i++)lock.update(33_333_333.,SLOT,24);
+        require(lock.update(33_333_333.,SLOT,24),"steady 30 locks");
+        for(int i=0;i<7;i++)require(lock.update(40*MS,SLOT,24),"transient gap does not unlock");
+        require(!lock.update(40*MS,SLOT,24),"sustained change unlocks");
+        require(OriginalCadence.liveDelay(50*MS,SLOT)<=42*MS,"stall cannot inflate delay");
+        long[] stamps={0,33_250_000L,66_500_000L};
+        OriginalCadence.Choice choice=new OriginalCadence.Choice();
+        for(long target=34*MS;target<66*MS;target+=MS){
+            OriginalCadence.select(stamps,2,3,target,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,choice);
+            require(choice.phase==0f||choice.phase==.5f,"single midpoint for regular locked pair");
+        }
+        System.out.println("Clock regression passed");
+    }
     public static void main(String[] args){
+        clockRegression();
         OriginalCadence.Choice c=new OriginalCadence.Choice();
         long[] s={0,22_222_222L,44_444_444L,66_666_667L};
         OriginalCadence.select(s,3,4,SLOT,SLOT,0,c);phase(c,.75f,"45->60 first intermediate");

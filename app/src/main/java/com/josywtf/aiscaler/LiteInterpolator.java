@@ -25,7 +25,7 @@ final class LiteInterpolator {
     private float lastPhase=-1f,synthPhase=-1f,selectedPhase;
     private boolean changed,heldSelection;private long lastGap;
     private final OriginalCadence.Choice nextChoice=new OriginalCadence.Choice();private int precomputed;
-    private int skipped,dropped,flowBuilds,flowHits,synthBuilds,synthHits,lumaBuilds,holds,nearEndpoints,midpoints;private long rejectGapMax,phaseErrorMax;private final int[] skipReasons=new int[6];
+    private int skipped,dropped,flowBuilds,flowHits,synthBuilds,synthHits,lumaBuilds,holds,nearEndpoints,midpoints;private long rejectGapMax,phaseErrorMax;private int flowLate,precomputeNoPair,precomputeCached,duplicateHolds;private final int[] skipReasons=new int[6];
     private final OriginalCadence.Choice choice=new OriginalCadence.Choice();
     private static final class Program {
         final int id,pos,uv;final java.util.HashMap<String,Integer> uniforms=new java.util.HashMap<>();
@@ -95,13 +95,14 @@ final class LiteInterpolator {
             }
         }
         if(choice.time<lastTime&&shownTexture>=0){if(scheduled)holds++;return hold();}
+        if(choice.time==lastTime&&shownTexture>=0){if(scheduled)duplicateHolds++;return hold();}
         if(scheduled){phaseErrorMax=Math.max(phaseErrorMax,Math.abs(choice.time-timestamp));if(choice.phase>0f&&(choice.phase<.1f||choice.phase>.9f))nearEndpoints++;if(Math.abs(choice.phase-.5f)<.001f)midpoints++;}
         return choose(choice.a,choice.b,choice.phase,choice.time);
     }
     private float hold(){heldSelection=true;changed=false;return Math.max(0f,lastPhase);}
     private float choose(int a,int b,float phase,long time){
         heldSelection=false;selectedA=a;selectedB=b;selectedPhase=phase;selectedTime=time;
-        changed=lastA!=stamps[a]||lastB!=stamps[b]||Math.abs(lastPhase-phase)>.001f;
+        changed=lastA!=stamps[a]||lastB!=stamps[b]||Float.floatToIntBits(lastPhase)!=Float.floatToIntBits(phase);
         return phase;
     }
     long correction(long target,long slot){return !heldSelection&&changed&&choice.reason==OriginalCadence.NONE?OriginalCadence.phaseCorrection(selectedTime-target,slot):0;}
@@ -109,7 +110,7 @@ final class LiteInterpolator {
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames;java.util.Arrays.fill(skipReasons,0);precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
@@ -120,16 +121,16 @@ final class LiteInterpolator {
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);draw(refine);
     }
     void prepareNext(long target,long slot,long maxPair,boolean locked){
-        if(frames<2)return;
+        if(frames<2){precomputeNoPair++;return;}
         OriginalCadence.select(stamps,current,frames,target,slot,lastTime,maxPair,locked,nextChoice);
-        if(nextChoice.reason!=OriginalCadence.NONE||nextChoice.phase<=0||nextChoice.a==nextChoice.b||nextChoice.time<=lastTime)return;
-        if(flowA==stamps[nextChoice.a]&&flowB==stamps[nextChoice.b])return;
+        if(nextChoice.reason!=OriginalCadence.NONE||nextChoice.phase<=0||nextChoice.a==nextChoice.b||nextChoice.time<=lastTime){precomputeNoPair++;return;}
+        if(flowA==stamps[nextChoice.a]&&flowB==stamps[nextChoice.b]){precomputeCached++;return;}
         buildFlow(nextChoice.a,nextChoice.b);precomputed++;
     }
     void estimate(){
         if(heldSelection||selectedA==selectedB||pairGap()<=0||pairGap()>AIFrameGen.MAX_PAIR)return;
         if(flowA==stamps[selectedA]&&flowB==stamps[selectedB]){flowHits++;return;}
-        buildFlow(selectedA,selectedB);
+        flowLate++;buildFlow(selectedA,selectedB);
     }
     private void buildFlow(int a,int b){
         flowBuilds++;
@@ -143,7 +144,7 @@ final class LiteInterpolator {
         int tex=heldSelection?shownTexture:textures[selectedA];
         if(!heldSelection&&phase>0f&&selectedA!=selectedB&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR){
             if(flowA!=stamps[selectedA]||flowB!=stamps[selectedB])throw new IllegalStateException("FG flow does not belong to selected pair");
-            if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Math.abs(synthPhase-phase)>.0001f){
+            if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)){
                 try{
                     synthBuilds++;target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);bind(synth,"forwardFlow",2,textures[FINE]);bind(synth,"backwardFlow",3,textures[FINE+1]);
                     GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));GLES20.glUniform2f(synth.u("uStep"),1f/lw,1f/lh);draw(synth);check("synthesis");

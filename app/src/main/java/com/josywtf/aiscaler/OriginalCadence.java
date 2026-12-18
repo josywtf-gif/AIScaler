@@ -9,6 +9,31 @@ final class OriginalCadence {
         void original(int i,long[] stamps,int why){set(i,i,0f,stamps[i]);reason=why;}
     }
     private OriginalCadence(){}
+    static final class Clock {
+        private final long[] samples=new long[32]; private int size,index;
+        long anchor,error,correction;
+        void reset(long initial){size=index=0;anchor=initial;error=correction=0;}
+        long observe(long arrival,long pts,long slot){
+            if(slot<=0)return anchor;
+            samples[index]=arrival-pts;index=(index+1)%samples.length;size=Math.min(samples.length,size+1);
+            long floor=samples[0];for(int i=1;i<size;i++)floor=Math.min(floor,samples[i]);
+            error=floor-anchor;long bound=Math.max(1,slot/32);
+            correction=Math.abs(error)<100_000L?0:Math.max(-bound,Math.min(bound,error/4));
+            anchor+=correction;return anchor;
+        }
+    }
+    static final class CadenceLock {
+        private int good,bad;private boolean locked;
+        void reset(){good=bad=0;locked=false;}
+        boolean update(double period,long slot,int intervals){
+            if(slot<=0||intervals<4)return locked;
+            if(doubleRate(period,slot,locked)){bad=0;if(!locked&&++good>=6){locked=true;good=0;}}
+            else{good=0;if(locked&&++bad>=8){locked=false;bad=0;}}
+            return locked;
+        }
+    }
+    static long liveDelay(double period,long slot){return Math.min(delay(period,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));}
+    static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){
         return Math.max(AIFrameGen.MIN_DELAY,Math.min(AIFrameGen.MAX_DELAY,
             Math.max(slot,(long)period)+Math.min(8_000_000L,slot/2)));
@@ -61,6 +86,12 @@ final class OriginalCadence {
                 long mid=a+gap/2;long dMid=Math.abs(t-mid),dOriginal=Math.abs(t-stamps[nearest]);
                 if(stamps[nearest]>=lastTime&&dOriginal<=dMid&&dOriginal<=slot*0.60){out.original(nearest,stamps,NONE);return;}
                 if(mid>=lastTime&&dMid<=slot*0.60){out.set(left,right,.5f,mid);return;}
+                // A normal locked pair may produce only its midpoint.
+                // The caller holds its last sample if the nearest sample
+                // would rewind the presentation timeline.
+                if(dOriginal<=dMid)out.original(nearest,stamps,NONE);
+                else out.set(left,right,.5f,mid);
+                return;
             }
         }
         // Snap only sub-millisecond timestamp noise outside the locked cadence.

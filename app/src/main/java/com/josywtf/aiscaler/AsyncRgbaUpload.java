@@ -5,7 +5,7 @@ import android.os.Handler;
 /** Shared ES3 upload context: worker writes, renderer reads completed textures only. */
 final class AsyncRgbaUpload {
     private static final int FREE=0,WRITING=1,READY=2,ACTIVE=3,RETIRING=4;
-    private static final class Slot {int tex,state;long fence,at,stamp;final float[] matrix=new float[16];}
+    private static final class Slot {int tex,state;long fence,at,stamp,arrival,readyAt;final float[] matrix=new float[16];}
     private final Slot[] slots={new Slot(),new Slot(),new Slot()};
     private final RgbaCapture source;
     private final Handler handler;
@@ -19,8 +19,8 @@ final class AsyncRgbaUpload {
     private volatile String reason="starting";
     private final Runnable task=this::pump;
     private Slot active;
-    private int drops,starved,completed;
-    private long fenceMax,releaseMax;
+    private int drops,starved,completed,earlyRelease,readyDepthMax;
+    private long fenceMax,releaseMax,readyAgeMax;private boolean sourceUsed;
     AsyncRgbaUpload(RgbaCapture src,Handler h,Runnable callback){
         source=src;handler=h;notify=callback;
         display=EGL14.eglGetCurrentDisplay();share=EGL14.eglGetCurrentContext();
@@ -65,10 +65,8 @@ final class AsyncRgbaUpload {
                 synchronized(this){
                     if(st==WRITING){
                         fenceMax=Math.max(fenceMax,elapsed);completed++;
-                        for(Slot other:slots)if(other!=s&&other.state==READY&&other.stamp<=s.stamp){other.state=FREE;drops++;}
-                        boolean newer=false;for(Slot other:slots)if(other!=s&&other.state==READY&&other.stamp>s.stamp)newer=true;
-                        if(newer||active!=null&&active.stamp>=s.stamp){s.state=FREE;drops++;}
-                        else{s.state=READY;announce=true;}
+                        if(active!=null&&active.stamp>=s.stamp){s.state=FREE;drops++;}
+                        else{s.readyAt=System.nanoTime();s.state=READY;announce=true;int depth=0;for(Slot other:slots)if(other.state==READY)depth++;readyDepthMax=Math.max(readyDepthMax,depth);}
                     }else{releaseMax=Math.max(releaseMax,elapsed);s.state=FREE;}
                 }
             }
@@ -80,7 +78,7 @@ final class AsyncRgbaUpload {
                     long stamp=source.uploadLatest(free.tex,free.matrix);
                     if(stamp==Long.MIN_VALUE){synchronized(this){free.state=FREE;}}
                     else{
-                        free.stamp=stamp;free.at=System.nanoTime();free.fence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+                        free.stamp=stamp;free.arrival=source.uploadedArrival();free.at=System.nanoTime();free.fence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
                         if(free.fence==0)throw new IllegalStateException("upload fence failed");
                         GLES20.glFlush();poll=true;
                     }
@@ -93,20 +91,37 @@ final class AsyncRgbaUpload {
     long acquire(float[] matrix){
         Slot old,next=null;
         synchronized(this){
-            for(Slot s:slots)if(s.state==READY&&(next==null||s.stamp>next.stamp))next=s;
+            Slot newest=null;
+            for(Slot s:slots)if(s.state==READY){
+                if(active!=null&&s.stamp<=active.stamp){s.state=FREE;drops++;continue;}
+                if(next==null||s.stamp<next.stamp)next=s;
+                if(newest==null||s.stamp>newest.stamp)newest=s;
+            }
             if(next==null)return Long.MIN_VALUE;
-            old=active;active=next;next.state=ACTIVE;System.arraycopy(next.matrix,0,matrix,0,16);
+            if(newest!=next&&System.nanoTime()-next.readyAt>16_666_667L){next.state=FREE;drops++;next=newest;}
+            readyAgeMax=Math.max(readyAgeMax,System.nanoTime()-next.readyAt);
+            old=active;active=next;next.state=ACTIVE;sourceUsed=false;System.arraycopy(next.matrix,0,matrix,0,16);
         }
         if(old!=null){
-            long at=System.nanoTime(),f=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
-            if(f==0)throw new IllegalStateException("release fence failed");
-            GLES20.glFlush();
+            long at=old.at,f=old.fence;
+            if(f==0){at=System.nanoTime();f=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+                if(f==0)throw new IllegalStateException("release fence failed");GLES20.glFlush();
+            }else synchronized(this){earlyRelease++;}
             synchronized(this){old.at=at;old.fence=f;old.state=RETIRING;}
         }
         kick();return next.stamp;
     }
-    synchronized int texture(int fallback){return active==null?fallback:active.tex;}
-    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_release_fence_max_us="+releaseMax/1000;completed=drops=starved=0;fenceMax=releaseMax=0;return s;}
+    synchronized int texture(int fallback){if(active==null)return fallback;sourceUsed=true;return active.tex;}
+    synchronized long captureArrival(){return active==null?0:active.arrival;}
+    // Renderer owns the ACTIVE fence; worker polls it only after RETIRING.
+    void sealSource(){
+        Slot s;synchronized(this){if(!sourceUsed||active==null||state!=1)return;s=active;sourceUsed=false;}
+        long f=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(f==0)throw new IllegalStateException("source release fence failed");
+        if(s.fence!=0)GLES30.glDeleteSync(s.fence);
+        s.fence=f;s.at=System.nanoTime();GLES20.glFlush();
+    }
+    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_release_fence_max_us="+releaseMax/1000+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;completed=drops=starved=earlyRelease=readyDepthMax=0;fenceMax=releaseMax=readyAgeMax=0;return s;}
     private void fail(Throwable e){reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}
     void close(){
         closed=true;handler.removeCallbacks(task);
