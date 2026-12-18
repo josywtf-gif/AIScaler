@@ -130,7 +130,7 @@ final class Ui {
             resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
             double savings=100*(1-(double)sw*sh/Math.max(1.,(double)dw*dh));
             details.setText(String.format(java.util.Locale.forLanguageTag("ru"),"Сокращение числа пикселей: %.1f%%",Math.max(0,savings)));
-            note.setText(direct?"Прямой вывод: FSR не работает":actual==null?"Расчёт до запуска игры":actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":"FSR 1 · EASU + RCAS");
+            note.setText(actual==null?"Расчёт до запуска игры":actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":actual[8]==0?"Размер не подтверждён Android":actual[6]!=sw||actual[7]!=sh?"Android: "+actual[6]+"×"+actual[7]+" (не совпадает)":"Размер подтверждён Android");
         };
         Runnable sync=()->{int mode=AIRenderScale.mode(p);for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==mode&&group.getCheckedRadioButtonId()!=ids[i])group.check(ids[i]);int visibility=AIRenderScale.enabled(p)?View.VISIBLE:View.GONE;if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);refresh.run();};
         sync.run();

@@ -54,7 +54,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(inject==null)throw new IllegalStateException("Перенаправление управления недоступно");
             moved=task; // remember before command so partial moves can be rolled back
             TaskTransfer.move(task,0,displayId);
-            return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+(inject!=null?"INPUT":"VIEW");
+            return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+verifiedSize(width,height)+"|"+(inject!=null?"INPUT":"VIEW");
         }catch(Exception e){release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
     }
@@ -67,10 +67,21 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(display==null||displayId<=0||!validSize(width,height,density)||surface==null||!surface.isValid())throw new IllegalStateException("Нет действующего игрового экрана");
             display.resize(width,height,density);
             if(replaceSurface){display.setSurface(surface);Surface old=target;target=surface;retained=true;if(old!=null)old.release();}
-            return "OK";
+            return "OK|"+verifiedSize(width,height);
         }catch(Exception e){return "ERROR|"+e.getClass().getSimpleName()+": "+e.getMessage();}
         finally{if(!retained&&surface!=null)surface.release();Binder.restoreCallingIdentity(token);}
     }
+    // Android logical virtual-display geometry; not the game's internal 3D framebuffer.
+    private String verifiedSize(int expectedW,int expectedH){
+        android.graphics.Point size=new android.graphics.Point();
+        for(int i=0;i<8;i++){
+            display.getDisplay().getRealSize(size);
+            if(size.x==expectedW&&size.y==expectedH)break;
+            if(i<7)SystemClock.sleep(40);
+        }
+        return size.x+"x"+size.y;
+    }
+    @Override public String cpuTemperature(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.cpu();}finally{Binder.restoreCallingIdentity(token);}}
     private void prepareInput(){
         input=null;inject=null;setDisplay=null;
         try{

@@ -151,7 +151,7 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
 
 # Compile the production spatial upscaler and validate its flat-field and edge behavior.
 import re
-fsr_source=(pathlib.Path(__file__).resolve().parents[1]/"app/src/main/java/com/josywtf/aiscaler/AIUpscaler.java").read_text()
+fsr_source=(pathlib.Path(__file__).resolve().parents[1]/"app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java").read_text()
 def fsr_shader(name):
     body=re.search(r'String '+name+r'="""(.*?)"""',fsr_source,re.S).group(1)
     return body.replace("#extension GL_OES_EGL_image_external : require","").replace("samplerExternalOES","sampler2D")

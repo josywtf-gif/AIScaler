@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
         LinearLayout header=Ui.row(this);TextView mark=Ui.heading(this,"A",22);mark.setGravity(Gravity.CENTER);mark.setTextColor(Ui.ACTIVE_TEXT);mark.setBackground(Ui.glass(this,true,22));header.addView(mark,new LinearLayout.LayoutParams(Ui.dp(this,44),Ui.dp(this,44)));Ui.horizontalSpace(header,12);
         LinearLayout names=Ui.col(this);names.addView(Ui.heading(this,"AIScaler",26));names.addView(Ui.text(this,"Игровая графика",12,Ui.MUTED));header.addView(names,new LinearLayout.LayoutParams(0,-2,1));header.addView(Ui.text(this,"v"+BuildConfig.VERSION_NAME,12,Ui.MUTED));headerOverlay.addView(header);
         FrameLayout pages=new FrameLayout(this);shell.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
-        homePage=page(pages);settingsPage=page(pages);
+        homePage=page(pages);settingsPage=page(pages);((ScrollView)homePage.getParent()).setFillViewport(true);homePage.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout hero=Ui.card(homePage,22);
         TextView glyph=Ui.heading(this,"⏻",34);glyph.setGravity(Gravity.CENTER);glyph.setTextColor(Ui.ACCENT);glyph.setBackground(Ui.glass(this,false,40));
         LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72));gp.gravity=Gravity.CENTER_HORIZONTAL;hero.addView(glyph,gp);Ui.space(hero,18);
