@@ -147,7 +147,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     if(shownPhase>0f)pairGap=interpolation.pairGap();
                     sourceWins+=interpolation.takeDroppedOriginals();skipped+=interpolation.takeSkippedSynthesis();
                     if(shownPhase>0f){
-                        long t=System.nanoTime();interpolation.prepareSelected();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
+                        long t=System.nanoTime();shownPhase=interpolation.prepareSelected();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
                     }
                     GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
                     interpolation.render(shownPhase,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs),r.left,outH-r.bottom,r.width(),r.height());
@@ -182,7 +182,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(elapsed>=1000){
             int in=Math.round(count*1000f/elapsed),out=Math.round(outputCount*1000f/elapsed),fg=Math.round(generatedCount*1000f/elapsed);
             listener.frame(in,out,fg);
-            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" scheduled_fps="+Math.round(displaySlots*1000f/elapsed)+" fg="+fg+" backend="+(interpolation==null?"off":interpolation.backend())+" mode="+lastMode+" cap="+lastTarget+" quality="+prefs.getInt("qualityLevel",0)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" period_us="+(long)(period/1000)+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" gaps="+gaps+" skipped_fg="+skipped+" source_wins="+sourceWins+" late_slots="+lateSlots+" history_resets="+historyResets+" source_period_us="+(long)(sourcePeriod/1000)+" ratio="+(sourcePeriod*lastTarget/1_000_000_000.0)+" original_slots="+originalSlots+" repeat_slots="+repeatSlots+" playout_delay_us="+playbackDelay/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" pair_gap_us="+pairGap/1000+" redraws="+redraws+" crop_probes="+probes+" crop_cpu_max_us="+maxCrop/1000+" capture_cpu_max_us="+maxCapture/1000+" motion_cpu_max_us="+maxMotion/1000+" draw_cpu_max_us="+maxDraw/1000);
+            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" scheduled_fps="+Math.round(displaySlots*1000f/elapsed)+" fg="+fg+" backend="+(interpolation==null?"off":interpolation.backend())+(interpolation==null?"":interpolation.takeNpuStats())+" mode="+lastMode+" cap="+lastTarget+" quality="+prefs.getInt("qualityLevel",0)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" period_us="+(long)(period/1000)+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" gaps="+gaps+" skipped_fg="+skipped+" source_wins="+sourceWins+" late_slots="+lateSlots+" history_resets="+historyResets+" source_period_us="+(long)(sourcePeriod/1000)+" ratio="+(sourcePeriod*lastTarget/1_000_000_000.0)+" original_slots="+originalSlots+" repeat_slots="+repeatSlots+" playout_delay_us="+playbackDelay/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" pair_gap_us="+pairGap/1000+" redraws="+redraws+" crop_probes="+probes+" crop_cpu_max_us="+maxCrop/1000+" capture_cpu_max_us="+maxCapture/1000+" motion_cpu_max_us="+maxMotion/1000+" draw_cpu_max_us="+maxDraw/1000);
             count=outputCount=generatedCount=displaySlots=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=repeatSlots=originalSlots=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;since=now;
         }
     }

@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Mirror or verify IFRNet-S models in AIScaler GitHub Releases
+      - name: Embed pinned IFRNet-S models from AIScaler GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: python tools/mirror_ifrnet.py
@@ -62,10 +62,12 @@ jobs:
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIFrameGen.java app/src/main/java/com/josywtf/aiscaler/OriginalCadence.java tests/PairCadenceTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.PairCadenceTest
       - run: gradle :app:assembleDebug --build-cache --parallel -PbuildNumber=${{ github.run_number }}
+      - name: Verify embedded model assets
+        run: python tools/mirror_ifrnet.py --verify-apk app/build/outputs/apk/debug/app-debug.apk
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.4-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.5-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
@@ -79,7 +81,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.4 IFRNet Alpha / $TAG" --notes "Experimental Snapdragon NPU build. First generation downloads the separate IFRNet-S model from AIScaler GitHub Releases. NPU execution has not yet been verified on device. APK filename retains compatibility with the legacy in-app updater."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.5 IFRNet Alpha / $TAG" --notes "Experimental Snapdragon NPU build. Both IFRNet-S models are embedded and verified from AIScaler GitHub. Supported Snapdragon devices never fall back to GPU motion generation; missed midpoints use originals. Reused native buffers, static-detail guard and HTP diagnostics. Device performance not yet verified. APK filename retains compatibility with the legacy in-app updater."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/npu-snapdragon'

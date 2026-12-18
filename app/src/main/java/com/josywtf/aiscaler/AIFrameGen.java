@@ -50,6 +50,12 @@ final class AIFrameGen {
         "float err=cost(best);float good=1.-smoothstep(.018,.105,err);"+
         "if(length(best)>.5)good*=smoothstep(.002,.025,zero-err)*mix(.55,1.,coarse.b);"+
         "gl_FragColor=vec4(packFlow(best,good),1.);}";
+    // Recover unchanged pixels from the real original, not from a lower-resolution neural reconstruction.
+    static final String NPU_STATIC_GUARD="precision highp float;varying vec2 vUV;uniform sampler2D a,b,mid;uniform vec4 uModel;uniform vec2 uStep;"+
+        "float delta(vec2 p){vec3 d=abs(texture2D(a,p).rgb-texture2D(b,p).rgb);return max(d.r,max(d.g,d.b));}"+
+        "void main(){vec2 p=vUV;vec3 original=texture2D(a,p).rgb;vec3 predicted=texture2D(mid,p*uModel.xy+uModel.zw).rgb;"+
+        "float motion=max(delta(p),max(delta(p+uStep*2.),delta(p-uStep*2.)));"+
+        "float preserve=1.-smoothstep(.006,.022,motion);gl_FragColor=vec4(mix(predicted,original,preserve),1.);}";
     // Local occlusion rejection. Never blend an entire frame or accumulate history.
     static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep;uniform float uPhase;"+FLOW_COMMON+
         "float diff(vec3 x,vec3 y){vec3 d=abs(x-y);return max(d.r,max(d.g,d.b));}"+

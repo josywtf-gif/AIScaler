@@ -18,6 +18,7 @@ final class NpuFrameGen implements AutoCloseable {
     private volatile boolean ready,closed,busy,failed;
     private volatile Result result;
     private long handle;
+    private ByteBuffer output0,output1;
     private static native long open(String nativeDir,String model);
     private static native void execute(long handle,ByteBuffer a,ByteBuffer b,ByteBuffer out);
     private static native void destroy(long handle);
@@ -34,26 +35,28 @@ final class NpuFrameGen implements AutoCloseable {
             System.loadLibrary("aiscaler_htp");
             handle=open(dir,model.getAbsolutePath());
             if(handle==0)throw new IllegalStateException("QNN context failed");
-            ByteBuffer zero=ByteBuffer.allocateDirect(PIXELS*4),out=ByteBuffer.allocateDirect(PIXELS*4);
-            execute(handle,zero,zero,out);
+            ByteBuffer zero=ByteBuffer.allocateDirect(PIXELS*4);output0=ByteBuffer.allocateDirect(PIXELS*4);output1=ByteBuffer.allocateDirect(PIXELS*4);
+            execute(handle,zero,zero,output0);
             if(!closed&&!failed){ready=true;event.accept("NPU HTP ready model=IFRNet-S arch="+ModelStore.arch()+" resolution="+W+"x"+H+" precision=fp16-g16 cpu_fallback=disabled");}
         }catch(Exception|LinkageError e){fail("init",e);}
     }
     boolean ready(){return ready&&!closed&&!failed;}
     boolean available(){return ready()&&!busy;}
-    boolean submit(long a,long b,ByteBuffer x,ByteBuffer y){
+    synchronized boolean submit(long a,long b,ByteBuffer x,ByteBuffer y){
         if(!available())return false;busy=true;
+        // Both submit and take are called on the GL thread. The published result is never written by the next inference.
+        final ByteBuffer pixels=result!=null&&result.pixels==output0?output1:output0;
         try{worker.execute(()->{
             long start=System.nanoTime();
             try{
-                ByteBuffer pixels=ByteBuffer.allocateDirect(PIXELS*4);
-                execute(handle,x,y,pixels);
+                pixels.clear();execute(handle,x,y,pixels);
                 if(!closed&&!failed)result=new Result(a,b,(System.nanoTime()-start)/1000,pixels);
             }catch(Exception|LinkageError e){fail("inference",e);}finally{busy=false;}
         });return true;}catch(RejectedExecutionException e){busy=false;return false;}
     }
     synchronized Result take(long a,long b){Result r=result;if(r!=null&&r.a==a&&r.b==b){result=null;return r;}return null;}
-    void disable(String why){if(!failed){failed=true;ready=false;result=null;event.accept("NPU disabled for session: "+why);}}
+    boolean failed(){return failed;}
+    void disable(String why){if(!failed){failed=true;ready=false;result=null;event.accept("NPU disabled for session: "+why);android.util.Log.w("AIScalerHTP",why);}}
     private void fail(String stage,Throwable e){disable(stage+" "+e.getClass().getSimpleName()+": "+e.getMessage());}
     @Override public void close(){
         closed=true;ready=false;result=null;

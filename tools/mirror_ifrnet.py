@@ -1,42 +1,43 @@
-"""Import MIT-licensed IFRNet-S from its immutable source revision ONCE.
-Subsequent builds use only the AIScaler release. Verify upstream LFS digests
-before publishing. App verifies the signed APK manifest before using a model.
-"""
-import hashlib, json, os, pathlib, subprocess, urllib.request, tempfile
-TAG="models-ifrnet-s-v1"
-REV="main" # Resolve once via API; freeze the exact model commit in the release manifest.
-HF="AbrahamPJ/nightmare-ifrnet"
-FILES=[f"ifrnet_s_832x480_g16_{a}.bin" for a in ("v75","v79")]
-manifest=pathlib.Path("app/src/main/assets/models/ifrnet.properties")
-manifest.parent.mkdir(parents=True,exist_ok=True)
-def gh(*args,check=True):
-    return subprocess.run(["gh",*args],check=check)
-with tempfile.TemporaryDirectory() as td:
-    dest=pathlib.Path(td)
-    if gh("release","view",TAG,check=False).returncode==0:
-        gh("release","download",TAG,"-p","ifrnet.properties","-D",td)
-        for f in FILES:
-            gh("release","download",TAG,"-p",f,"-D",td)
-        props=dict(line.split("=",1) for line in (dest/"ifrnet.properties").read_text().splitlines() if "=" in line)
-        for f in FILES:
-            data=(dest/f).read_bytes()
-            assert len(data)==int(props[f+".size"]) and hashlib.sha256(data).hexdigest()==props[f+".sha256"]
-    else:
-        api=f"https://huggingface.co/api/models/{HF}?blobs=true"
-        with urllib.request.urlopen(api,timeout=60) as r: metadata=json.load(r)
-        REV=metadata["sha"]
-        assert len(REV)==40
-        siblings={pathlib.PurePosixPath(x["rfilename"]).name:x for x in metadata["siblings"]}
-        print("Source revision",REV,"available files",sorted(siblings),flush=True)
-        props={"source.revision":REV}
-        for f in FILES:
-            lfs=siblings[f]["lfs"]; expected=lfs.get("sha256") or lfs["oid"]
-            expected=expected.removeprefix("sha256:");size=int(lfs["size"])
-            url=f"https://huggingface.co/{HF}/resolve/{REV}/{siblings[f]['rfilename']}"
-            with urllib.request.urlopen(url,timeout=180) as r: data=r.read()
-            assert len(data)==size and hashlib.sha256(data).hexdigest()==expected
-            (dest/f).write_bytes(data);props[f+".size"]=str(size);props[f+".sha256"]=expected
-        (dest/"ifrnet.properties").write_text("".join(f"{k}={v}\n" for k,v in sorted(props.items())))
-        gh("release","create",TAG,*[str(dest/f) for f in FILES+["ifrnet.properties"]],"app/src/main/assets/third_party_licenses/ifrnet.txt","--target",os.environ["GITHUB_SHA"],"--latest=false","--title","IFRNet-S model pack v1","--notes","MIT model mirror. Original IFRNet-S GoPro weights, QNN FP16/g16 conversion by AbrahamPJ. Pinned upstream revision "+REV)
-    manifest.write_bytes((dest/"ifrnet.properties").read_bytes())
-    print("Verified IFRNet-S GitHub model pack",TAG)
+"""Package the immutable IFRNet-S weights from AIScaler's own GitHub release only."""
+import hashlib, pathlib, subprocess, tempfile, zipfile, sys
+
+REPO = "josywtf-gif/AIScaler"
+TAG = "models-ifrnet-s-v1"
+REV = "97350cb90eb9c2d4e2813722856a1322ff4b810a"
+FILES = {
+    "ifrnet_s_832x480_g16_v75.bin": [
+        13912408,
+        "661dd8f084f4acf022e758e46b5f0ae0614efe717530463e134c4ac65c7e40f1"
+    ],
+    "ifrnet_s_832x480_g16_v79.bin": [
+        14285176,
+        "84699b4a35c9ce552a80e009f3b1a075a4e106b7cc8f4cabe78fde5ebf6a9254"
+    ]
+}
+ROOT = pathlib.Path("app/src/main/assets/models")
+def verify(name, data):
+    size, sha = FILES[name]
+    if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
+        raise RuntimeError("Pinned model verification failed: " + name)
+def manifest():
+    lines = ["source.revision=" + REV]
+    for name, (size, sha) in sorted(FILES.items()):
+        lines += [name + ".size=" + str(size), name + ".sha256=" + sha]
+    return ("\n".join(lines)+"\n").encode()
+if len(sys.argv) == 3 and sys.argv[1] == "--verify-apk":
+    with zipfile.ZipFile(sys.argv[2]) as apk:
+        for name in FILES:
+            verify(name, apk.read("assets/models/"+name))
+        if apk.read("assets/models/ifrnet.properties") != manifest():
+            raise RuntimeError("APK model manifest mismatch")
+    print("Both pinned IFRNet-S models are inside the APK")
+else:
+    ROOT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as td:
+        for name in FILES:
+            subprocess.run(["gh","release","download",TAG,"-R",REPO,"-p",name,"-D",td],check=True)
+            data = (pathlib.Path(td)/name).read_bytes()
+            verify(name, data)
+            (ROOT/name).write_bytes(data)
+        (ROOT/"ifrnet.properties").write_bytes(manifest())
+    print("Embedded models verified from AIScaler GitHub; no external model source")

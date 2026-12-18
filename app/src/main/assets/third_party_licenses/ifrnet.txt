@@ -1,6 +1,6 @@
 IFRNet-S (Kong et al., CVPR 2022), original GoPro weights: https://github.com/ltkong218/IFRNet
 QNN conversion: https://huggingface.co/AbrahamPJ/nightmare-ifrnet
-Source revision: d8203aacf0911aec92181e66f634544c19ace179
+Source revision: 97350cb90eb9c2d4e2813722856a1322ff4b810a
 
 MIT License
 

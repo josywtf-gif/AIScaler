@@ -17,7 +17,9 @@ final class LiteInterpolator {
     private final long[] stamps=new long[N],lumaStamps=new long[N];
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final int w,h,lw,lh,mw,mh,fw,fh;private final int modelW,modelH,modelX,modelY;private final float[] modelCrop=new float[16];
-    private Program copy,luma,motion,refine,synth,output,resize;
+    private Program copy,luma,motion,refine,synth,output,resize,staticGuard;
+    private final boolean htpOnly;private final android.os.PowerManager power;private long nextThermal;private boolean thermalHold;
+    private ByteBuffer read0,read1;private int npuShown,npuMiss,npuSubmitted;private long maxNpuUs,maxReadUs;
     private NpuFrameGen npu;private final java.util.function.Consumer<String> event;private long npuA=Long.MIN_VALUE,npuB=Long.MIN_VALUE;private boolean useNpu;private long requestedA=Long.MIN_VALUE,requestedB=Long.MIN_VALUE;private ByteBuffer lastRead;private long lastReadStamp=Long.MIN_VALUE;
     private int current=-1,frames,selectedA,selectedB,shownTexture=-1;
     private long flowA=Long.MIN_VALUE,flowB=Long.MIN_VALUE,synthA=Long.MIN_VALUE,synthB=Long.MIN_VALUE;
@@ -33,7 +35,7 @@ final class LiteInterpolator {
         void delete(){GLES20.glDeleteProgram(id);}
     }
     LiteInterpolator(int width,int height,android.content.Context context,java.util.function.Consumer<String> event){
-        this.event=event;
+        this.event=event;htpOnly=NpuFrameGen.supported();power=context.getSystemService(android.os.PowerManager.class);
         w=width;h=height;float ms=Math.min(NpuFrameGen.W/(float)w,NpuFrameGen.H/(float)h);modelW=Math.min(NpuFrameGen.W,Math.max(1,Math.round(w*ms)));modelH=Math.min(NpuFrameGen.H,Math.max(1,Math.round(h*ms)));modelX=(NpuFrameGen.W-modelW)/2;modelY=(NpuFrameGen.H-modelH)/2;lw=div(w,AIFrameGen.LUMA_DIVISOR);lh=div(h,AIFrameGen.LUMA_DIVISOR);
         mw=div(w,AIFrameGen.COARSE_BLOCK);mh=div(h,AIFrameGen.COARSE_BLOCK);fw=div(w,AIFrameGen.FINE_BLOCK);fh=div(h,AIFrameGen.FINE_BLOCK);
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
@@ -54,7 +56,7 @@ final class LiteInterpolator {
                 GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,textures[i],0);
                 if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Pair FG framebuffer "+i);
             }
-            check("init");if(NpuFrameGen.supported()&&ModelStore.installed(context))npu=new NpuFrameGen(context,event);else event.accept("NPU unavailable or model not installed; GPU backend");
+            check("init");if(htpOnly){staticGuard=new Program(AIFrameGen.NPU_STATIC_GUARD);read0=ByteBuffer.allocateDirect(NpuFrameGen.PIXELS*4);read1=ByteBuffer.allocateDirect(NpuFrameGen.PIXELS*4);npu=new NpuFrameGen(context,event);}else event.accept("NPU unsupported; GPU backend");
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private static int div(int x,int d){return Math.max(1,(x+d-1)/d);}
@@ -67,46 +69,68 @@ final class LiteInterpolator {
             GLES20.glUniform1i(copy.u("image"),0);GLES20.glUniformMatrix4fv(copy.u("uMatrix"),1,false,matrix,0);draw(copy);check("capture");
             current=next;stamps[current]=timestamp;lumaStamps[current]=Long.MIN_VALUE;frames=Math.min(N,frames+1);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
-        if(npuReady()&&doubleRate&&frames>=2&&npu.available()){
+        updateThermal();
+        if(npuReady()&&!thermalHold&&doubleRate&&frames>=2&&npu.available()){
             int prev=(current-1+N)%N;long a=stamps[prev],b=stamps[current],gap=b-a;
             if(gap>=25_000_000L&&gap<=Math.min(maxPair,40_000_000L)){
                 try{
-                    ByteBuffer x=lastReadStamp==a?lastRead:readSmall(prev);
-                    ByteBuffer y=readSmall(current);lastRead=y;lastReadStamp=b;
-                    if(npu.submit(a,b,x,y)){requestedA=a;requestedB=b;}
+                    long start=System.nanoTime();
+                    ByteBuffer x=lastReadStamp==a?lastRead:readSmall(prev,read0);
+                    ByteBuffer y=readSmall(current,x==read0?read1:read0);lastRead=y;lastReadStamp=b;
+                    maxReadUs=Math.max(maxReadUs,(System.nanoTime()-start)/1000);
+                    if(npu.submit(a,b,x,y)){requestedA=a;requestedB=b;npuSubmitted++;}
                 }catch(RuntimeException e){npu.disable("readback "+e.getMessage());}
             }
         }
     }
-    private ByteBuffer readSmall(int i){
-        ByteBuffer pixels=ByteBuffer.allocateDirect(NpuFrameGen.PIXELS*4);
+    private ByteBuffer readSmall(int i,ByteBuffer pixels){
+        pixels.clear();
         try{
             target(NPU_INPUT,NpuFrameGen.W,NpuFrameGen.H,resize);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);GLES20.glViewport(modelX,modelY,modelW,modelH);bind(resize,"image",0,textures[i]);draw(resize);
             GLES20.glReadPixels(0,0,NpuFrameGen.W,NpuFrameGen.H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels);
             check("NPU readback");return pixels;
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
-    boolean npuReady(){return npu!=null&&npu.ready();}
-    String backend(){return useNpu?"htp":npuReady()?"gpu_htp_ready":"gpu";}
-    void prepareSelected(){
+    private void updateThermal(){
+        if(!htpOnly||power==null)return;
+        long now=System.nanoTime();if(now<nextThermal)return;nextThermal=now+1_000_000_000L;
+        int status=power.getCurrentThermalStatus();
+        boolean hold=thermalHold?status>=android.os.PowerManager.THERMAL_STATUS_MODERATE:status>=android.os.PowerManager.THERMAL_STATUS_SEVERE;
+        if(hold!=thermalHold){thermalHold=hold;event.accept("NPU thermal hold="+hold+" status="+status);}
+    }
+    boolean npuReady(){return npu!=null&&npu.ready()&&!thermalHold;}
+    String backend(){return !htpOnly?"gpu":thermalHold?"htp_thermal_hold":npu==null||npu.failed()?"htp_failed_originals":npu.ready()?"htp":"htp_initializing";}
+    String takeNpuStats(){
+        String s=" htp_frames="+npuShown+" htp_miss="+npuMiss+" htp_submit="+npuSubmitted+" htp_max_us="+maxNpuUs+" htp_readback_max_us="+maxReadUs;
+        npuShown=npuMiss=npuSubmitted=0;maxNpuUs=maxReadUs=0;return s;
+    }
+    float prepareSelected(){
         useNpu=false;
+        if(!htpOnly){estimate();return selectedPhase;}
+        long a=stamps[selectedA],b=stamps[selectedB];
         if(npuReady()&&Math.abs(selectedPhase-.5f)<.001f){
-            long a=stamps[selectedA],b=stamps[selectedB];
-            if(npuA==a&&npuB==b){useNpu=true;return;}
+            if(npuA==a&&npuB==b){useNpu=true;return selectedPhase;}
             NpuFrameGen.Result result=npu.take(a,b);
             if(result!=null){
                 try{
                     GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[NPU_OUTPUT]);
+                    result.pixels.position(0);
                     GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D,0,0,0,NpuFrameGen.W,NpuFrameGen.H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,result.pixels);
-                    check("NPU upload");npuA=a;npuB=b;useNpu=true;
-                    event.accept("NPU frame a="+a+" b="+b+" inference_and_copy_us="+result.us);return;
+                    // Restore genuinely unchanged full-resolution details, including static shadow edges and HUD.
+                    // Never average two independently displaced images.
+                    target(SYNTH,w,h,staticGuard);bind(staticGuard,"a",0,textures[selectedA]);bind(staticGuard,"b",1,textures[selectedB]);bind(staticGuard,"mid",2,textures[NPU_OUTPUT]);
+                    GLES20.glUniform4f(staticGuard.u("uModel"),modelW/(float)NpuFrameGen.W,modelH/(float)NpuFrameGen.H,modelX/(float)NpuFrameGen.W,modelY/(float)NpuFrameGen.H);
+                    GLES20.glUniform2f(staticGuard.u("uStep"),1f/w,1f/h);draw(staticGuard);
+                    check("NPU guarded upload");npuA=a;npuB=b;useNpu=true;maxNpuUs=Math.max(maxNpuUs,result.us);return selectedPhase;
                 }catch(RuntimeException e){npu.disable("upload "+e.getMessage());}
-            }else if(requestedA==a&&requestedB==b){
-                // Do not alternate spatially different NPU and GPU frames repeatedly.
-                npu.disable("pair missed presentation deadline");
+                finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
             }
         }
-        estimate();
+        // An unavailable midpoint is a real repeated/original sample, not a second GPU generator.
+        // Never move backwards after a previously presented synthetic timestamp.
+        npuMiss++;
+        int original=lastTime>a||selectedPhase>.5f?selectedB:selectedA;
+        return choose(original,original,0f,stamps[original]);
     }
     private int index(long t){for(int i=0;i<frames;i++){int j=(current-i+N)%N;if(stamps[j]==t)return j;}return -1;}
     float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean doubleRate){
@@ -129,7 +153,7 @@ final class LiteInterpolator {
     boolean changed(){return changed;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    void presented(float phase){lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
+    void presented(float phase){if(changed&&phase>0f&&useNpu)npuShown++;lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
         target(N+i,lw,lh,luma);bind(luma,"image",0,textures[i]);GLES20.glUniform2f(luma.u("uStep"),1f/w,1f/h);draw(luma);lumaStamps[i]=stamps[i];
@@ -149,7 +173,7 @@ final class LiteInterpolator {
     }
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
         int tex=textures[selectedA];
-        if(phase>0f&&useNpu&&npuA==stamps[selectedA]&&npuB==stamps[selectedB]){tex=textures[NPU_OUTPUT];}
+        if(phase>0f&&useNpu&&npuA==stamps[selectedA]&&npuB==stamps[selectedB]){tex=textures[SYNTH];}
         else if(phase>0f&&selectedA!=selectedB&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR){
             if(flowA!=stamps[selectedA]||flowB!=stamps[selectedB])throw new IllegalStateException("FG flow does not belong to selected pair");
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Math.abs(synthPhase-phase)>.0001f){
@@ -183,7 +207,7 @@ final class LiteInterpolator {
     void release(){
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
         if(npu!=null){npu.close();npu=null;}
-        for(Program p:new Program[]{copy,luma,motion,refine,synth,output,resize})if(p!=null)p.delete();
+        for(Program p:new Program[]{copy,luma,motion,refine,synth,output,resize,staticGuard})if(p!=null)p.delete();
         GLES20.glDeleteTextures(TOTAL,textures,0);GLES20.glDeleteFramebuffers(TOTAL,fbos,0);reset();
     }
 }
