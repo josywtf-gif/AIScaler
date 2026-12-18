@@ -34,16 +34,16 @@ final class AIFrameGen {
         "#define FG_REFINE_PENALTY .00035\n"+
         "#define FG_REFINE_ERR_LOW .025\n"+
         "#define FG_REFINE_ERR_HIGH .12\n"+
-        "#define FG_RECIP_LOW 1.25\n"+
-        "#define FG_RECIP_HIGH 4.5\n"+
+        "#define FG_RECIP_LOW 1.5\n"+
+        "#define FG_RECIP_HIGH 4.0\n"+
         "#define FG_AGREE_LOW .06\n"+
         "#define FG_AGREE_HIGH .22\n"+
         "#define FG_STATIC_LOW .012\n"+
         "#define FG_STATIC_HIGH .055\n"+
-        "#define FG_MOVING_LOW .12\n"+
+        "#define FG_MOVING_LOW .45\n"+
         "#define FG_MOVING_HIGH .65\n"+
-        "#define FG_TRUST_LOW .12\n"+
-        "#define FG_TRUST_HIGH .55\n"+
+        "#define FG_TRUST_LOW .05\n"+
+        "#define FG_TRUST_HIGH .35\n"+
         "#define FG_DARK_LOW .06\n"+
         "#define FG_DARK_HIGH .18\n"+
         "#define FG_GUARD_COLS 12\n"+
@@ -51,12 +51,12 @@ final class AIFrameGen {
         "#define FG_GUARD_COLS_F 12.\n"+
         "#define FG_GUARD_ROWS_F 8.\n"+
         "#define FG_GUARD_SOURCE_LOSS 23.\n"+
-        "#define FG_GUARD_GENERATED_LOSS 12.\n"+
+        "#define FG_GUARD_GENERATED_LOSS 27.\n"+
         "#define FG_GUARD_RANGE_COUNT 30.\n"+
         "#define FG_GUARD_RANGE_MARGIN .12\n"+
         "#define FG_GUARD_RANGE_SOFT .08\n"+
-        "#define FG_FALLBACK_DIFF_LOW .06\n"+
-        "#define FG_FALLBACK_DIFF_HIGH .20\n"+
+        "#define FG_FALLBACK_PHASE_LOW .2\n"+
+        "#define FG_FALLBACK_PHASE_HIGH .8\n"+
         "#define FG_MOTION_GAIN_LOW .008\n"+
         "#define FG_MOTION_GAIN_HIGH .040\n"+
         "#define FG_TEMPORAL_WEIGHT .28\n"+
@@ -115,6 +115,9 @@ final class AIFrameGen {
         "gl_FragColor=vec4(d,good,1.);}";
     // Synthesize at source resolution first, then apply identical spatial
     // reconstruction to originals and generated frames on a stable texel grid.
+    // MOTION samples a(p-d) at anchor b(p): forward is A->B at B, backward B->A at A.
+    // For rightward translation dF=+d, dB=-d, pa=z-t*d and pb=z+(1-t)*d.
+    // The existing plus signs below are correct for these two oppositely signed fields.
     static final String SYNTH=GPU_PARAMETERS+"precision highp float;varying vec2 vUV;uniform sampler2D image,prevImage,uForward,uBackward;uniform vec2 uFlowStep;uniform float uPhase;"+
         "float diff(vec3 a,vec3 b){vec3 d=abs(a-b);return max(d.r,max(d.g,d.b));}"+
         "vec2 mv(vec3 m){return (m.rg*255.-128.)*.25*uFlowStep;}"+
@@ -132,8 +135,7 @@ final class AIFrameGen {
         "float staticMask=1.-smoothstep(FG_STATIC_LOW,FG_STATIC_HIGH,diff(old,now));"+
         "float moving=smoothstep(FG_MOVING_LOW,FG_MOVING_HIGH,max(length(mv(ma)/uFlowStep),length(mv(mb)/uFlowStep)));"+
         "float protect=1.-staticMask*moving;"+
-        "float blendSafe=1.-smoothstep(FG_FALLBACK_DIFF_LOW,FG_FALLBACK_DIFF_HIGH,diff(old,now));"+
-        "float fallbackPhase=mix(step(.5,t),t,blendSafe);vec3 fallback=mix(old,now,fallbackPhase);"+
+        "vec3 fallback=mix(old,now,smoothstep(FG_FALLBACK_PHASE_LOW,FG_FALLBACK_PHASE_HIGH,t));"+
         "vec3 warped=mix(ca,cb,t);"+
         "float weight=smoothstep(FG_TRUST_LOW,FG_TRUST_HIGH,trust)*protect;"+
         "float base=min(dot(old,vec3(.2126,.7152,.0722)),dot(now,vec3(.2126,.7152,.0722)));"+
