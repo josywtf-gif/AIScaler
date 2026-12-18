@@ -80,16 +80,36 @@ final class OriginalCadence {
         for(int i=0;i<frames;i++){int j=(oldest+i)%n;long s=stamps[j],d=Math.abs(s-target);
             if(d<best){best=d;nearest=j;}if(s<=target)left=j;else if(right<0)right=j;}
         if(target<=lastTime){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
-        long eps=Math.min(750_000L,slot/24);
+        // In a locked 2:1 stream, only originals and midpoints are valid
+        // samples of a regular pair. A broader monotonic selection window
+        // absorbs PLL drift without rendering two fractional images per pair.
+        if(locked){
+            long limit=slot*3/5,distance=Long.MAX_VALUE,chosen=Long.MIN_VALUE;int ca=-1,cb=-1;
+            for(int i=0;i<frames;i++){
+                int a=(oldest+i)%n;long s=stamps[a],d=Math.abs(s-target);
+                if(s>lastTime&&d<=limit&&d<distance){chosen=s;distance=d;ca=cb=a;}
+                if(i+1<frames){int b=(a+1)%n;long gap=stamps[b]-s;
+                    if(gap>=slot*1.72&&gap<=slot*2.28&&gap<=maxPair){
+                        long mid=s+gap/2;d=Math.abs(mid-target);
+                        if(mid>lastTime&&d<=limit&&d<distance){chosen=mid;distance=d;ca=a;cb=b;}
+                    }
+                }
+            }
+            if(ca>=0){if(ca==cb)out.original(ca,stamps,NONE);else out.set(ca,cb,.5f,chosen);return;}
+        }
+        long eps=Math.min(1_200_000L,slot/16);
         if(best<=eps&&stamps[nearest]>lastTime){out.original(nearest,stamps,NONE);return;}
         if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
         if(right<0){out.original(left,stamps,UNDERRUN);return;}
         long a=stamps[left],b=stamps[right],gap=b-a;
         if(gap<=0||gap>maxPair){out.original(left,stamps,PAIR_GAP);return;}
         if(nativeRate&&gap<=slot*1.08){out.original(stamps[nearest]>lastTime?nearest:right,stamps,NATIVE_RATE);return;}
-        long mid=a+gap/2;
-        if(locked&&gap>=slot*1.85&&gap<=slot*2.15&&Math.abs(target-mid)<=eps&&mid>lastTime){
-            out.set(left,right,.5f,mid);return;
+        // When the grid is late for a normal locked pair, hold its discrete
+        // midpoint instead of generating a second arbitrary phase.
+        if(locked&&gap>=slot*1.72&&gap<=slot*2.28){
+            long mid=a+gap/2;
+            if(mid>lastTime&&Math.abs(target-mid)<=slot){out.set(left,right,.5f,mid);return;}
+            out.original(left,stamps,UNDERRUN);return;
         }
         out.set(left,right,(float)((double)(target-a)/gap),target);
     }

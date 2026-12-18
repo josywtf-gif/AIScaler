@@ -93,8 +93,22 @@ public final class PairCadenceTest {
         require(c.reason==OriginalCadence.PAIR_GAP&&c.a==c.b,"no interpolation across real stall");
         System.out.println("Uniform runtime cadence passed");
     }
+    static void lockedRuntimeDrift(){
+        long[] ring=new long[AIFrameGen.RING];OriginalCadence.Choice c=new OriginalCadence.Choice();
+        long last=Long.MIN_VALUE;int cur=-1,n=0,src=0,original=0,synth=0;
+        for(int k=0;k<600;k++){
+            long target=k*SLOT+5*MS;
+            while(src*2*SLOT<=target+41*MS){cur=(cur+1)%ring.length;ring[cur]=src++*2*SLOT;n=Math.min(n+1,ring.length);}
+            OriginalCadence.selectUniform(ring,cur,n,target,SLOT,last,AIFrameGen.MAX_PAIR,true,false,c);
+            require(c.time>last,"locked drift no repeat "+k);
+            require(c.phase==0f||c.phase==.5f,"locked drift no fractional phase");
+            if(c.phase==0f)original++;else synth++;last=c.time;
+        }
+        require(original==300&&synth==300,"locked drift 30+30");
+    }
     public static void main(String[] args){
         uniformRuntime();
+        lockedRuntimeDrift();
         clockRegression();
         OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();
         for(int i=0;i<12;i++)grid.observe((i+i/3)*SLOT+5*MS,SLOT);
@@ -146,7 +160,7 @@ public final class PairCadenceTest {
         require(OriginalCadence.vsyncMissed(0,SLOT+500_000L,SLOT)==0,"no false missed VSYNC");
         runLongClock(33_250_000L);runLongClock(33_420_000L);
         for(int rate:new int[]{30,45,60}){runRate(rate,false);runRate(rate,true);}
-        require(!AIFrameGen.SYNTH.contains("useA")&&!AIFrameGen.SYNTH.contains("if(weight")&&AIFrameGen.SYNTH.contains("mix(baseA,baseB,t)")&&AIFrameGen.SYNTH.contains("mix(ca,cb,t)")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)"),"continuous synthesis without hard branch");
+        require(AIFrameGen.SYNTH.contains("confA")&&AIFrameGen.SYNTH.contains("confB")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)")&&!AIFrameGen.SYNTH.contains("useA"),"continuous independent directional synthesis");
         System.out.println("PairCadenceTest passed");
     }
 }
