@@ -13,24 +13,28 @@ final class AIQuality {
         "#define AQ_EDGE_COH_HIGH .65\n"+
         "#define AQ_CONTRAST_LOW .035\n"+
         "#define AQ_CONTRAST_HIGH .18\n"+
-        "#define AQ_TANGENT_RADIUS .72\n"+
-        "#define AQ_NORMAL_RADIUS .75\n"+
-        "#define AQ_CONTOUR_LOW .12\n"+
-        "#define AQ_CONTOUR_HIGH .88\n"+
+        "#define AQ_TANGENT_RADIUS .90\n"+
+        "#define AQ_NORMAL_RADIUS .90\n"+
+        "#define AQ_CONTOUR_LOW .18\n"+
+        "#define AQ_CONTOUR_HIGH .82\n"+
         "#define AQ_EDGE_FIT .30\n"+
         "#define AQ_AA_STRENGTH .32\n"+
         "#define AQ_CONTOUR_STRENGTH .92\n"+
-        "#define AQ_DETAIL_LIMIT .20\n"+
-        "#define AQ_FINE_GAIN 1.6\n"+
-        "#define AQ_FINE_MIX .25\n"+
-        "#define AQ_GAIN_BASE .55\n"+
-        "#define AQ_GAIN_MAX 1.65\n"+
+        "#define AQ_DETAIL_LIMIT .28\n"+
+        "#define AQ_FINE_GAIN 2.0\n"+
+        "#define AQ_FINE_MIX .35\n"+
+        "#define AQ_GAIN_BASE .70\n"+
+        "#define AQ_GAIN_MAX 2.2\n"+
         "#define AQ_EDGE_PROTECT .65\n"+
         "#define AQ_DETAIL_LOW .008\n"+
         "#define AQ_DETAIL_HIGH .045\n"+
-        "#define AQ_HALO_LIMIT .11\n"+
-        "#define AQ_HALO_RANGE .24\n"+
-        "#define AQ_HALO_FLOOR .015\n";
+        "#define AQ_HALO_LIMIT .14\n"+
+        "#define AQ_HALO_RANGE .30\n"+
+        "#define AQ_HALO_FLOOR .015\n"+
+        "#define AQ_LOB_BASE .58\n"+
+        "#define AQ_LOCAL_CONTRAST .35\n"+
+        "#define AQ_NOISE_LOW .0008\n"+
+        "#define AQ_NOISE_HIGH .006\n";
     // EASU adapted from AMD FidelityFX FSR 1 (MIT, 2021 Advanced Micro Devices).
     // See assets/third_party_licenses/amd-fsr1.txt. Explicit GLES2 texel fetches
     // replace textureGather. Local detail restoration is our own bounded filter.
@@ -55,7 +59,7 @@ final class AIQuality {
         "edgeSet(dir,edge,pp.x*pp.y,lum(g),lum(j),lum(k),lum(l),lum(oo));"+
         "float mag=dot(dir,dir);dir=mag<.00003?vec2(1.,0.):dir*inversesqrt(mag);"+
         "edge=clamp(.5*edge,0.,1.);edge*=edge;float stretch=1./max(abs(dir.x),abs(dir.y));"+
-        "vec2 scale=vec2(1.+(stretch-1.)*edge,1.-mix(AQ_EDGE_BASE,AQ_EDGE_MAX,q)*edge);float lob=.5-.29*edge;"+
+        "vec2 scale=vec2(1.+(stretch-1.)*edge,1.-mix(AQ_EDGE_BASE,AQ_EDGE_MAX,q)*edge);float lob=AQ_LOB_BASE-.29*edge;"+
         "vec3 sum=vec3(0.);float w=0.;"+
         "tap(sum,w,vec2(0.,-1.)-pp,dir,scale,lob,b);tap(sum,w,vec2(1.,-1.)-pp,dir,scale,lob,cc);"+
         "tap(sum,w,vec2(-1.,0.)-pp,dir,scale,lob,e);tap(sum,w,-pp,dir,scale,lob,f);"+
@@ -79,9 +83,15 @@ final class AIQuality {
         "float detail=clamp(lum(sr-surround),-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
         "float fine=lum(sr-.5*(along+across));"+
         "detail=mix(detail,clamp(fine*AQ_FINE_GAIN,-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT),AQ_FINE_MIX*q);"+
-        "float gain=(AQ_GAIN_BASE+AQ_GAIN_MAX*q)*(1.-AQ_EDGE_PROTECT*coherent)*smoothstep(AQ_DETAIL_LOW,AQ_DETAIL_HIGH,abs(detail));"+
+        // Suppress amplification of tiny tonal fluctuations, without hard thresholds.
+        // Reuse the existing neighborhood: no additional texture reads or GPU passes.
+        "float noiseGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast);"+
+        "float protection=1.-AQ_EDGE_PROTECT*coherent;"+
+        "float gain=(AQ_GAIN_BASE+AQ_GAIN_MAX*q)*protection*noiseGate*smoothstep(AQ_DETAIL_LOW,AQ_DETAIL_HIGH,abs(detail));"+
+        "float localDelta=clamp(lum(sr-surround),-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
+        "float localContrast=AQ_LOCAL_CONTRAST*localDelta*protection*noiseGate*smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,abs(localDelta));"+
         "vec3 margin=min(vec3(AQ_HALO_LIMIT),AQ_HALO_RANGE*(hi-lo)+vec3(AQ_HALO_FLOOR));"+
-        "vec3 enhanced=clamp(sr+vec3(detail*gain),lo-margin,hi+margin);"+
+        "vec3 enhanced=clamp(sr+vec3(detail*gain+localContrast),lo-margin,hi+margin);"+
         "result=mix(c,enhanced,q);}"+
         "return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
 }
