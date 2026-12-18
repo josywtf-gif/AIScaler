@@ -10,19 +10,20 @@ final class AIQuality {
         "#define AQ_EDGE_HIGH .16\n"+
         "#define AQ_NOISE_LOW .003\n"+
         "#define AQ_NOISE_HIGH .018\n"+
-        "#define AQ_NORMAL_RADIUS 1.00\n"+
-        "#define AQ_TANGENT_RADIUS 1.75\n"+
+        "#define AQ_NORMAL_RADIUS 1.05\n"+
+        "#define AQ_TANGENT_RADIUS 1.65\n"+
         "#define AQ_ISO_RADIUS 1.18\n"+
-        "#define AQ_AA_STRENGTH .80\n"+
-        "#define AQ_TEXTURE_AA .22\n"+
-        "#define AQ_GAIN_BASE .25\n"+
-        "#define AQ_GAIN_MAX 1.15\n"+
-        "#define AQ_DETAIL_LIMIT .065\n"+
-        "#define AQ_LOCAL_CONTRAST .18\n"+
-        "#define AQ_FINE_GAIN .55\n";
+        "#define AQ_AA_STRENGTH .76\n"+
+        "#define AQ_TEXTURE_AA .18\n"+
+        "#define AQ_GAIN_BASE .20\n"+
+        "#define AQ_GAIN_MAX .85\n"+
+        "#define AQ_DETAIL_LIMIT .045\n"+
+        "#define AQ_LOCAL_CONTRAST .12\n"+
+        "#define AQ_FINE_GAIN .35\n";
     // The 12-sample footprint was adapted from AMD FidelityFX FSR 1 (MIT, 2021
     // Advanced Micro Devices); see assets/third_party_licenses/amd-fsr1.txt.
     // Our positive reconstruction kernel and structure tensor avoid ringing.
+    // Balanced 1.5x visual target: reuse the 12 source taps for AA and detail.
     // No recurrent state, negative lobes, contrast extrapolation or extra pass.
     static final String SHADER=GPU_PARAMETERS+
         "float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}"+
@@ -46,7 +47,6 @@ final class AIQuality {
         "float coherent=smoothstep(.15,.80,coherence)*smoothstep(AQ_EDGE_LOW,AQ_EDGE_HIGH,sqrt(max(energy,0.)));"+
         "vec2 eigen=axis.x>=0.?vec2(anisotropy+axis.x,axis.y):vec2(axis.y,anisotropy-axis.x);"+
         "float norm=dot(eigen,eigen);vec2 normal=norm>1.e-14?eigen*inversesqrt(max(norm,1.e-14)):vec2(1.,0.);"+
-        "vec2 tangent=vec2(-normal.y,normal.x);"+
         "vec2 radii=mix(vec2(AQ_ISO_RADIUS),vec2(AQ_NORMAL_RADIUS,AQ_TANGENT_RADIUS),coherent);vec2 invRadius=1./radii;"+
         "vec3 sum=vec3(0.);float w=0.;"+
         "tap(sum,w,vec2(0.,-1.)-pp,normal,invRadius,b);tap(sum,w,vec2(1.,-1.)-pp,normal,invRadius,cc);"+
@@ -62,18 +62,18 @@ final class AIQuality {
         "vec3 range=allHi-allLo;float contrast=max(range.r,max(range.g,range.b));"+
         "float strong=smoothstep(AQ_EDGE_LOW,AQ_EDGE_HIGH,contrast);"+
         "vec3 reconstruction=clamp(sum/max(w,.0001),allLo,allHi);"+
-        "vec3 along=.5*(qualitySample(p+tangent*px*.85)+qualitySample(p-tangent*px*.85));"+
-        "vec3 across=.5*(qualitySample(p+normal*px*.42)+qualitySample(p-normal*px*.42));"+
-        "vec3 antialias=mix(reconstruction,mix(along,across,.30),coherent*.55);"+
+        // The anisotropic kernel already smooths along edges. Reuse it instead
+        // of four extra bilinear texture fetches per destination pixel.
+        "vec3 antialias=reconstruction;"+
         "float aa=mix(AQ_TEXTURE_AA,AQ_AA_STRENGTH,coherent)*strong;"+
         "vec3 sr=mix(c,antialias,aa);"+
         // Restore texture detail in two spatial bands; coherent silhouettes and
         // very strong discontinuities get predominantly directional AA.
         "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
         "float detail=lum(c-surround);"+
-        "float fine=lum(c-.5*(along+across));"+
-        "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.85*coherent)*(1.-.75*smoothstep(.28,.65,contrast));"+
-        "float detailGate=smoothstep(.002,.012,abs(detail)+abs(fine));"+
+        "float fine=lum(c-reconstruction);"+
+        "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.90*coherent)*(1.-.80*smoothstep(.25,.60,contrast));"+
+        "float detailGate=smoothstep(.004,.016,abs(detail)+abs(fine));"+
         "float delta=clamp((detail*(AQ_GAIN_BASE+AQ_GAIN_MAX*q+AQ_LOCAL_CONTRAST)+fine*AQ_FINE_GAIN*q)*textureGate*detailGate,-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
         // Allocate bounded luminance detail into the available RGB headroom.
         // Unlike a common RGB offset, one saturated channel cannot disable
