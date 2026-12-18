@@ -3,29 +3,50 @@ import android.content.SharedPreferences;
 
 final class ImageQuality {
     static final int MIN=0,MAX=5;
-    // Full RGB spatial reconstruction on the actual source texel grid.
-    // Level zero is the untouched hardware bilinear scaler.
+    // EASU adapted from AMD FidelityFX FSR 1 (MIT, 2021 Advanced Micro Devices).
+    // See assets/third_party_licenses/amd-fsr1.txt. Explicit GLES2 texel fetches
+    // replace textureGather. Local detail restoration is our own bounded filter.
     static final String SHADER=
         "float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}"+
-        "float cubic(float x){x=abs(x);if(x<1.)return 1.5*x*x*x-2.5*x*x+1.;if(x<2.)return -.5*x*x*x+2.5*x*x-4.*x+2.;return 0.;}"+
+        "void edgeSet(inout vec2 dir,inout float strength,float w,float a,float b,float c,float d,float e){"+
+        "vec2 g=vec2(d-b,e-a);dir+=g*w;"+
+        "vec2 m=max(abs(vec2(d-c,e-c)),abs(vec2(c-b,c-a)));"+
+        "vec2 l=clamp(abs(g)/max(m,vec2(.0001)),0.,1.);strength+=dot(l,l)*w;}"+
+        "void tap(inout vec3 sum,inout float weight,vec2 off,vec2 dir,vec2 scale,float lob,vec3 color){"+
+        "vec2 v=vec2(dot(off,dir),dot(off,vec2(-dir.y,dir.x)))*scale;"+
+        "float d=min(dot(v,v),1./lob);float a=.4*d-1.,b=lob*d-1.;"+
+        "float w=(1.5625*a*a-.5625)*b*b;sum+=color*w;weight+=w;}"+
         "vec3 enhance(vec3 c,vec3 center,vec2 p,vec2 px,float q,float sat){"+
         "vec3 result=c;q=clamp(q,0.,1.);"+
-        "if(q>0.){vec2 grid=p/px-.5,f=fract(grid),o=(floor(grid)+.5)*px;"+
-        "vec3 a=qualitySample(o),b=qualitySample(o+vec2(px.x,0.)),d=qualitySample(o+vec2(0.,px.y)),e=qualitySample(o+px);"+
-        "vec3 lo=min(min(a,b),min(d,e)),hi=max(max(a,b),max(d,e));"+
-        "vec2 grad=vec2(lum(b+e-a-d),lum(d+e-a-b));float contrast=length(grad);"+
-        "vec2 n=grad/max(contrast,.0001);float edge=smoothstep(.04,.40,contrast);"+
-        "vec3 sum=vec3(0.);float total=0.;"+
-        "for(int y=-1;y<=2;y++){for(int x=-1;x<=2;x++){vec2 off=vec2(float(x),float(y)),z=off-f;"+
-        "float w=cubic(z.x)*cubic(z.y);"+
-        "float crossEdge=abs(dot(z,n));w*=1.-.24*edge*smoothstep(.5,1.8,crossEdge);"+
-        "sum+=qualitySample(o+off*px)*w;total+=w;}}"+
-        "vec3 reconstructed=sum/max(total,.25);"+
-        "vec3 allowance=(hi-lo)*(.06*q);reconstructed=clamp(reconstructed,lo-allowance,hi+allowance);"+
-        "result=mix(c,reconstructed,q);}"+
+        "if(q>0.){vec2 grid=p/px-.5,pp=fract(grid),o=(floor(grid)+.5)*px;"+
+        "vec3 b=qualitySample(o+vec2(0.,-1.)*px),cc=qualitySample(o+vec2(1.,-1.)*px),e=qualitySample(o+vec2(-1.,0.)*px),f=qualitySample(o),g=qualitySample(o+vec2(1.,0.)*px),h=qualitySample(o+vec2(2.,0.)*px),i=qualitySample(o+vec2(-1.,1.)*px),j=qualitySample(o+vec2(0.,1.)*px),k=qualitySample(o+px),l=qualitySample(o+vec2(2.,1.)*px),n=qualitySample(o+vec2(0.,2.)*px),oo=qualitySample(o+vec2(1.,2.)*px);"+
+        "vec2 dir=vec2(0.);float edge=0.;"+
+        "edgeSet(dir,edge,(1.-pp.x)*(1.-pp.y),lum(b),lum(e),lum(f),lum(g),lum(j));"+
+        "edgeSet(dir,edge,pp.x*(1.-pp.y),lum(cc),lum(f),lum(g),lum(h),lum(k));"+
+        "edgeSet(dir,edge,(1.-pp.x)*pp.y,lum(f),lum(i),lum(j),lum(k),lum(n));"+
+        "edgeSet(dir,edge,pp.x*pp.y,lum(g),lum(j),lum(k),lum(l),lum(oo));"+
+        "float mag=dot(dir,dir);dir=mag<.00003?vec2(1.,0.):dir*inversesqrt(mag);"+
+        "edge=clamp(.5*edge,0.,1.);edge*=edge;float stretch=1./max(abs(dir.x),abs(dir.y));"+
+        "vec2 scale=vec2(1.+(stretch-1.)*edge,1.-.5*edge);float lob=.5-.29*edge;"+
+        "vec3 sum=vec3(0.);float w=0.;"+
+        "tap(sum,w,vec2(0.,-1.)-pp,dir,scale,lob,b);tap(sum,w,vec2(1.,-1.)-pp,dir,scale,lob,cc);"+
+        "tap(sum,w,vec2(-1.,0.)-pp,dir,scale,lob,e);tap(sum,w,-pp,dir,scale,lob,f);"+
+        "tap(sum,w,vec2(1.,0.)-pp,dir,scale,lob,g);tap(sum,w,vec2(2.,0.)-pp,dir,scale,lob,h);"+
+        "tap(sum,w,vec2(-1.,1.)-pp,dir,scale,lob,i);tap(sum,w,vec2(0.,1.)-pp,dir,scale,lob,j);"+
+        "tap(sum,w,vec2(1.,1.)-pp,dir,scale,lob,k);tap(sum,w,vec2(2.,1.)-pp,dir,scale,lob,l);"+
+        "tap(sum,w,vec2(0.,2.)-pp,dir,scale,lob,n);tap(sum,w,vec2(1.,2.)-pp,dir,scale,lob,oo);"+
+        "vec3 lo=min(min(f,g),min(j,k)),hi=max(max(f,g),max(j,k));"+
+        "vec3 sr=clamp(sum/max(w,.001),lo,hi);"+
+        "vec3 surround=.25*(mix(b,cc,pp.x)+mix(n,oo,pp.x)+mix(e,i,pp.y)+mix(h,l,pp.y));"+
+        "float contrast=max(max(hi.r-lo.r,hi.g-lo.g),hi.b-lo.b);"+
+        "float detail=clamp(lum(sr-surround),-.16,.16);"+
+        "float gain=(.35+.9*q)*(1.-.45*edge)*smoothstep(.012,.065,abs(detail));"+
+        "vec3 margin=min(vec3(.09),.18*(hi-lo)+vec3(.012));"+
+        "vec3 enhanced=clamp(sr+vec3(detail*gain),lo-margin,hi+margin);"+
+        "result=mix(c,enhanced,q);}"+
         "return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
     static int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
-    static float amount(SharedPreferences p){float q=(clamp(p.getInt("qualityLevel",MIN),MIN,MAX)-MIN)/(float)(MAX-MIN);return (float)Math.pow(q,.82);}
+    static float amount(SharedPreferences p){float q=(clamp(p.getInt("qualityLevel",MIN),MIN,MAX)-MIN)/(float)(MAX-MIN);return (float)Math.pow(q,.65);}
     static String levelLabel(int level){return level==0?"Выкл.":Integer.toString(level);}
     static float saturation(SharedPreferences p){return clamp(p.getInt("sat",100),0,200)/100f;}
 }

@@ -11,7 +11,7 @@ android {
         minSdk 29
         targetSdk 34
         versionCode = ciVersion
-        versionName '0.8.4'
+        versionName '0.8.5'
     }
     signingConfigs {
         fixedDebug {

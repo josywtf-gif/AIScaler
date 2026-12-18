@@ -13,7 +13,7 @@ final class LiteInterpolator {
         "float y(vec2 p){return dot(texture2D(image,p).rgb,vec3(.2126,.7152,.0722));}"+
         "void main(){vec2 s=uStep;float l=.25*(y(vUV+vec2(-s.x,-s.y))+y(vUV+vec2(s.x,-s.y))+y(vUV+vec2(-s.x,s.y))+y(vUV+s));gl_FragColor=vec4(l,l,l,1.);}";
     // Backward block matching anchored in the latest frame on quarter-resolution luminance.
-    // One vector per ~24x24 source pixels; static blocks skip the search.
+    // Coarse vectors at 24px, then refine at 12px with local quarter-pixel matching.
     private static final String MOTION="precision highp float;varying vec2 vUV;uniform sampler2D a,b;uniform vec2 uStep;"+
         "float e(vec2 p,vec2 d){return abs(texture2D(a,p-d*uStep).r-texture2D(b,p).r);}"+
         "float cost(vec2 d){vec2 s=uStep*2.;return .2*(e(vUV,d)+e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
@@ -27,6 +27,16 @@ final class LiteInterpolator {
         "good*=smoothstep(.003,.032,zero-err)*mix(.22,1.,smoothstep(.003,.035,alt-err));}"+
         "if(any(greaterThan(abs(best),vec2(14.5))))good*=.65;"+
         "gl_FragColor=vec4((best*4.+128.)/255.,good,1.);}";
+    private static final String REFINE="precision highp float;varying vec2 vUV;uniform sampler2D a,b,seed;uniform vec2 uStep;"+
+        "float err(vec2 p,vec2 d){return abs(texture2D(a,p-d*uStep).r-texture2D(b,p).r);}"+
+        "float cost(vec2 d){vec2 s=uStep;return .2*(err(vUV,d)+err(vUV+vec2(s.x,0.),d)+err(vUV-vec2(s.x,0.),d)+err(vUV+vec2(0.,s.y),d)+err(vUV-vec2(0.,s.y),d));}"+
+        "void main(){vec3 m=texture2D(seed,vUV).rgb;vec2 origin=(m.rg*255.-128.)*.25;vec2 best=origin;float v=cost(best);float zero=cost(vec2(0.));"+
+        "if(zero<v){best=vec2(0.);v=zero;}"+
+        "if(v>.009){for(int k=0;k<2;k++){float stepSize=k==0?1.:.25;vec2 center=best;"+
+        "for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){vec2 d=clamp(center+vec2(float(x),float(y))*stepSize,vec2(-15.),vec2(15.));float c=cost(d)+.0005*length(d-origin);if(c<v){v=c;best=d;}}}}}"+
+        "float residual=cost(best);float good=(1.-smoothstep(.025,.105,residual));"+
+        "if(length(best)>.5){good*=smoothstep(.003,.025,zero-residual)*mix(.45,1.,m.b);}"+
+        "gl_FragColor=vec4((best*4.+128.)/255.,good,1.);}";
     // Cheap low-resolution consistency pass. Do not mix opposite vectors at
     // occlusions; lower confidence when neighbors disagree instead.
     private static final String CONSISTENCY="precision highp float;varying vec2 vUV;uniform sampler2D image;uniform vec2 uStep;"+
@@ -35,31 +45,33 @@ final class LiteInterpolator {
         "float wl=compatible(c,l),wr=compatible(c,r),wt=compatible(c,t),wb=compatible(c,b);float sum=wl+wr+wt+wb;"+
         "vec2 d=(c.rg*4.+l.rg*wl+r.rg*wr+t.rg*wt+b.rg*wb)/(4.+sum);"+
         "gl_FragColor=vec4(d,c.b*mix(.40,1.,smoothstep(.45,2.7,sum)),1.);}";
-    // Interpolate between two known source frames using reciprocal optical flow.
-    // A and B are sampled at the same target time; inconsistent/occluded regions
-    // use the nearest real image rather than extrapolating or mixing unrelated pixels.
+    // True endpoints are presented intact. At the midpoint blend only mutually
+    // consistent warped pixels; use a stable real-frame fallback on occlusions.
     private static final String OUTPUT="precision highp float;varying vec2 vUV;uniform sampler2D image,prevImage,uForward,uBackward;uniform mat4 uMatrix;uniform vec2 uStep,uFlowStep;uniform float uQuality,uSat,uPhase;"+
         "float useB;vec3 qualitySample(vec2 p){if(useB>.5)return texture2D(image,p).rgb;return texture2D(prevImage,p).rgb;}"+
         ImageQuality.SHADER+
         "float diff(vec3 a,vec3 b){vec3 d=abs(a-b);return max(d.r,max(d.g,d.b));}"+
         "vec2 mv(vec3 m){return (m.rg*255.-128.)*.25*uFlowStep;}"+
         "float inside(vec2 p){return step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);}"+
-        "void main(){vec2 z=(uMatrix*vec4(vUV,0.,1.)).xy;float t=uPhase;useB=step(.5,t);vec2 p=z;"+
+        "void main(){vec2 z=(uMatrix*vec4(vUV,0.,1.)).xy;float t=uPhase;useB=t>.5?1.:0.;vec2 p=z;"+
         "if(t>.001&&t<.999){vec3 ma=texture2D(uBackward,z).rgb,mb=texture2D(uForward,z).rgb;"+
         "vec2 pa=z+mv(ma)*t,pb=z+mv(mb)*(1.-t);"+
         "ma=texture2D(uBackward,pa).rgb;mb=texture2D(uForward,pb).rgb;"+
         "pa=z+mv(ma)*t;pb=z+mv(mb)*(1.-t);"+
         "vec3 ca=texture2D(prevImage,pa).rgb,cb=texture2D(image,pb).rgb;"+
-        "float reciprocal=1.-smoothstep(1.,4.,length((mv(ma)+mv(mb))/uFlowStep));"+
-        "float trust=min(ma.b,mb.b)*reciprocal*(1.-smoothstep(.07,.22,diff(ca,cb)))*inside(pa)*inside(pb);"+
-        "float reliable=smoothstep(.25,.65,trust);p=mix(z,mix(pa,pb,useB),reliable);}"+
+        "float reciprocal=1.-smoothstep(.8,2.7,length((mv(ma)+mv(mb))/uFlowStep));"+
+        "float trust=min(ma.b,mb.b)*reciprocal*(1.-smoothstep(.045,.15,diff(ca,cb)))*inside(pa)*inside(pb);"+
+        "if(trust>.40){useB=t>.5?1.:0.;vec2 warped=mix(pa,pb,useB);vec3 c=mix(ca,cb,useB);"+
+        "vec3 sr=enhance(c,c,warped,uStep,uQuality,1.);vec3 blend=clamp(sr+mix(ca,cb,t)-c,0.,1.);"+
+        "gl_FragColor=vec4(clamp(mix(vec3(lum(blend)),blend,uSat),0.,1.),1.);return;}"+
+        "useB=t>.5?1.:0.;}"+
         "vec3 c=qualitySample(p);gl_FragColor=vec4(enhance(c,c,p,uStep,uQuality,uSat),1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private static final int RING=4;
-    private final int[] textures=new int[12],fbos=new int[12];
+    private final int[] textures=new int[14],fbos=new int[14];
     private final long[] stamps=new long[RING];
-    private Program copy,luma,motion,consistency,output;
-    private final int w,h,lw,lh,mw,mh;
+    private Program copy,luma,motion,refine,consistency,output;
+    private final int w,h,lw,lh,mw,mh,fw,fh;
     private int current=-1,frames,selectedA,selectedB,flowA=-1,flowB=-1;
     private long flowStampA=Long.MIN_VALUE,flowStampB=Long.MIN_VALUE,lastA=Long.MIN_VALUE,lastB=Long.MIN_VALUE;
     private float lastPhase=-1f;
@@ -72,18 +84,18 @@ final class LiteInterpolator {
         void delete(){GLES20.glDeleteProgram(id);}
     }
     LiteInterpolator(int width,int height){
-        w=width;h=height;lw=Math.max(1,(w+3)/4);lh=Math.max(1,(h+3)/4);mw=Math.max(1,(w+23)/24);mh=Math.max(1,(h+23)/24);
+        w=width;h=height;lw=Math.max(1,(w+3)/4);lh=Math.max(1,(h+3)/4);mw=Math.max(1,(w+23)/24);mh=Math.max(1,(h+23)/24);fw=Math.max(1,(w+11)/12);fh=Math.max(1,(h+11)/12);
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         try{
-            copy=new Program(COPY);luma=new Program(LUMA);motion=new Program(MOTION);consistency=new Program(CONSISTENCY);output=new Program(OUTPUT);
-            GLES20.glGenTextures(12,textures,0);GLES20.glGenFramebuffers(12,fbos,0);
-            for(int i=0;i<12;i++){
+            copy=new Program(COPY);luma=new Program(LUMA);motion=new Program(MOTION);refine=new Program(REFINE);consistency=new Program(CONSISTENCY);output=new Program(OUTPUT);
+            GLES20.glGenTextures(14,textures,0);GLES20.glGenFramebuffers(14,fbos,0);
+            for(int i=0;i<14;i++){
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,i<RING?w:i<2*RING?lw:mw,i<RING?h:i<2*RING?lh:mh,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,i<RING?w:i<2*RING?lw:i<10?mw:fw,i<RING?h:i<2*RING?lh:i<10?mh:fh,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbos[i]);
                 GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,textures[i],0);
                 if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Lite FG framebuffer");
@@ -103,7 +115,29 @@ final class LiteInterpolator {
             int err=GLES20.glGetError();if(err!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Lite FG GL "+err);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
     }
-    float select(long timestamp){
+    private int index(long stamp){
+        for(int i=0;i<frames;i++){int j=(current-i+RING)%RING;if(stamps[j]==stamp)return j;}return -1;
+    }
+    private float choose(int a,int b,float phase){
+        selectedA=a;selectedB=b;
+        changed=lastA!=stamps[a]||lastB!=stamps[b]||Math.abs(phase-lastPhase)>.001f;
+        return phase;
+    }
+    float select(long timestamp,boolean doubleCadence,boolean scheduled){
+        if(!scheduled&&lastPhase>=0f){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase);}
+        if(doubleCadence&&lastPhase>=0f){
+            int a=index(lastA),b=index(lastB);
+            if(a>=0&&b>=0&&timestamp-lastA<95_000_000L){
+                if(lastPhase>0f)return choose(b,b,0f);
+                if(a!=current){
+                    int next=(a+1)%RING;long gap=stamps[next]-stamps[a];
+                    if(gap>0&&gap<=85_000_000L)return choose(a,next,.5f);
+                    if(timestamp>=stamps[next])return choose(next,next,0f);
+                }
+                return choose(a,a,0f);
+            }
+        }
+        // Re-anchor only after an underrun/overrun or on a non-2x rate.
         int oldest=(current-frames+1+RING)%RING;selectedA=selectedB=oldest;float phase=0f;
         for(int i=1;i<frames;i++){
             int b=(oldest+i)%RING,a=(oldest+i-1)%RING;
@@ -112,7 +146,7 @@ final class LiteInterpolator {
             long gap=stamps[b]-stamps[a],offset=timestamp-stamps[a];
             if(gap<=0||gap>85_000_000L||offset<=2_500_000L||gap-offset<=2_500_000L){
                 selectedA=selectedB=offset*2<gap?a:b;
-            }else{selectedA=a;selectedB=b;phase=(float)((double)offset/gap);}
+            }else if(doubleCadence){int nearest=offset*2<gap?a:b;selectedA=selectedB=nearest;}else{selectedA=a;selectedB=b;phase=(float)((double)offset/gap);}
             break;
         }
         changed=lastA!=stamps[selectedA]||lastB!=stamps[selectedB]||Math.abs(phase-lastPhase)>.001f;
@@ -120,21 +154,22 @@ final class LiteInterpolator {
     }
     boolean changed(){return changed;}
     void presented(float phase){lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;}
-    private void flow(int a,int b,int raw,int filtered){
+    private void flow(int a,int b,int raw,int fine,int filtered){
         target(raw,mw,mh,motion);bind(motion,"a",0,textures[RING+a]);bind(motion,"b",1,textures[RING+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);draw(motion);
-        target(filtered,mw,mh,consistency);bind(consistency,"image",0,textures[raw]);GLES20.glUniform2f(consistency.u("uStep"),1f/mw,1f/mh);draw(consistency);
+        target(fine,fw,fh,refine);bind(refine,"a",0,textures[RING+a]);bind(refine,"b",1,textures[RING+b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);draw(refine);
+        target(filtered,fw,fh,consistency);bind(consistency,"image",0,textures[fine]);GLES20.glUniform2f(consistency.u("uStep"),1f/fw,1f/fh);draw(consistency);
     }
     void estimate(){
         if(selectedA==selectedB)return;
         if(flowA==selectedA&&flowB==selectedB&&flowStampA==stamps[selectedA]&&flowStampB==stamps[selectedB])return;
         try{
-            flow(selectedA,selectedB,8,10);flow(selectedB,selectedA,9,11);
+            flow(selectedA,selectedB,8,10,12);flow(selectedB,selectedA,9,11,13);
             flowA=selectedA;flowB=selectedB;flowStampA=stamps[selectedA];flowStampB=stamps[selectedB];
             int err=GLES20.glGetError();if(err!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Lite FG motion "+err);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
     }
     void render(float phase,float[] crop,float q,float s){
-        GLES20.glUseProgram(output.id);bind(output,"image",0,textures[selectedB]);bind(output,"prevImage",1,textures[selectedA]);bind(output,"uForward",2,textures[10]);bind(output,"uBackward",3,textures[11]);
+        GLES20.glUseProgram(output.id);bind(output,"image",0,textures[selectedB]);bind(output,"prevImage",1,textures[selectedA]);bind(output,"uForward",2,textures[12]);bind(output,"uBackward",3,textures[13]);
         GLES20.glUniform1f(output.u("uPhase"),phase);GLES20.glUniform2f(output.u("uFlowStep"),1f/lw,1f/lh);
         GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),1f/w,1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);
         draw(output);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
@@ -148,7 +183,7 @@ final class LiteInterpolator {
     }
     void release(){
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
-        for(Program p:new Program[]{copy,luma,motion,consistency,output})if(p!=null)p.delete();
-        GLES20.glDeleteTextures(12,textures,0);GLES20.glDeleteFramebuffers(12,fbos,0);reset();
+        for(Program p:new Program[]{copy,luma,motion,refine,consistency,output})if(p!=null)p.delete();
+        GLES20.glDeleteTextures(14,textures,0);GLES20.glDeleteFramebuffers(14,fbos,0);reset();
     }
 }
