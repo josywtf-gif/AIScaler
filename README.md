@@ -1,6 +1,11 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.17 — refined spatial quality
+- Refine subpixel directional reconstruction and selectively smooth coherent contours while preserving texture detail. Clamp reconstruction to the enclosing source cell and apply bounded common RGB luminance offsets to avoid sharpening-induced hue changes and overshoot.
+- Reuse the same 12 source taps (plus the existing center sample); precompute the elliptical metric and remove the outer RGB envelope reduction. No additional GPU passes, buffers, capture changes or frame synthesis changes. Spatial quality slider remains Off/1–5. Saturation is independent.
+- Policy/math tests cover sampling footprint, positive weights, local bounds and chroma differences. Actual 1080p-like appearance, GPU timing and thermal behavior need device testing.
+
 ## 0.9.11 — uniform temporal resampling
 - Replace nearest-original and special 2x scheduling with a fixed output grid. At stable 30 to 60: one original plus a midpoint. At stable 45 to 60: one aligned original plus three phase-correct samples (.75, .50, .25) per four output slots. Exact timestamp alignment takes priority over displaying every original.
 - Capture may occur between scheduled output slots without advancing playout. Start after a bounded lookahead, hold on missing future samples and do not synthesize across invalid gaps. Five original buffers. Full displacement for reliable correspondence; blend only mutually aligned samples with small RGB residual. Ambiguous motion still requires fallback.

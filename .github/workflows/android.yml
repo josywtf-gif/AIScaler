@@ -50,7 +50,7 @@ jobs:
       - run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
           grep -qi '0406a67b6cfcf299a3809e5745d88fb0598886291004236d01f3ead19f604264' cert.txt
-          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.16-build.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "AIScaler-0.9.17-build.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: AIScaler-build-${{ github.run_number }}
@@ -64,7 +64,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.16 / $TAG" --notes "Balanced 1080p-oriented single-pass spatial quality, 12-tap shared reconstruction and detail, no additional buffers; frame generation unchanged."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler 0.9.17 / $TAG" --notes "Refined subpixel directional AA, adaptive bounded luminance detail and optimized 12-tap metric; no additional buffers or passes. Frame synthesis unchanged."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'
