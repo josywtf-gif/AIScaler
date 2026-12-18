@@ -53,7 +53,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private static final String VERTEX="attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     static final String FRAGMENT=
         "#extension GL_OES_EGL_image_external : require\n"+
-        "precision highp float; varying vec2 vUV; uniform samplerExternalOES image; uniform mat4 uMatrix,uCrop; uniform vec2 uStep; uniform float uQuality,uSat;"+
+        "precision highp float; varying vec2 vUV; uniform highp samplerExternalOES image; uniform mat4 uMatrix,uCrop; uniform vec2 uStep; uniform float uQuality,uSat;"+
         "vec3 qualitySample(vec2 p){vec2 z=(uMatrix*vec4(p,0.,1.)).xy;return texture2D(image,z).rgb;}"+
         ImageQuality.SHADER+
         "void main(){vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;vec3 c=qualitySample(p);if(uQuality<=0.&&abs(uSat-1.)<.0001){gl_FragColor=vec4(c,1.);return;}gl_FragColor=vec4(enhance(c,c,p,uStep,uQuality,uSat),1.);}";

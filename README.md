@@ -1,6 +1,11 @@
 # AIScaler
 Offline-first Android spatial upscaling project, Adreno-first; no MediaProjection or root requirement.
 
+## 0.9.10 — single-reference frame generation
+- Remove unaligned RGB cross-fade from synthetic frames. Use one temporal reference per output phase; apply displacement only when bidirectional flow, local patch agreement and improvement over zero motion support it. Uncertain motion preserves source texture detail rather than blending two different surfaces. May trade some motion smoothness for stability in ambiguous regions.
+- Exact nearest-neighbor copy for uncropped RGBA frames into the ring, restore linear filtering after copy; highp sampler declarations; neutral quality bypass in FG output.
+- Existing RGBA/SurfaceTexture selection, direct output, timing and UI unchanged. Test actual GPU behavior and frame pacing on device.
+
 ## 0.9.9 — alternative RGBA capture
 - Settings > RGBA capture (test) uses ImageReader RGBA8888 and a 2D texture instead of SurfaceTexture/external OES. Explicit row stride, crop and vertical orientation. Latest image only, closed after synchronous client-buffer upload. Works with existing frame generation, crop and spatial enhancement. CPU upload is a diagnostic tradeoff, not a zero-copy solution. Default remains existing capture; direct output still takes priority. Restart the game session to change backend.
 - Explicit RGBX8888 output holder and 8-bit RGB EGL config for both GL input paths; source resize replaces the fixed-size reader and releases the old one after the virtual display is reconfigured. GPU synthesis shaders unchanged. Hardware testing required.
