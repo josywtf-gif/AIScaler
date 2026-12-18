@@ -119,7 +119,6 @@ final class Ui {
         space(controls,10);LinearLayout info=card(controls,12);
         TextView heading=text(c,"Виртуальный экран → вывод",12,MUTED);heading.setGravity(Gravity.CENTER);info.addView(heading);space(info,6);
         TextView resolution=heading(c,"",19);resolution.setGravity(Gravity.CENTER);info.addView(resolution);space(info,6);
-        TextView details=text(c,"",12,MUTED);details.setGravity(Gravity.CENTER);info.addView(details);
         TextView note=text(c,"",11,MUTED);note.setGravity(Gravity.CENTER);info.addView(note);
         Runnable refresh=()->{
             android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
@@ -128,8 +127,6 @@ final class Ui {
             int[] planned=AIRenderScale.size(dw,dh,metrics.densityDpi,p,direct);
             int sw=actual==null?planned[0]:actual[0],sh=actual==null?planned[1]:actual[1];
             resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
-            double savings=100*(1-(double)sw*sh/Math.max(1.,(double)dw*dh));
-            details.setText(String.format(java.util.Locale.forLanguageTag("ru"),"Сокращение числа пикселей: %.1f%%",Math.max(0,savings)));
             note.setText(actual==null?"Расчёт до запуска игры":actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":actual[8]==0?"Размер не подтверждён Android":actual[6]!=sw||actual[7]!=sh?"Android: "+actual[6]+"×"+actual[7]+" (не совпадает)":"Размер подтверждён Android");
         };
         Runnable sync=()->{int mode=AIRenderScale.mode(p);for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==mode&&group.getCheckedRadioButtonId()!=ids[i])group.check(ids[i]);int visibility=AIRenderScale.enabled(p)?View.VISIBLE:View.GONE;if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);refresh.run();};

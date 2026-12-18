@@ -21,11 +21,14 @@ package com.josywtf.aiscaler;
 
 // Profile geometry and both FSR1 shader kernels are deliberately kept here.
 final class AIUpscaleConfig {
-    static final int DEFAULT_MODE=67;
-    static final int[] MODES={83,75,67,60,50};
-    static final String[] LABELS={"Качество · 83%","Баланс · 75%","Производительность · 67%","Экономия · 60%","Максимальная экономия · 50%"};
+    static final int DEFAULT_MODE=50;
+    static final int[] MODES={70,60,50,40};
+    static final String[] LABELS={"Качество","Баланс","Производительность","Максимальная производительность"};
     static final float RCAS_MAX_STRENGTH=1f;
-    static double ratio(int mode){return mode==83?5.0/6:mode==75?.75:mode==60?.60:mode==50?.50:2.0/3;}
+    static int normalize(int mode){
+        switch(mode){case 83:case 75:case 67:case 70:return 70;case 60:case 50:case 40:return mode;default:return DEFAULT_MODE;}
+    }
+    static double ratio(int mode){return normalize(mode)/100.0;}
     static int[] size(int width,int height,int density,boolean enabled,int mode){
         width=Math.max(1,width);height=Math.max(1,height);
         double cap=Math.min(1.0,Math.min(1440.0/Math.min(width,height),2560.0/Math.max(width,height)));
