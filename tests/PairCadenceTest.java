@@ -31,6 +31,24 @@ public final class PairCadenceTest {
         if(rate==60)require(real==600&&synth==0,"native 60");
         System.out.println(rate+" -> 60 real="+real+" synth="+synth+" repeats="+repeat+" jitter="+jitter);
     }
+    static void runLongClock(long sourceStep){
+        long[] ring=new long[AIFrameGen.RING];OriginalCadence.Choice c=new OriginalCadence.Choice();
+        long delay=OriginalCadence.delay(sourceStep,SLOT),anchor=0,offset=0,last=Long.MIN_VALUE,src=0;int cur=-1,n=0,rebases=0,synth=0;
+        for(int k=0;k<36_000;k++){
+            long grid=delay+k*SLOT;boolean fresh=false;
+            while(src*sourceStep<=grid){cur=(cur+1)%ring.length;ring[cur]=src++*sourceStep;n=Math.min(n+1,ring.length);fresh=true;}
+            long target=grid-anchor-delay+offset,bounded=OriginalCadence.liveTarget(target,ring[cur],delay,SLOT,fresh);
+            if(bounded!=target){anchor=grid-delay-bounded;offset=0;target=bounded;rebases++;}
+            OriginalCadence.select(ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(sourceStep,SLOT,true),true,c);
+            require(c.reason!=OriginalCadence.RING_OVERRUN,"no long-run ring overrun");
+            require(c.time>=last,"no long-run rewind");
+            if(c.phase>0)synth++;
+            long correction=c.reason==OriginalCadence.NONE?OriginalCadence.phaseCorrection(c.time-target,SLOT):0;
+            offset=OriginalCadence.phaseOffset(offset,correction,SLOT);last=c.time;
+        }
+        require(synth>12000,"long-run generation survives clock drift");
+        System.out.println("10min source period="+sourceStep+" synth="+synth+" rebases="+rebases);
+    }
     public static void main(String[] args){
         OriginalCadence.Choice c=new OriginalCadence.Choice();
         long[] s={0,22_222_222L,44_444_444L,66_666_667L};
@@ -53,6 +71,10 @@ public final class PairCadenceTest {
         OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,c);phase(c,.5f,"2:1 snap midpoint");
         require(Math.abs(OriginalCadence.phaseCorrection(6*MS,SLOT))<=SLOT/32,"bounded phase correction");
         OriginalCadence.select(s,3,4,52*MS,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,false,c);require(Math.abs(c.phase-.5f)>.01f,"non-2:1 preserves exact phase");
+        require(OriginalCadence.missedSlots(100*MS,116*MS,SLOT)==1,"missed slot honors early pulse tolerance");
+        require(OriginalCadence.phaseOffset(SLOT,0,SLOT)==SLOT/2,"total phase offset bounded");
+        require(OriginalCadence.liveTarget(0,200*MS,41*MS,SLOT)>159*MS,"rebase stale timeline");
+        runLongClock(33_250_000L);runLongClock(33_420_000L);
         for(int rate:new int[]{30,45,60}){runRate(rate,false);runRate(rate,true);}
         require(!AIFrameGen.SYNTH.contains("useA")&&!AIFrameGen.SYNTH.contains("if(weight")&&AIFrameGen.SYNTH.contains("mix(baseA,baseB,t)")&&AIFrameGen.SYNTH.contains("mix(ca,cb,t)")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)"),"continuous synthesis without hard branch");
         System.out.println("PairCadenceTest passed");

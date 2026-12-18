@@ -13,7 +13,7 @@ final class OriginalCadence {
         return Math.max(AIFrameGen.MIN_DELAY,Math.min(AIFrameGen.MAX_DELAY,
             Math.max(slot,(long)period)+Math.min(8_000_000L,slot/2)));
     }
-    static long missedSlots(long due,long tick,long slot){return Math.max(0L,tick-due)/slot;}
+    static long missedSlots(long due,long tick,long slot){return Math.max(0L,tick-due+AIFrameGen.PULSE_TOLERANCE)/slot;}
     static long nextDue(long due,long tick,long slot){return due==0?tick+slot:due+(missedSlots(due,tick,slot)+1)*slot;}
     static long pairLimit(double period,long slot){return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));}
     static boolean doubleRate(double period,long slot){return doubleRate(period,slot,false);}
@@ -27,6 +27,15 @@ final class OriginalCadence {
         // A 30fps producer can deliver 50/16ms intervals while averaging 30fps.
         // Allow one extra VSync of jitter, still capped at the existing 55ms safety bound.
         return locked?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
+    }
+    // The display grid is independent from source-phase corrections. Limit the
+    // total phase offset, not just the size of one correction.
+    static long phaseOffset(long offset,long correction,long slot){return Math.max(-slot/2,Math.min(slot/2,offset+correction));}
+    // Never let a slow source clock/PLL consume the entire five-frame ring.
+    // Re-anchor toward the live pair; the caller retains monotonic presentation.
+    static long liveTarget(long target,long latest,long delay,long slot,boolean fresh){
+        if(target<latest-delay||fresh&&target>latest+slot)return latest-delay+slot/2;
+        return target;
     }
     static long phaseCorrection(long error,long slot){return Math.max(-slot/32,Math.min(slot/32,error/4));}
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,Choice out){
