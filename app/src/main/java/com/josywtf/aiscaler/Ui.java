@@ -87,8 +87,7 @@ final class Ui {
     }
     static void generation(LinearLayout l){
         l.addView(text(l.getContext(),"LSFG 3.1 • Vulkan. Требуется Lossless.dll.",12,MUTED));space(l,8);
-        options(l,"Множитель FPS","frameMode",0,new int[]{0,2,3,4},new String[]{"Выкл.","×2","×3","×4"});space(l,10);
-        options(l,"Фиксированная цель","frameMode",0,new int[]{60,120},new String[]{"60 FPS","120 FPS"});space(l,8);
+        options(l,"Генерация кадров","frameMode",0,new int[]{0,2,60},new String[]{"Выкл.","×2","60"});space(l,8);
         switchSetting(l,"Статистика FPS","fpsHud");
     }
     static void filters(LinearLayout l){

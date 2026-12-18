@@ -25,7 +25,20 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
     private LsfgInterpolator interpolation;private int lastMode,lastTarget,slots=1,lastSlot=-1;private long pairStart,sourceId,lastOriginal=-1,submittedId=-1,previousSubmitted=-1,desiredSince;private int pendingMultiplier;private boolean pairValid;private int batchSlots,batchSlot;private long batchId,clockDue;private double period=33_333_333.;private final FrameGeneration.Cadence cadence=new FrameGeneration.Cadence();
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed;private volatile int displayCap=60;private volatile boolean generationFault;
-    boolean needsPulse(long now){return true;}
+    private final AtomicBoolean workerWake=new AtomicBoolean();
+    private boolean generationPaused,bypass;private int bypassSamples;
+    boolean needsPulse(long now){
+        return now+2_000_000L>=nextAllowed&&(pending.get()||workerWake.get()||now+2_000_000L>=nextDue);
+    }
+    // These are GL-thread events, before pausing and after resuming GLSurfaceView.
+    void pauseGeneration(){generationPaused=true;resetGeneration();}
+    void resumeGeneration(){generationPaused=false;nextAllowed=0;view.requestRender();}
+    private void resetGeneration(){
+        if(interpolation!=null){interpolation.release();interpolation=null;}
+        batchSlots=batchSlot=0;clockDue=0;submittedId=previousSubmitted=-1;pairValid=false;
+        cadence.reset();nextDue=Long.MAX_VALUE;nextAllowed=0;lastSlot=-1;workerWake.set(false);
+        bypass=false;bypassSamples=0;
+    }
     void displayCap(int cap){displayCap=Math.max(1,cap);}
     private static final String VERTEX="attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     static final String FRAGMENT=
@@ -59,12 +72,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         try{
             long now=System.nanoTime();boolean fresh=false;long oldTimestamp=lastTimestamp;
             int requested=FrameGeneration.mode(prefs);if(requested==0)generationFault=false;
-            int mode=generationFault?0:requested;
+            int mode=generationFault||generationPaused?0:requested;
             int cap=FrameGeneration.cap(mode,displayCap);
             if(mode!=lastMode||cap!=lastTarget){
-                if(interpolation!=null){interpolation.release();interpolation=null;}
-                batchSlots=batchSlot=0;clockDue=0;lastMode=mode;lastTarget=cap;submittedId=previousSubmitted=-1;pairValid=false;cadence.reset();nextDue=Long.MAX_VALUE;nextAllowed=0;lastSlot=-1;
+                resetGeneration();lastMode=mode;lastTarget=cap;
             }
+            workerWake.set(false);nextDue=Long.MAX_VALUE;
+            nextAllowed=mode>0?now+1_000_000_000L/cap:0;
             if(pending.getAndSet(false)){texture.updateTexImage();texture.getTransformMatrix(matrix);long ts=texture.getTimestamp();if(ts!=lastTimestamp){
                 lastTimestamp=ts;sourceId++;count++;fresh=true;
                 if(first){long delta=ts-oldTimestamp;if(delta>=6_000_000L&&delta<=150_000_000L){period=period*.65+delta*.35;}else if(delta>150_000_000L||delta<=0){pairValid=false;previousSubmitted=-1;period=33_333_333.;cadence.reset();}}
@@ -87,7 +101,18 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             cropTransform[0]=c.width();cropTransform[5]=c.height();cropTransform[12]=c.left;cropTransform[13]=1f-c.bottom;
             android.opengl.Matrix.multiplyMM(drawMatrix,0,matrix,0,cropTransform,0);
             android.graphics.Rect r=fit(outW,outH,sourceWidth,sourceHeight,stretch);
-            if(mode>0){
+            // When the source already reaches the output cap, interpolation cannot
+            // add useful frames. Hysteresis avoids repeatedly rebuilding Vulkan.
+            if(mode>0&&fresh){
+                double ratio=period*cap/1_000_000_000.0;
+                boolean change=bypass?ratio>1.18:ratio<1.08;
+                bypassSamples=change?bypassSamples+1:0;
+                if(bypassSamples>=(bypass?6:12)){
+                    boolean next=!bypass;resetGeneration();bypass=next;
+                    nextAllowed=now+1_000_000_000L/cap;
+                }
+            }
+            if(mode>0&&!bypass){
                 try{
                     if(!LosslessFile.present(view.getContext()))throw new IllegalStateException("Добавьте Lossless.dll в настройках");
                     int desired=FrameGeneration.nativeMultiplier(mode,period,cap);
@@ -96,25 +121,25 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         interpolation.release();interpolation=null;previousSubmitted=-1;batchSlots=batchSlot=0;clockDue=0;
                     }
                     if(interpolation==null){
-                        interpolation=new LsfgInterpolator(()->{});
-                        interpolation.ensure(LosslessFile.file(view.getContext()).getAbsolutePath(),sourceWidth,sourceHeight,desired);
-                        submittedId=previousSubmitted=-1;pairValid=false;lastSlot=-1;
+                        LsfgInterpolator candidate=new LsfgInterpolator(()->workerWake.set(true));
+                        if(candidate.ensure(LosslessFile.file(view.getContext()).getAbsolutePath(),sourceWidth,sourceHeight,desired)){
+                            interpolation=candidate;submittedId=previousSubmitted=-1;pairValid=false;lastSlot=-1;
+                        }else nextDue=now+33_000_000L; // old context is still retiring; show original
                     }
+                    if(interpolation!=null){
                     interpolation.check(System.nanoTime());
                     int state=interpolation.phase();
                     float q=ImageQuality.amount(prefs),s=ImageQuality.saturation(prefs);
-                    if(state==3&&batchSlot>=batchSlots){
-                        if(interpolation.ready()&&slots>1){
-                            interpolation.snapshot();batchSlots=slots;batchSlot=0;batchId=submittedId;
-                        }else{
-                            interpolation.snapshot();batchSlots=1;batchSlot=0;batchId=submittedId;
-                        }
+                    if(state==3&&batchSlot>=batchSlots&&(batchSlots==0||now+2_000_000L>=clockDue)){
+                        batchSlots=interpolation.ready()&&slots>1?slots:1;
+                        interpolation.snapshot(batchSlots);batchSlot=0;batchId=submittedId;
                         interpolation.consume();state=1;
                     }
                     if(state==1&&sourceId!=submittedId){
                         slots=Math.min(interpolation.multiplier(),cadence.slots(mode,period,cap));
                         interpolation.capture(tex,matrix);submittedId=sourceId;state=2;
                     }
+                    if(state==0||state==2)nextDue=interpolation.deadline();
                     if(batchSlots>0){
                         long interval=Math.max(1_000_000_000L/cap,(long)(period/batchSlots));
                         if(clockDue==0||now-clockDue>interval*2)clockDue=now;
@@ -122,9 +147,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                             batchSlot++;clockDue+=interval;outputCount++;
                             if(batchSlot<batchSlots)generatedCount++;else lastOriginal=batchId;
                         }
+                        if(batchSlot<batchSlots)nextDue=Math.min(nextDue,clockDue);
+                        else if(interpolation.phase()==3)nextDue=Math.max(now,clockDue);
                         GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
                         interpolation.renderBatch(Math.max(1,batchSlot),batchSlots,cropTransform,q,s);
                         report();return;
+                    }
                     }
                 }catch(RuntimeException|LinkageError e){
                     generationFault=true;if(interpolation!=null){interpolation.release();interpolation=null;}

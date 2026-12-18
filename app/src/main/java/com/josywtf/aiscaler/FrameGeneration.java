@@ -3,10 +3,11 @@ import android.content.SharedPreferences;
 
 final class FrameGeneration {
     static int mode(SharedPreferences p){
-        int v=p.getInt("frameMode",0);
-        return (v>=2&&v<=4)||v==60||v==120?v:0;
+        return normalize(p.getInt("frameMode",0));
     }
-    static boolean fixed(int mode){return mode==60||mode==120;}
+    // Preserve a useful setting when upgrading from the removed modes.
+    static int normalize(int v){return v==2||v==3||v==4?2:v==60||v==120?60:0;}
+    static boolean fixed(int mode){return mode==60;}
     static int cap(int mode,int displayHz){return Math.max(1,fixed(mode)?Math.min(mode,displayHz):displayHz);}
     static int nativeMultiplier(int mode,double period,int cap){if(!fixed(mode))return Math.max(2,Math.min(4,mode));
         double ratio=period*cap/1_000_000_000.0;

@@ -63,3 +63,8 @@ Build: run `bash scripts/fetch-lsfg.sh`, install Android NDK 28.2.13676358 and C
 Stretch detects stable embedded black borders and maps touches to the cropped source.
 
 0.7.5 moves Vulkan init, generation and teardown off the display thread; an EGL fence hands completed source writes to the worker. Late pairs are discarded rather than interrupting the original game output. The border detector samples a larger image, recognizes dark transition pixels, and crops at presentation so border changes no longer recreate the Vulkan context. The app defaults to stretch (one-time migration), which remains user-toggleable. The monochrome edge-to-edge main screen uses a translucent gradient header and system bar insets.
+
+## 0.7.7 — LSFG lifecycle and efficiency
+- One selector: Off / 2x / 60 FPS. Saved 3x/4x settings migrate to 2x; 120 FPS migrates to 60 FPS. 60 remains a target, not a guarantee; it may internally select more than two slots for low source FPS.
+- The exclusive LSFG reservation is held until native destruction completes. Pause/exit releases generation before GL pauses, and a new session displays originals while waiting for the old one to retire.
+- Render on pending source, completed work or a presentation deadline rather than every VSync. Bypass interpolation when the source already meets the output cap, with hysteresis. Copy only presented frames and synchronize via the existing input EGL fence instead of a per-batch glFinish. Actual thermal and FPS gains require hardware tests.
