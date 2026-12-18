@@ -32,6 +32,24 @@ final class OriginalCadence {
             return locked;
         }
     }
+    // Quantized 45fps producer PTS share a 60Hz lattice. True evenly
+    // spaced 45fps has rotating residuals and retains exact interpolation.
+    static final class GridPhase {
+        private final double[] x=new double[12],y=new double[12];private int size,index;private double sx,sy;
+        void reset(){size=index=0;sx=sy=0;}
+        void observe(long pts,long slot){if(slot<=0)return;double a=2*Math.PI*Math.floorMod(pts,slot)/(double)slot;
+            if(size==x.length){sx-=x[index];sy-=y[index];}else size++;
+            x[index]=Math.cos(a);y[index]=Math.sin(a);sx+=x[index];sy+=y[index];index=(index+1)%x.length;}
+        boolean aligned(){return size>=8&&Math.hypot(sx,sy)/size>=.94;}
+        long offset(long target,long old,long slot){
+            long desired=0;if(aligned()){
+                double mean=Math.atan2(sy,sx)*slot/(2*Math.PI);
+                desired=Math.round(mean-Math.floorMod(target,slot));
+                desired=Math.floorMod(desired+slot/2,slot)-slot/2;
+            }
+            long step=Math.max(1,slot/16);return Math.max(-slot/2,Math.min(slot/2,old+Math.max(-step,Math.min(step,desired-old))));
+        }
+    }
     static boolean nativeRate(double period,long slot){return period<=slot*1.10;}
     static long liveDelay(double period,long slot){
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
@@ -83,6 +101,9 @@ final class OriginalCadence {
         select(stamps,current,frames,target,slot,lastTime,maxPair,locked,true,out);
     }
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
+        select(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,false,out);
+    }
+    static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,boolean gridAligned,Choice out){
         int n=stamps.length,oldest=(current-frames+1+n)%n;
         long t=Math.max(target,lastTime);
         int left=-1,right=-1,nearest=oldest;long best=Long.MAX_VALUE;
@@ -108,7 +129,7 @@ final class OriginalCadence {
             }
         }
         // Snap only sub-millisecond timestamp noise outside the locked cadence.
-        long epsilon=locked?Math.min(6_000_000L,slot*3/8):Math.min(750_000L,slot/24);
+        long epsilon=locked?Math.min(6_000_000L,slot*3/8):gridAligned?Math.min(2_000_000L,slot/8):Math.min(750_000L,slot/24);
         if(best<=epsilon&&stamps[nearest]>=lastTime){out.original(nearest,stamps,NONE);return;}
         if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
         if(right<0){out.original(left,stamps,UNDERRUN);return;}

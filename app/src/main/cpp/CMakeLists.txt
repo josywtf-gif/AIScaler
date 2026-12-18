@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(aiscaler_gpu LANGUAGES CXX)
+add_library(aiscaler_gpu SHARED gpu.cpp)
+target_compile_features(aiscaler_gpu PRIVATE cxx_std_17)
+target_link_libraries(aiscaler_gpu PRIVATE android EGL GLESv3)

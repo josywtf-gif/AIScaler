@@ -5,7 +5,7 @@ import android.os.Handler;
 /** Shared ES3 upload context: worker writes, renderer reads completed textures only. */
 final class AsyncRgbaUpload {
     private static final int FREE=0,WRITING=1,READY=2,ACTIVE=3,RETIRING=4;
-    private static final class Slot {int tex,state;long fence,at,stamp,arrival,readyAt;final float[] matrix=new float[16];}
+    private static final class Slot {int tex,state;long fence,at,stamp,arrival,readyAt;final float[] matrix=new float[16];final android.media.Image[] retained=new android.media.Image[1];}
     private final Slot[] slots={new Slot(),new Slot(),new Slot()};
     private final RgbaCapture source;
     private final Handler handler;
@@ -62,7 +62,7 @@ final class AsyncRgbaUpload {
                 int status=GLES30.glClientWaitSync(s.fence,0,0);
                 if(status==GLES30.GL_WAIT_FAILED)throw new IllegalStateException("shared fence wait failed");
                 if(status!=GLES30.GL_ALREADY_SIGNALED&&status!=GLES30.GL_CONDITION_SATISFIED){poll=true;continue;}
-                GLES30.glDeleteSync(s.fence);s.fence=0;long elapsed=System.nanoTime()-s.at;
+                GLES30.glDeleteSync(s.fence);s.fence=0;if(st==WRITING)releaseImage(s);long elapsed=System.nanoTime()-s.at;
                 synchronized(this){
                     if(st==WRITING){
                         fenceMax=Math.max(fenceMax,elapsed);uploadAges[uploadAgeCount++%uploadAges.length]=elapsed;completed++;
@@ -76,7 +76,7 @@ final class AsyncRgbaUpload {
                 Slot free=null;
                 synchronized(this){for(Slot s:slots)if(s.state==FREE){free=s;s.state=WRITING;break;}if(free==null)starved++;}
                 if(free!=null){
-                    long stamp=source.uploadLatest(free.tex,free.matrix);
+                    long stamp=source.uploadLatest(free.tex,free.matrix,free.retained);
                     if(stamp==Long.MIN_VALUE){synchronized(this){free.state=FREE;}}
                     else{
                         free.stamp=stamp;free.arrival=source.uploadedArrival();free.at=System.nanoTime();free.fence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -99,7 +99,7 @@ final class AsyncRgbaUpload {
                 if(newest==null||s.stamp>newest.stamp)newest=s;
             }
             if(next==null)return Long.MIN_VALUE;
-            if(newest!=next&&System.nanoTime()-next.readyAt>16_666_667L){next.state=FREE;drops++;next=newest;}
+            if(newest!=next&&System.nanoTime()-next.readyAt>50_000_000L){next.state=FREE;drops++;next=newest;}
             readyAgeMax=Math.max(readyAgeMax,System.nanoTime()-next.readyAt);
             old=active;active=next;next.state=ACTIVE;sourceUsed=false;System.arraycopy(next.matrix,0,matrix,0,16);
         }
@@ -129,13 +129,15 @@ final class AsyncRgbaUpload {
         s.fence=f;s.at=System.nanoTime();GLES20.glFlush();
     }
     synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_upload_fence_p50_us="+uploadPercentile(.50)+" async_upload_fence_p95_us="+uploadPercentile(.95)+" async_upload_fence_p99_us="+uploadPercentile(.99)+" async_release_fence_max_us="+releaseMax/1000+" async_release_age_at_retire_max_us="+releaseAgeMax/1000+" async_release_immediate="+releaseImmediate+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;completed=drops=starved=earlyRelease=readyDepthMax=releaseImmediate=uploadAgeCount=0;fenceMax=releaseMax=readyAgeMax=releaseAgeMax=0;return s;}
-    private void fail(Throwable e){reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}
+    private static void releaseImage(Slot s){android.media.Image i=s.retained[0];s.retained[0]=null;if(i!=null)i.close();}
+    private void fail(Throwable e){if(EGL14.eglGetCurrentContext().equals(context)&&!EGL14.EGL_NO_CONTEXT.equals(context)){GLES20.glFinish();for(Slot s:slots)releaseImage(s);}
+        reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}
     void close(){
         closed=true;handler.removeCallbacks(task);
         handler.post(()->{
             if(context!=null&&!EGL14.EGL_NO_CONTEXT.equals(context)){
                 if(surface!=null&&!EGL14.EGL_NO_SURFACE.equals(surface)&&EGL14.eglMakeCurrent(display,surface,surface,context)){
-                    for(Slot s:slots){if(s.fence!=0)GLES30.glDeleteSync(s.fence);if(s.tex!=0)GLES20.glDeleteTextures(1,new int[]{s.tex},0);}
+                    GLES20.glFinish();for(Slot s:slots){releaseImage(s);if(s.fence!=0)GLES30.glDeleteSync(s.fence);if(s.tex!=0)GLES20.glDeleteTextures(1,new int[]{s.tex},0);}
                 }
                 EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
                 if(surface!=null&&!EGL14.EGL_NO_SURFACE.equals(surface))EGL14.eglDestroySurface(display,surface);

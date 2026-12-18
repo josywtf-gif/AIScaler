@@ -73,6 +73,19 @@ public final class PairCadenceTest {
     }
     public static void main(String[] args){
         clockRegression();
+        OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();
+        for(int i=0;i<12;i++)grid.observe((i+i/3)*SLOT+5*MS,SLOT);
+        require(grid.aligned(),"quantized 45 grid detected");
+        long correction=0;for(int i=0;i<12;i++)correction=grid.offset(0,correction,SLOT);
+        require(Math.abs(correction-5*MS)<1000,"phase aligns to source lattice");
+        grid.reset();for(int i=0;i<12;i++)grid.observe(Math.round(i*1e9/45),SLOT);
+        require(!grid.aligned(),"even 45fps not quantized");
+        long[] quantized={5*MS,5*MS+SLOT,5*MS+2*SLOT,5*MS+4*SLOT};
+        OriginalCadence.Choice snap=new OriginalCadence.Choice();
+        OriginalCadence.select(quantized,3,4,5*MS+SLOT+MS,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,false,false,true,snap);
+        require(snap.a==1&&snap.b==1,"grid-aligned near original");
+        OriginalCadence.select(quantized,3,4,5*MS+3*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,false,false,true,snap);
+        phase(snap,.5f,"quantized missing slot synthesized");
         require(OriginalCadence.liveDelay(22_222_222.,SLOT)>=41*MS,"45fps future bracket budget");
         require(OriginalCadence.pairLimit(22_222_222.,SLOT,false)>34*MS,"fractional cadence jitter tolerance");
         long[] shortPair={0,SLOT,3*SLOT};OriginalCadence.Choice fractional=new OriginalCadence.Choice();

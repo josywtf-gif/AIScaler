@@ -1,3 +1,9 @@
+## 0.9.20 — GPU import and frame pacing
+- RGBA asynchronous path attempts HardwareBuffer/EGLImage GPU blit on API 33+; no CPU pixel upload on success. Keeps Image acquired through GPU completion. CPU RGBA fallback on unsupported devices. This is GPU-copy, not a fully copy-free end-to-end pipeline.
+- Preserve ready source order within a bounded age and drain at most two per render without changing the five-frame playout ring or nominal delay. Recover immediately after a capture discontinuity.
+- Detect 60Hz-quantized fractional cadence and preserve aligned originals. Evenly spaced 45fps retains timestamp interpolation. Two-pair motion cache, unchanged spatial quality and synthesis shaders.
+- Diagnostic-only sampled per-pass GPU timer queries and EGL display-present timestamps when supported; unavailable/pending/disjoint explicitly reported. Device validation required.
+
 ## 0.9.19 — frame pacing and Quick Settings
 - One frame generation switch targets up to 60 FPS; legacy enabled modes migrate to 60. Add AIScaler to Android Quick Settings to start or stop the panel.
 - Fractional cadence keeps a bounded 41 ms playout budget for 30/45 FPS, allows jittered pairs under the 55 ms safety cap, and precomputes flow independent of the last presented frame type. Quality shaders are unchanged.
