@@ -33,7 +33,6 @@ jobs:
             echo 'ready=false' >> "$GITHUB_OUTPUT"
           fi
       - uses: android-actions/setup-android@v3
-        if: steps.sdk.outputs.ready != 'true'
       - name: Install missing SDK components
         if: steps.sdk.outputs.ready != 'true'
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
@@ -47,7 +46,16 @@ jobs:
       - name: Prepare native QNN SDK headers
         run: |
           python tools/fetch_qnn_headers.py
-          sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+          if [[ ! -x "$ANDROID_HOME/ndk/27.2.12479018/ndk-build" || ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+            if [[ -z "$SDKMANAGER" ]]; then
+              SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            fi
+            test -x "$SDKMANAGER"
+            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'ndk;27.2.12479018' 'cmake;3.22.1'
+          fi
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/ndk-build"
+          test -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake"
       - name: Test frame playout policy
         run: |
           mkdir -p /tmp/fg-test
