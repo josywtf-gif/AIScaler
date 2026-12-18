@@ -57,15 +57,27 @@ final class AIQuality {
         "tap(sum,w,vec2(1.,1.)-pp,normal,metric,k);tap(sum,w,vec2(2.,1.)-pp,normal,metric,l);"+
         "tap(sum,w,vec2(0.,2.)-pp,normal,metric,n);tap(sum,w,vec2(1.,2.)-pp,normal,metric,oo);"+
         "vec3 lo=min(min(f,g),min(j,k)),hi=max(max(f,g),max(j,k));"+
-        // Bound subpixel interpolation to the enclosing 2x2 cell. Neighboring
-        // taps guide the edge but cannot introduce a new local extremum.
+        // Keep the 2x2 envelope between pixels; near a source center use a
+        // symmetric four-neighbor envelope. This avoids directional bias at
+        // native resolution (and at aligned samples of any scaling ratio).
+        "vec2 phaseDistance=min(pp,1.-pp);float aligned=1.-smoothstep(.0,.35,max(phaseDistance.x,phaseDistance.y));"+
+        "if(aligned>0.){vec3 crossLo,crossHi;"+
+        "if(pp.y<.5){if(pp.x<.5){crossLo=min(min(b,e),min(g,j));crossHi=max(max(b,e),max(g,j));}"+
+        "else{crossLo=min(min(cc,f),min(h,k));crossHi=max(max(cc,f),max(h,k));}}"+
+        "else{if(pp.x<.5){crossLo=min(min(f,i),min(k,n));crossHi=max(max(f,i),max(k,n));}"+
+        "else{crossLo=min(min(g,j),min(l,oo));crossHi=max(max(g,j),max(l,oo));}}"+
+        "lo=mix(lo,min(lo,crossLo),aligned);hi=mix(hi,max(hi,crossHi),aligned);}"+
         "vec3 range=hi-lo;float contrast=max(range.r,max(range.g,range.b));"+
         "float strong=max(coherent,smoothstep(AQ_EDGE_LOW,AQ_EDGE_HIGH,contrast));"+
         "vec3 reconstruction=clamp(sum/max(w,.0001),lo,hi);"+
         // The anisotropic kernel already smooths along edges. Reuse it instead
         // of four extra bilinear texture fetches per destination pixel.
         "vec3 antialias=reconstruction;"+
-        "float aa=mix(AQ_TEXTURE_AA,AQ_AA_STRENGTH,coherent)*strong*(1.-.25*smoothstep(.35,.85,contrast));"+
+        // Non-directional high-frequency detail needs more AA than clean
+        // low-contrast texture; reuse the same tensor and reconstruction.
+        "float busy=(1.-coherence)*smoothstep(.04,.25,contrast);"+
+        "float textureAA=mix(AQ_TEXTURE_AA,.20,busy);"+
+        "float aa=mix(textureAA,AQ_AA_STRENGTH,coherent)*strong*(1.-.25*smoothstep(.35,.85,contrast));"+
         "vec3 sr=mix(c,antialias,aa);"+
         // Restore texture detail in two spatial bands; coherent silhouettes and
         // very strong discontinuities get predominantly directional AA.
@@ -73,6 +85,7 @@ final class AIQuality {
         "float detail=lum(c-surround);"+
         "float fine=lum(c-reconstruction);"+
         "float textureGate=smoothstep(AQ_NOISE_LOW,AQ_NOISE_HIGH,contrast)*(1.-.72*coherent)*(1.-.32*smoothstep(.22,.60,contrast));"+
+        "textureGate*=1.-.35*busy;"+
         "float detailGate=smoothstep(.003,.014,max(abs(detail),abs(fine)));"+
         "float delta=clamp((detail*(AQ_GAIN_BASE+AQ_GAIN_MAX*q)+fine*AQ_FINE_GAIN*q)*textureGate*detailGate,-AQ_DETAIL_LIMIT,AQ_DETAIL_LIMIT);"+
         // Apply the same luminance offset to all channels, constrained by
