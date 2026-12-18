@@ -71,7 +71,30 @@ public final class PairCadenceTest {
         }
         System.out.println("Clock regression passed");
     }
+    static void uniformRuntime(){
+        OriginalCadence.Choice c=new OriginalCadence.Choice();
+        long[] regular={0,2*SLOT,4*SLOT,6*SLOT};
+        for(int i=0;i<=6;i++){
+            OriginalCadence.selectUniform(regular,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
+            phase(c,i%2==0?0f:.5f,"uniform 30 cadence "+i);
+        }
+        OriginalCadence.SourceTimeline clock=new OriginalCadence.SourceTimeline();
+        long[] stamps=new long[4];
+        for(int i=0;i<4;i++)stamps[i]=clock.accept(Math.round(i*4./3.)*SLOT,4.*SLOT/3.,SLOT,true);
+        require(Math.abs(stamps[1]-4*SLOT/3)<SLOT/80,"45 capture quantization normalized");
+        for(int i=1;i<4;i++){
+            OriginalCadence.selectUniform(stamps,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,false,false,c);
+            require(Math.abs(c.phase-(1f-i*.25f))<.03f,"45 uniform phase "+i);
+        }
+        require(OriginalCadence.uniformTarget(50*MS,0,100*MS,41*MS,SLOT)==50*MS,"do not chase producer jitter");
+        require(clock.accept(200*MS,4.*SLOT/3.,SLOT,true)==200*MS,"real capture stall not concealed");
+        long[] gap={0,80*MS,113*MS};
+        OriginalCadence.selectUniform(gap,2,3,40*MS,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
+        require(c.reason==OriginalCadence.PAIR_GAP&&c.a==c.b,"no interpolation across real stall");
+        System.out.println("Uniform runtime cadence passed");
+    }
     public static void main(String[] args){
+        uniformRuntime();
         clockRegression();
         OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();
         for(int i=0;i<12;i++)grid.observe((i+i/3)*SLOT+5*MS,SLOT);

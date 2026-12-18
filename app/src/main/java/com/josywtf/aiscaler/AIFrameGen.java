@@ -19,8 +19,8 @@ final class AIFrameGen {
         "#define FG_RECIP_HIGH 3.5\n"+
         "#define FG_AGREE_LOW .035\n"+
         "#define FG_AGREE_HIGH .14\n"+
-        "#define FG_CONF_LOW .28\n"+
-        "#define FG_CONF_HIGH .75\n"+
+        "#define FG_CONF_LOW .18\n"+
+        "#define FG_CONF_HIGH .65\n"+
         "#define FG_IMPROVE_LOW .006\n"+
         "#define FG_IMPROVE_HIGH .035\n";
     static final String LUMA=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
@@ -69,8 +69,8 @@ final class AIFrameGen {
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "float err=max(length(df+decode(rev)),length(dg+decode(fwd)));"+
         "float meeting=max(length((matchB-pb)/uStep),length((matchA-pa)/uStep));"+
-        "float reciprocal=(1.-smoothstep(.5,2.,err))*inside(matchA)*inside(matchB);"+
-        "float convergence=1.-smoothstep(.5,1.5,meeting);"+
+        "float reciprocal=(1.-smoothstep(.75,3.,err))*inside(matchA)*inside(matchB);"+
+        "float convergence=1.-smoothstep(.75,2.5,meeting);"+
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
         "float r=matchCost(pa,pb,ca,cb),zero=matchCost(z,z,baseA,baseB);"+
@@ -78,8 +78,11 @@ final class AIFrameGen {
         // Avoid compounding correlated geometry and photometric penalties.
         "float geometry=min(reciprocal,convergence);"+
         "float confidence=min(min(min(f.b,g.b),min(rev.b,fwd.b)),min(geometry,agreement))*inside(pa)*inside(pb);"+
-        "float weight=smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence)*smoothstep(.002,.025,zero-r);"+
-        "weight*=1.-smoothstep(.025,.12,diff(ca,cb));"+
+        "float weight=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence),smoothstep(.002,.025,zero-r));"+
+        "weight=min(weight,1.-smoothstep(.025,.12,diff(ca,cb)));"+
         "vec3 base=mix(baseA,baseB,t),warped=mix(ca,cb,t);"+
-        "gl_FragColor=vec4(mix(base,warped,weight),1.);}";
+        // Alpha is private to the synthesis texture: quantized confidence and warp weight.
+        // The output shader always emits opaque RGB. Diagnostic sampling does not change color.
+        "float meta=(floor(clamp(confidence,0.,1.)*15.+.5)*16.+floor(clamp(weight,0.,1.)*15.+.5))/255.;"+
+        "gl_FragColor=vec4(mix(base,warped,weight),meta);}";
 }

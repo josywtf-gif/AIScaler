@@ -50,6 +50,54 @@ final class OriginalCadence {
             long step=Math.max(1,slot/16);return Math.max(-slot/2,Math.min(slot/2,old+Math.max(-step,Math.min(step,desired-old))));
         }
     }
+    // Quantized capture timestamps need not be the game's evenly spaced simulation times.
+    // Normalize only stable 30/45 cadence, within one VSync of the real timestamp.
+    // Missing source frames are never invented; a large gap reanchors to real PTS.
+    static final class SourceTimeline {
+        private long raw=Long.MIN_VALUE,logical=Long.MIN_VALUE;
+        long adjustment;
+        void reset(){raw=logical=Long.MIN_VALUE;adjustment=0;}
+        long accept(long pts,double period,long slot,boolean stable){
+            long previous=raw;raw=pts;
+            if(logical==Long.MIN_VALUE||previous==Long.MIN_VALUE||pts<=previous){logical=pts;adjustment=0;return logical;}
+            double ratio=period/slot;
+            boolean thirty=ratio>=1.88&&ratio<=2.12,fortyFive=ratio>=1.27&&ratio<=1.40;
+            long gap=pts-previous,ideal=Math.round(period),candidate=logical+ideal;
+            long tolerance=thirty?slot+2_000_000L:slot*3/4;
+            if(stable&&(thirty||fortyFive)&&gap<=AIFrameGen.MAX_PAIR&&gap>=slot*0.70
+                    &&Math.abs(candidate-pts)<=tolerance&&candidate>logical){
+                // Small correction prevents a fixed-rate predictor accumulating drift.
+                long error=pts-candidate,step=slot/96;
+                logical=candidate+Math.max(-step,Math.min(step,error/16));
+            }else logical=Math.max(logical+1,pts);
+            adjustment=logical-pts;return logical;
+        }
+    }
+    // Runtime selection samples one independent time grid, without snapping
+    // to the nearest arbitrary source frame or feeding selection error back.
+    static void selectUniform(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
+        int n=stamps.length,oldest=(current-frames+1+n)%n,left=-1,right=-1,nearest=oldest;long best=Long.MAX_VALUE;
+        for(int i=0;i<frames;i++){int j=(oldest+i)%n;long s=stamps[j],d=Math.abs(s-target);
+            if(d<best){best=d;nearest=j;}if(s<=target)left=j;else if(right<0)right=j;}
+        if(target<=lastTime){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
+        long eps=Math.min(750_000L,slot/24);
+        if(best<=eps&&stamps[nearest]>lastTime){out.original(nearest,stamps,NONE);return;}
+        if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
+        if(right<0){out.original(left,stamps,UNDERRUN);return;}
+        long a=stamps[left],b=stamps[right],gap=b-a;
+        if(gap<=0||gap>maxPair){out.original(left,stamps,PAIR_GAP);return;}
+        if(nativeRate&&gap<=slot*1.08){out.original(stamps[nearest]>lastTime?nearest:right,stamps,NATIVE_RATE);return;}
+        long mid=a+gap/2;
+        if(locked&&gap>=slot*1.85&&gap<=slot*2.15&&Math.abs(target-mid)<=eps&&mid>lastTime){
+            out.set(left,right,.5f,mid);return;
+        }
+        out.set(left,right,(float)((double)(target-a)/gap),target);
+    }
+    static long uniformTarget(long target,long oldest,long latest,long delay,long slot){
+        // Normal capture jitter must not rebase the display clock every frame.
+        if(target<oldest-slot||target>latest+2*slot)return Math.max(oldest,latest-delay+slot/2);
+        return target;
+    }
     static boolean nativeRate(double period,long slot){return period<=slot*1.10;}
     static long liveDelay(double period,long slot){
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
