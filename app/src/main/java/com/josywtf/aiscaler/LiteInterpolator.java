@@ -79,6 +79,7 @@ final class LiteInterpolator {
         for(int i=0;i<frames;i++){int j=(current-i+RING)%RING;if(stamps[j]==stamp)return j;}return -1;
     }
     private float choose(int a,int b,float phase){
+        phase=Float.isFinite(phase)?Math.max(0f,Math.min(1f,phase)):0f;
         selectedA=a;selectedB=b;
         changed=lastA!=stamps[a]||lastB!=stamps[b]||Math.abs(phase-lastPhase)>.001f;
         return phase;
@@ -96,7 +97,7 @@ final class LiteInterpolator {
         int action=OriginalCadence.choose(stamps[a],stamps[b],timestamp,slot,generatedAfterReal,fixed,nearDouble);
         if(action==OriginalCadence.ORIGINAL){
             // Only discard stale originals if the bounded ring is already falling behind.
-            while(b!=current&&timestamp-stamps[b]>Math.max(AIFrameGen.STALE_ORIGINAL,slot*4)){
+            while(b!=current&&timestamp-stamps[b]>Math.max(AIFrameGen.STALE_ORIGINAL,slot*2)){
                 int next=(b+1)%RING;if(stamps[next]>timestamp)break;
                 droppedOriginals++;b=next;
             }
@@ -119,9 +120,13 @@ final class LiteInterpolator {
         target(RING+i,lw,lh,luma);bind(luma,"image",0,textures[i]);GLES20.glUniform2f(luma.u("uStep"),1f/w,1f/h);draw(luma);
         lumaStamps[i]=stamps[i];
     }
+    private void bindHistory(Program p,int unit,int history,float weight,float scale,float sign){
+        bind(p,"uHistory",unit,textures[history]);
+        GLES20.glUniform1f(p.u("uHistoryWeight"),weight);GLES20.glUniform1f(p.u("uHistoryScale"),scale);GLES20.glUniform1f(p.u("uHistorySign"),sign);
+    }
     private void flow(int a,int b,int raw,int fine,int filtered,int history,float historyWeight,float historyScale,float historySign){
-        target(raw,mw,mh,motion);bind(motion,"a",0,textures[RING+a]);bind(motion,"b",1,textures[RING+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);draw(motion);
-        target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);draw(refine);
+        target(raw,mw,mh,motion);bind(motion,"a",0,textures[RING+a]);bind(motion,"b",1,textures[RING+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);bindHistory(motion,2,history,historyWeight,historyScale,historySign);draw(motion);
+        target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);bindHistory(refine,3,history,historyWeight,historyScale,historySign);draw(refine);
         target(filtered,fw,fh,consistency);bind(consistency,"image",0,textures[fine]);bind(consistency,"uHistory",1,textures[history]);
         GLES20.glUniform2f(consistency.u("uStep"),1f/fw,1f/fh);GLES20.glUniform2f(consistency.u("uFlowStep"),1f/lw,1f/lh);
         GLES20.glUniform1f(consistency.u("uHistoryWeight"),historyWeight);GLES20.glUniform1f(consistency.u("uHistoryScale"),historyScale);GLES20.glUniform1f(consistency.u("uHistorySign"),historySign);draw(consistency);
@@ -133,7 +138,7 @@ final class LiteInterpolator {
             ensureLuma(selectedA);ensureLuma(selectedB);
             // Use history only for adjacent pairs with comparable time intervals.
             long dt=stamps[selectedB]-stamps[selectedA];
-            boolean adjacent=flowStampB==stamps[selectedA]&&flowStampA!=Long.MIN_VALUE&&flowStampB>flowStampA&&dt>0&&dt<=AIFrameGen.MAX_PAIR;
+            boolean adjacent=flowStampB==stamps[selectedA]&&flowStampA!=Long.MIN_VALUE&&flowStampB>flowStampA&&flowStampB-flowStampA<=AIFrameGen.MAX_PAIR&&dt>0&&dt<=AIFrameGen.MAX_PAIR;
             float scale=adjacent?(float)((double)dt/(flowStampB-flowStampA)):1f;
             boolean historyValid=adjacent&&scale>=AIFrameGen.TEMPORAL_RATIO_MIN&&scale<=AIFrameGen.TEMPORAL_RATIO_MAX;
             int nextForward=filteredForward==12?16:12,nextBackward=filteredBackward==13?17:13;
@@ -147,6 +152,7 @@ final class LiteInterpolator {
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
     }
     void render(float phase,float[] crop,float q,float s,int x,int y,int width,int height){
+        phase=Float.isFinite(phase)?Math.max(0f,Math.min(1f,phase)):0f;
         int tex=textures[phase>=.999f?selectedB:selectedA];
         if(phase>.001f&&phase<.999f&&selectedA!=selectedB){
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Math.abs(synthPhase-phase)>.0001f){

@@ -9,7 +9,7 @@ final class OriginalCadence {
         if(gap<=0)return HOLD;
         // An original is eligible when its timestamp is within half a display slot.
         // On a stable 2x stream the first intermediate always precedes the next original.
-        if(target>=b-slot/AIFrameGen.ORIGINAL_TOLERANCE_DIVISOR||gap>MAX_PAIR_NS&&target>=b-slot/AIFrameGen.ORIGINAL_TOLERANCE_DIVISOR)return ORIGINAL;
+        if(target>=b-slot/AIFrameGen.ORIGINAL_TOLERANCE_DIVISOR)return ORIGINAL;
         if(gap>MAX_PAIR_NS||alreadyGenerated&&!fixed)return HOLD;
         if(target<=a)return HOLD;
         // Do not generate essentially identical copies of the previous original.
@@ -17,6 +17,7 @@ final class OriginalCadence {
         return SYNTH;
     }
     static float phase(long a,long b,long target,boolean nearDouble){
+        if(b<=a)return 0f;
         if(nearDouble)return .5f;
         return Math.max(AIFrameGen.MIN_PHASE,Math.min(AIFrameGen.MAX_PHASE,(float)((double)(target-a)/(b-a))));
     }
