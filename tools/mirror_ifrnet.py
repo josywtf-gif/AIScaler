@@ -4,7 +4,7 @@ before publishing. App verifies the signed APK manifest before using a model.
 """
 import hashlib, json, os, pathlib, subprocess, urllib.request, tempfile
 TAG="models-ifrnet-s-v1"
-REV="d8203aacf0911aec92181e66f634544c19ace179"
+REV="main" # Resolve once via API; freeze the exact model commit in the release manifest.
 HF="AbrahamPJ/nightmare-ifrnet"
 FILES=[f"ifrnet_s_832x480_g16_{a}.bin" for a in ("v75","v79")]
 manifest=pathlib.Path("app/src/main/assets/models/ifrnet.properties")
@@ -22,14 +22,17 @@ with tempfile.TemporaryDirectory() as td:
             data=(dest/f).read_bytes()
             assert len(data)==int(props[f+".size"]) and hashlib.sha256(data).hexdigest()==props[f+".sha256"]
     else:
-        api=f"https://huggingface.co/api/models/{HF}/revision/{REV}?blobs=true"
+        api=f"https://huggingface.co/api/models/{HF}?blobs=true"
         with urllib.request.urlopen(api,timeout=60) as r: metadata=json.load(r)
-        siblings={x["rfilename"]:x for x in metadata["siblings"]}
-        props={}
+        REV=metadata["sha"]
+        assert len(REV)==40
+        siblings={pathlib.PurePosixPath(x["rfilename"]).name:x for x in metadata["siblings"]}
+        print("Source revision",REV,"available files",sorted(siblings),flush=True)
+        props={"source.revision":REV}
         for f in FILES:
             lfs=siblings[f]["lfs"]; expected=lfs.get("sha256") or lfs["oid"]
             expected=expected.removeprefix("sha256:");size=int(lfs["size"])
-            url=f"https://huggingface.co/{HF}/resolve/{REV}/{f}"
+            url=f"https://huggingface.co/{HF}/resolve/{REV}/{siblings[f]['rfilename']}"
             with urllib.request.urlopen(url,timeout=180) as r: data=r.read()
             assert len(data)==size and hashlib.sha256(data).hexdigest()==expected
             (dest/f).write_bytes(data);props[f+".size"]=str(size);props[f+".sha256"]=expected
