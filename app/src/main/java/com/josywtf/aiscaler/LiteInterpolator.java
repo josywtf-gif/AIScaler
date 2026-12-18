@@ -10,12 +10,18 @@ final class LiteInterpolator {
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String COPY="#extension GL_OES_EGL_image_external : require\nprecision highp float;varying vec2 vUV;uniform samplerExternalOES image;uniform mat4 uMatrix;void main(){gl_FragColor=texture2D(image,(uMatrix*vec4(vUV,0.,1.)).xy);}";
     private static final String OUTPUT="precision highp float;varying vec2 vUV;uniform sampler2D image,uGuard,uA,uB;uniform mat4 uMatrix;uniform vec2 uStep;uniform float uQuality,uSat,uGenerated;"+
-        "vec2 fallback;vec3 qualitySample(vec2 p){if(fallback.x>.5)return texture2D(uA,p).rgb;if(fallback.y>.5)return texture2D(uB,p).rgb;return texture2D(image,p).rgb;}"+
+        "vec2 fallback;vec3 qualitySample(vec2 p){float a=fallback.x,b=fallback.y;float total=min(1.,a+b);"+
+        "if(total<.004)return texture2D(image,p).rgb;if(a>.996)return texture2D(uA,p).rgb;if(b>.996)return texture2D(uB,p).rgb;"+
+        "vec3 src;if(a<.004)src=texture2D(uB,p).rgb;else if(b<.004)src=texture2D(uA,p).rgb;else src=mix(texture2D(uA,p).rgb,texture2D(uB,p).rgb,b/(a+b));"+
+        "if(total>.996)return src;return mix(texture2D(image,p).rgb,src,total);}"+
         ImageQuality.SHADER+
         "void main(){fallback=vec2(0.);if(uGenerated>.5)fallback=texture2D(uGuard,vec2(.5)).rg;vec2 p=(uMatrix*vec4(vUV,0.,1.)).xy;vec3 c=qualitySample(p);gl_FragColor=vec4(enhance(c,c,p,uStep,uQuality,uSat),1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private static final int RING=4;
-    private final int[] textures=new int[16],fbos=new int[16];
+    private static final int BUFFER_COUNT=18;
+    private final int[] textures=new int[BUFFER_COUNT],fbos=new int[BUFFER_COUNT];
+    // Two pairs of filtered flow buffers: never sample a render target being written.
+    private int filteredForward=12,filteredBackward=13;
     private final long[] stamps=new long[RING];
     private Program copy,luma,motion,refine,consistency,synth,guard,output;
     private final int w,h,lw,lh,mw,mh,fw,fh;
@@ -40,8 +46,8 @@ final class LiteInterpolator {
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         try{
             copy=new Program(COPY);luma=new Program(AIFrameGen.LUMA);motion=new Program(AIFrameGen.MOTION);refine=new Program(AIFrameGen.REFINE);consistency=new Program(AIFrameGen.CONSISTENCY);synth=new Program(AIFrameGen.SYNTH);guard=new Program(AIFrameGen.GUARD);output=new Program(OUTPUT);
-            GLES20.glGenTextures(16,textures,0);GLES20.glGenFramebuffers(16,fbos,0);
-            for(int i=0;i<16;i++){
+            GLES20.glGenTextures(BUFFER_COUNT,textures,0);GLES20.glGenFramebuffers(BUFFER_COUNT,fbos,0);
+            for(int i=0;i<BUFFER_COUNT;i++){
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
@@ -54,7 +60,7 @@ final class LiteInterpolator {
             }
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
-    void reset(){current=-1;frames=0;flowA=flowB=-1;lastA=lastB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;synthA=synthB=lastReal=Long.MIN_VALUE;generatedAfterReal=false;droppedOriginals=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);changed=false;}
+    void reset(){current=-1;frames=0;flowA=flowB=-1;flowStampA=flowStampB=Long.MIN_VALUE;filteredForward=12;filteredBackward=13;lastA=lastB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;synthA=synthB=lastReal=Long.MIN_VALUE;generatedAfterReal=false;droppedOriginals=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);changed=false;}
     boolean ready(){return frames>0;}
     void capture(int external,float[] matrix,long timestamp){
         current=(current+1)%RING;
@@ -113,17 +119,29 @@ final class LiteInterpolator {
         target(RING+i,lw,lh,luma);bind(luma,"image",0,textures[i]);GLES20.glUniform2f(luma.u("uStep"),1f/w,1f/h);draw(luma);
         lumaStamps[i]=stamps[i];
     }
-    private void flow(int a,int b,int raw,int fine,int filtered){
+    private void flow(int a,int b,int raw,int fine,int filtered,int history,float historyWeight,float historyScale,float historySign){
         target(raw,mw,mh,motion);bind(motion,"a",0,textures[RING+a]);bind(motion,"b",1,textures[RING+b]);GLES20.glUniform2f(motion.u("uStep"),1f/lw,1f/lh);draw(motion);
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[raw]);GLES20.glUniform2f(refine.u("uStep"),1f/lw,1f/lh);GLES20.glUniform2f(refine.u("uPixel"),1f/w,1f/h);draw(refine);
-        target(filtered,fw,fh,consistency);bind(consistency,"image",0,textures[fine]);GLES20.glUniform2f(consistency.u("uStep"),1f/fw,1f/fh);draw(consistency);
+        target(filtered,fw,fh,consistency);bind(consistency,"image",0,textures[fine]);bind(consistency,"uHistory",1,textures[history]);
+        GLES20.glUniform2f(consistency.u("uStep"),1f/fw,1f/fh);GLES20.glUniform2f(consistency.u("uFlowStep"),1f/lw,1f/lh);
+        GLES20.glUniform1f(consistency.u("uHistoryWeight"),historyWeight);GLES20.glUniform1f(consistency.u("uHistoryScale"),historyScale);GLES20.glUniform1f(consistency.u("uHistorySign"),historySign);draw(consistency);
     }
     void estimate(){
         if(selectedA==selectedB)return;
         if(flowA==selectedA&&flowB==selectedB&&flowStampA==stamps[selectedA]&&flowStampB==stamps[selectedB])return;
         try{
             ensureLuma(selectedA);ensureLuma(selectedB);
-            flow(selectedA,selectedB,8,10,12);flow(selectedB,selectedA,9,11,13);
+            // Use history only for adjacent pairs with comparable time intervals.
+            long dt=stamps[selectedB]-stamps[selectedA];
+            boolean adjacent=flowStampB==stamps[selectedA]&&flowStampA!=Long.MIN_VALUE&&flowStampB>flowStampA&&dt>0&&dt<=AIFrameGen.MAX_PAIR;
+            float scale=adjacent?(float)((double)dt/(flowStampB-flowStampA)):1f;
+            boolean historyValid=adjacent&&scale>=AIFrameGen.TEMPORAL_RATIO_MIN&&scale<=AIFrameGen.TEMPORAL_RATIO_MAX;
+            int nextForward=filteredForward==12?16:12,nextBackward=filteredBackward==13?17:13;
+            float historyWeight=historyValid?1f:0f;
+            // Reproject to the previous anchor; direction is opposite for the backward field.
+            flow(selectedA,selectedB,8,10,nextForward,filteredForward,historyWeight,historyValid?scale:1f,-1f);
+            flow(selectedB,selectedA,9,11,nextBackward,filteredBackward,historyWeight,historyValid?scale:1f,1f);
+            filteredForward=nextForward;filteredBackward=nextBackward;
             flowA=selectedA;flowB=selectedB;flowStampA=stamps[selectedA];flowStampB=stamps[selectedB];
             int err=GLES20.glGetError();if(err!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Lite FG motion "+err);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
@@ -133,7 +151,7 @@ final class LiteInterpolator {
         if(phase>.001f&&phase<.999f&&selectedA!=selectedB){
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Math.abs(synthPhase-phase)>.0001f){
                 try{
-                    target(14,w,h,synth);bind(synth,"image",0,textures[selectedB]);bind(synth,"prevImage",1,textures[selectedA]);bind(synth,"uForward",2,textures[12]);bind(synth,"uBackward",3,textures[13]);
+                    target(14,w,h,synth);bind(synth,"image",0,textures[selectedB]);bind(synth,"prevImage",1,textures[selectedA]);bind(synth,"uForward",2,textures[filteredForward]);bind(synth,"uBackward",3,textures[filteredBackward]);
                     GLES20.glUniform1f(synth.u("uPhase"),phase);GLES20.glUniform2f(synth.u("uFlowStep"),1f/lw,1f/lh);draw(synth);
                     // Validate full-frame brightness loss before allowing a generated image to reach the output.
                     target(15,1,1,guard);bind(guard,"a",0,textures[selectedA]);bind(guard,"b",1,textures[selectedB]);bind(guard,"generated",2,textures[14]);GLES20.glUniform1f(guard.u("uPhase"),phase);draw(guard);
@@ -173,6 +191,6 @@ final class LiteInterpolator {
     void release(){
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
         for(Program p:new Program[]{copy,luma,motion,refine,consistency,synth,guard,output})if(p!=null)p.delete();
-        GLES20.glDeleteTextures(16,textures,0);GLES20.glDeleteFramebuffers(16,fbos,0);reset();
+        GLES20.glDeleteTextures(BUFFER_COUNT,textures,0);GLES20.glDeleteFramebuffers(BUFFER_COUNT,fbos,0);reset();
     }
 }

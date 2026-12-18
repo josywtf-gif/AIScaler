@@ -2,7 +2,7 @@ package com.josywtf.aiscaler;
 
 /**
  * AIScaler frame generation tuning. Edit here, then rebuild the APK.
- * Independent of image quality. Default values preserved from 0.8.7.
+ * Independent of image quality. Adaptive motion confidence and temporal filtering.
  * Flow range is limited by RGBA8 encoding: keep SEARCH_RADIUS <= 30.
  * Guard grid dimensions and its loss counts must be tuned together.
  */
@@ -20,6 +20,7 @@ final class AIFrameGen {
     static final int BYPASS_ENTER_SAMPLES=60, BYPASS_EXIT_SAMPLES=12;
     static final float MIN_PHASE=.12f, MAX_PHASE=.88f;
     static final int ORIGINAL_TOLERANCE_DIVISOR=2, SYNTH_MIN_OFFSET_DIVISOR=4;
+    static final float TEMPORAL_RATIO_MIN=.75f, TEMPORAL_RATIO_MAX=1.33f;
     // GPU tuning: coarse/fine motion, confidence, occlusions, blackout protection.
     private static final String GPU_PARAMETERS=
         "#define FG_MOTION_PENALTY .00065\n"+
@@ -33,10 +34,10 @@ final class AIFrameGen {
         "#define FG_REFINE_PENALTY .00035\n"+
         "#define FG_REFINE_ERR_LOW .025\n"+
         "#define FG_REFINE_ERR_HIGH .12\n"+
-        "#define FG_RECIP_LOW .75\n"+
-        "#define FG_RECIP_HIGH 2.4\n"+
-        "#define FG_AGREE_LOW .035\n"+
-        "#define FG_AGREE_HIGH .13\n"+
+        "#define FG_RECIP_LOW 1.25\n"+
+        "#define FG_RECIP_HIGH 4.5\n"+
+        "#define FG_AGREE_LOW .06\n"+
+        "#define FG_AGREE_HIGH .22\n"+
         "#define FG_STATIC_LOW .012\n"+
         "#define FG_STATIC_HIGH .055\n"+
         "#define FG_MOVING_LOW .12\n"+
@@ -50,7 +51,19 @@ final class AIFrameGen {
         "#define FG_GUARD_COLS_F 12.\n"+
         "#define FG_GUARD_ROWS_F 8.\n"+
         "#define FG_GUARD_SOURCE_LOSS 23.\n"+
-        "#define FG_GUARD_GENERATED_LOSS 12.\n";
+        "#define FG_GUARD_GENERATED_LOSS 12.\n"+
+        "#define FG_GUARD_RANGE_COUNT 30.\n"+
+        "#define FG_GUARD_RANGE_MARGIN .12\n"+
+        "#define FG_GUARD_RANGE_SOFT .08\n"+
+        "#define FG_FALLBACK_DIFF_LOW .06\n"+
+        "#define FG_FALLBACK_DIFF_HIGH .20\n"+
+        "#define FG_MOTION_GAIN_LOW .008\n"+
+        "#define FG_MOTION_GAIN_HIGH .040\n"+
+        "#define FG_TEMPORAL_WEIGHT .28\n"+
+        "#define FG_TEMPORAL_MATCH_LOW .5\n"+
+        "#define FG_TEMPORAL_MATCH_HIGH 2.0\n"+
+        "#define FG_TEMPORAL_CONF_LOW .20\n"+
+        "#define FG_TEMPORAL_CONF_HIGH .65\n";
     static final String LUMA=GPU_PARAMETERS+"precision highp float;varying vec2 vUV;uniform sampler2D image;uniform vec2 uStep;"+
         "float y(vec2 p){return dot(texture2D(image,p).rgb,vec3(.2126,.7152,.0722));}"+
         "void main(){vec2 s=uStep;float l=.25*(y(vUV+vec2(-s.x,-s.y))+y(vUV+vec2(s.x,-s.y))+y(vUV+vec2(-s.x,s.y))+y(vUV+s));gl_FragColor=vec4(l,l,l,1.);}";
@@ -66,7 +79,7 @@ final class AIFrameGen {
         "if(zero>FG_COARSE_STATIC){vec2 center=best;for(int k=0;k<4;k++){vec2 off=k==0?vec2(.5,0.):k==1?vec2(-.5,0.):k==2?vec2(0.,.5):vec2(0.,-.5);vec2 d=clamp(center+off,vec2(-FG_SEARCH_RADIUS),vec2(FG_SEARCH_RADIUS));float c=score(d);if(c<v){v=c;best=d;}}}"+
         "float err=cost(best);float good=1.-smoothstep(FG_COARSE_ERR_LOW,FG_COARSE_ERR_HIGH,err);"+
         "if(length(best)>.5){float alt=min(min(cost(best+vec2(3.,0.)),cost(best-vec2(3.,0.))),min(cost(best+vec2(0.,3.)),cost(best-vec2(0.,3.))));"+
-        "good*=smoothstep(.003,.032,zero-err)*mix(.22,1.,smoothstep(.003,.035,alt-err));}"+
+        "good*=smoothstep(FG_MOTION_GAIN_LOW,FG_MOTION_GAIN_HIGH,zero-err)*mix(.22,1.,smoothstep(.003,.035,alt-err));}"+
         "if(any(greaterThan(abs(best),vec2(FG_SEARCH_EDGE))))good*=.65;"+
         "gl_FragColor=vec4((best*4.+128.)/255.,good,1.);}";
     // Fine matching uses actual source RGB rather than quarter-resolution luma.
@@ -74,8 +87,10 @@ final class AIFrameGen {
         "float err(vec2 p,vec2 d){vec2 z=p-d*uStep;vec3 x=abs(texture2D(a,z).rgb-texture2D(b,p).rgb);"+
         "return min(.30,dot(x,vec3(.25,.5,.25)))+.16*(1.-step(0.,z.x)*step(0.,z.y)*step(z.x,1.)*step(z.y,1.));}"+
         "float cost(vec2 d){vec2 s=uPixel*2.;return .32*err(vUV,d)+.17*(err(vUV+vec2(s.x,0.),d)+err(vUV-vec2(s.x,0.),d)+err(vUV+vec2(0.,s.y),d)+err(vUV-vec2(0.,s.y),d));}"+
-        "void main(){vec3 m=texture2D(seed,vUV).rgb;vec2 origin=(m.rg*255.-128.)*.25;vec2 best=origin;float v=cost(best);float zero=cost(vec2(0.));"+
-        "if(zero<FG_REFINE_STATIC||zero+.001<v){best=vec2(0.);v=zero;}"+
+        "void main(){vec3 m=texture2D(seed,vUV).rgb;vec2 origin=(m.rg*255.-128.)*.25;vec2 best=origin;float v=cost(best),originCost=v;float zero=cost(vec2(0.));"+
+        "float keep=smoothstep(FG_REFINE_STATIC,FG_REFINE_STATIC+.014,zero)*smoothstep(-.006,.010,zero-v);"+
+        "best=origin*keep;v=cost(best);"+
+        "if(v>min(zero,originCost)+.002){if(zero<=originCost){best=vec2(0.);v=zero;}else{best=origin;v=originCost;}}"+
         "if(v>FG_REFINE_STOP){for(int k=0;k<2;k++){float stepSize=k==0?1.:.25;vec2 center=best;"+
         "for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){vec2 d=clamp(center+vec2(float(x),float(y))*stepSize,vec2(-FG_SEARCH_RADIUS),vec2(FG_SEARCH_RADIUS));float c=cost(d)+FG_REFINE_PENALTY*length(d-origin);if(c<v){v=c;best=d;}}}}}"+
         "float residual=cost(best);float good=1.-smoothstep(FG_REFINE_ERR_LOW,FG_REFINE_ERR_HIGH,residual);"+
@@ -83,12 +98,21 @@ final class AIFrameGen {
         "gl_FragColor=vec4((best*4.+128.)/255.,good,1.);}";
     // Cheap low-resolution consistency pass. Do not mix opposite vectors at
     // occlusions; lower confidence when neighbors disagree instead.
-    static final String CONSISTENCY=GPU_PARAMETERS+"precision highp float;varying vec2 vUV;uniform sampler2D image;uniform vec2 uStep;"+
+    static final String CONSISTENCY=GPU_PARAMETERS+"precision highp float;varying vec2 vUV;uniform sampler2D image,uHistory;uniform vec2 uStep,uFlowStep;uniform float uHistoryWeight,uHistoryScale,uHistorySign;"+
         "float compatible(vec3 a,vec3 b){return (1.-smoothstep(1.5,4.5,length((a.rg-b.rg)*63.75)))*b.b;}"+
         "void main(){vec3 c=texture2D(image,vUV).rgb;vec3 l=texture2D(image,vUV-vec2(uStep.x,0.)).rgb,r=texture2D(image,vUV+vec2(uStep.x,0.)).rgb,t=texture2D(image,vUV+vec2(0.,uStep.y)).rgb,b=texture2D(image,vUV-vec2(0.,uStep.y)).rgb;"+
         "float wl=compatible(c,l),wr=compatible(c,r),wt=compatible(c,t),wb=compatible(c,b);float sum=wl+wr+wt+wb;"+
         "vec2 d=(c.rg*4.+l.rg*wl+r.rg*wr+t.rg*wt+b.rg*wb)/(4.+sum);"+
-        "gl_FragColor=vec4(d,c.b*mix(.40,1.,smoothstep(.45,2.7,sum)),1.);}";
+        "float good=c.b*mix(.55,1.,smoothstep(.35,2.1,sum));"+
+        "if(uHistoryWeight>0.){vec2 cur=(d*255.-128.)*.25;vec2 p=vUV+uHistorySign*cur*uFlowStep;"+
+        "vec3 hist=texture2D(uHistory,p).rgb;vec2 old=(hist.rg*255.-128.)*.25*uHistoryScale;"+
+        "float inside=step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);"+
+        "float match=1.-smoothstep(FG_TEMPORAL_MATCH_LOW,FG_TEMPORAL_MATCH_HIGH,length(cur-old));"+
+        "float conf=smoothstep(FG_TEMPORAL_CONF_LOW,FG_TEMPORAL_CONF_HIGH,min(good,hist.b));"+
+        "float moving=smoothstep(.15,.65,length(cur));"+
+        "float k=FG_TEMPORAL_WEIGHT*uHistoryWeight*inside*match*conf*moving;"+
+        "d=(mix(cur,old,k)*4.+128.)/255.;good=mix(good,hist.b,k);}"+
+        "gl_FragColor=vec4(d,good,1.);}";
     // Synthesize at source resolution first, then apply identical spatial
     // reconstruction to originals and generated frames on a stable texel grid.
     static final String SYNTH=GPU_PARAMETERS+"precision highp float;varying vec2 vUV;uniform sampler2D image,prevImage,uForward,uBackward;uniform vec2 uFlowStep;uniform float uPhase;"+
@@ -108,7 +132,8 @@ final class AIFrameGen {
         "float staticMask=1.-smoothstep(FG_STATIC_LOW,FG_STATIC_HIGH,diff(old,now));"+
         "float moving=smoothstep(FG_MOVING_LOW,FG_MOVING_HIGH,max(length(mv(ma)/uFlowStep),length(mv(mb)/uFlowStep)));"+
         "float protect=1.-staticMask*moving;"+
-        "vec3 fallback=t<=.5?old:now;"+
+        "float blendSafe=1.-smoothstep(FG_FALLBACK_DIFF_LOW,FG_FALLBACK_DIFF_HIGH,diff(old,now));"+
+        "float fallbackPhase=mix(step(.5,t),t,blendSafe);vec3 fallback=mix(old,now,fallbackPhase);"+
         "vec3 warped=mix(ca,cb,t);"+
         "float weight=smoothstep(FG_TRUST_LOW,FG_TRUST_HIGH,trust)*protect;"+
         "float base=min(dot(old,vec3(.2126,.7152,.0722)),dot(now,vec3(.2126,.7152,.0722)));"+
@@ -117,16 +142,16 @@ final class AIFrameGen {
         "gl_FragColor=vec4(clamp(mix(fallback,warped,weight),0.,1.),1.);}";
     static final String GUARD=GPU_PARAMETERS+"precision highp float;uniform sampler2D a,b,generated;uniform float uPhase;"+
         "float lumG(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}"+
-        "void main(){float lossA=0.,lossB=0.,lossG=0.,bright=0.;"+
+        "void main(){float lossA=0.,lossB=0.,lossG=0.,rangeLoss=0.;"+
         "for(int y=0;y<FG_GUARD_ROWS;y++){for(int x=0;x<FG_GUARD_COLS;x++){vec2 p=(vec2(float(x),float(y))+.5)/vec2(FG_GUARD_COLS_F,FG_GUARD_ROWS_F);"+
         "float aa=lumG(texture2D(a,p).rgb),bb=lumG(texture2D(b,p).rgb),gg=lumG(texture2D(generated,p).rgb);"+
         "float hi=max(aa,bb),lo=min(aa,bb);"+
-        "bright+=step(.18,hi);"+
         "lossA+=step(.18,bb)*(1.-step(.25*bb,aa));lossB+=step(.18,aa)*(1.-step(.25*aa,bb));"+
-        "lossG+=step(.12,lo)*(1.-step(.45*lo,gg));}}"+
+        "lossG+=step(.12,lo)*(1.-step(.45*lo,gg));"+
+        "float outside=max(lo-gg,gg-hi);rangeLoss+=smoothstep(FG_GUARD_RANGE_MARGIN,FG_GUARD_RANGE_MARGIN+FG_GUARD_RANGE_SOFT,outside);}}"+
         "float badA=step(FG_GUARD_SOURCE_LOSS,lossA)*step(2.*lossB+8.,lossA);float badB=step(FG_GUARD_SOURCE_LOSS,lossB)*step(2.*lossA+8.,lossB);"+
-        "float badG=step(FG_GUARD_GENERATED_LOSS,lossG);"+
-        "float useA=max(badB,badG*step(uPhase,.5));float useB=max(badA,badG*step(.5001,uPhase));"+
+        "float badG=max(step(FG_GUARD_GENERATED_LOSS,lossG),smoothstep(FG_GUARD_RANGE_COUNT,FG_GUARD_RANGE_COUNT+10.,rangeLoss));"+
+        "float phase=smoothstep(.35,.65,uPhase);float useA=badG*(1.-phase),useB=badG*phase;"+
         "if(badA>.5){useA=0.;useB=1.;}else if(badB>.5){useA=1.;useB=0.;}"+
         "gl_FragColor=vec4(useA,useB,0.,1.);}";
 }
