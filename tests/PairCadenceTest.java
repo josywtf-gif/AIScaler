@@ -30,6 +30,25 @@ public final class PairCadenceTest {
         OriginalCadence.select(s,2,3,25*ms,slot,0,OriginalCadence.pairLimit(22*ms,slot),c);
         require(c.phase==0f,"reject relative capture gap");
         require(OriginalCadence.pairLimit(22*ms,slot)<50*ms,"relative pair bound");
+        // Simulate phase offset/jitter that previously yielded two synthetic slots per pair.
+        long[] ring={0,33_333_333L,66_666_666L};
+        OriginalCadence.selectDouble(ring,2,3,11*ms,slot,0,60*ms,c);
+        require(c.phase==.5f&&c.a==0&&c.b==1,"one midpoint despite phase drift");
+        OriginalCadence.selectDouble(ring,2,3,27*ms,slot,c.time,60*ms,c);
+        require(c.phase==0f&&c.a==1,"mandatory original after midpoint");
+        OriginalCadence.selectDouble(ring,2,3,44*ms,slot,c.time,60*ms,c);
+        require(c.phase==.5f&&c.a==1&&c.b==2,"next pair midpoint");
+        OriginalCadence.selectDouble(ring,2,3,61*ms,slot,c.time,60*ms,c);
+        require(c.phase==0f&&c.a==2,"second mandatory original");
+        OriginalCadence.selectDouble(ring,2,3,80*ms,slot,c.time,60*ms,c);
+        require(c.phase==0f&&c.a==2,"underrun holds newest real");
+        ring=new long[]{100*ms,133*ms,166*ms};
+        OriginalCadence.selectDouble(ring,2,3,100*ms,slot,80*ms,60*ms,c);
+        require(c.phase==0f&&c.a==0,"ring rollover catches up to real frame");
+        ring=new long[]{0,67*ms,100*ms};
+        OriginalCadence.selectDouble(ring,2,3,67*ms,slot,0,55*ms,c);
+        require(c.phase==0f&&c.a==1,"no midpoint across missed source frame");
+        require(OriginalCadence.doubleRate(33_333_333,slot)&&!OriginalCadence.doubleRate(22_222_222,slot),"45 to 60 uses general policy");
         System.out.println("PairCadenceTest passed");
     }
 }

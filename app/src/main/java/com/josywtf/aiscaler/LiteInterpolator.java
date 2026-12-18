@@ -67,10 +67,11 @@ final class LiteInterpolator {
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private int index(long t){for(int i=0;i<frames;i++){int j=(current-i+N)%N;if(stamps[j]==t)return j;}return -1;}
-    float select(long timestamp,long slot,boolean scheduled,long maxPair){
+    float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean doubleRate){
         if(frames==0)throw new IllegalStateException("No captured frames");
         if(!scheduled&&lastPhase>=0f){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase,lastTime);}
-        OriginalCadence.select(stamps,current,frames,timestamp,slot,lastTime,maxPair,choice);
+        if(doubleRate)OriginalCadence.selectDouble(stamps,current,frames,timestamp,slot,lastTime,maxPair,choice);
+        else OriginalCadence.select(stamps,current,frames,timestamp,slot,lastTime,maxPair,choice);
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(choice.time<lastTime){int a=index(lastA),b=index(lastB);if(a>=0&&b>=0)return choose(a,b,lastPhase,lastTime);choice.set(current,current,0f,stamps[current]);}

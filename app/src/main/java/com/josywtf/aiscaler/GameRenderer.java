@@ -143,7 +143,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         clockDue=OriginalCadence.nextDue(clockDue,tick,slotInterval);
                     }else redraws++;
                     nextDue=clockDue;nextAllowed=clockDue;
-                    shownPhase=interpolation.select(presentationTarget,slotInterval,scheduled,OriginalCadence.pairLimit(sourcePeriod,slotInterval));
+                    shownPhase=interpolation.select(presentationTarget,slotInterval,scheduled,OriginalCadence.pairLimit(sourcePeriod,slotInterval),OriginalCadence.doubleRate(sourcePeriod,slotInterval));
                     if(shownPhase>0f)pairGap=interpolation.pairGap();
                     sourceWins+=interpolation.takeDroppedOriginals();skipped+=interpolation.takeSkippedSynthesis();
                     if(shownPhase>0f){

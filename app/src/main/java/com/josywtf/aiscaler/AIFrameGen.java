@@ -63,13 +63,18 @@ final class AIFrameGen {
         "vec2 df=decode(f),dg=decode(g);vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "float err=max(length(df+decode(rev)),length(dg+decode(fwd)));"+
+        // Reciprocal vectors alone do not prove both samples describe the same moving surface.
+        "float meeting=max(length((matchB-pb)/uStep),length((matchA-pa)/uStep));"+
+        "float convergence=1.-smoothstep(.75,2.,meeting);"+
         "float reciprocal=(1.-smoothstep(FG_RECIP_LOW,FG_RECIP_HIGH,err))*inside(matchA)*inside(matchB);"+
         "float agreement=1.-smoothstep(FG_AGREE_LOW,FG_AGREE_HIGH,diff(ca,cb));"+
-        "float confidence=min(min(f.b,g.b),min(rev.b,fwd.b))*reciprocal*agreement*inside(pa)*inside(pb);"+
+        "float confidence=min(min(f.b,g.b),min(rev.b,fwd.b))*reciprocal*agreement*convergence*inside(pa)*inside(pb);"+
         "float w=smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence);"+
         // Do not turn small endpoint changes into an alternating hard per-pixel decision.
-        "w*=smoothstep(.004,.035,max(localDelta,diff(ca,cb)));"+
-        "vec3 fallback=mix(base,mix(old,now,t),1.-smoothstep(.015,.055,localDelta));"+
-        "vec3 warped=mix(ca,cb,t);"+
+        "w*=smoothstep(.004,.035,max(localDelta,max(diff(base,ca),diff(base,cb))));"+
+        // A single warped anchor preserves detail. The other image validates motion,
+        // it must not be averaged into a second differently positioned texture.
+        "vec3 fallback=base;"+
+        "vec3 warped=t<=.55?ca:cb;"+
         "gl_FragColor=vec4(clamp(mix(fallback,warped,w),0.,1.),1.);}";
 }

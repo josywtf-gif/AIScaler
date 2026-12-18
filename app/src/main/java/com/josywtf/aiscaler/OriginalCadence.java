@@ -20,6 +20,28 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot){
         return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));
     }
+    // At nominal 2x, the source sequence is authoritative, not the wall-clock phase.
+    // Every eligible pair gets at most one midpoint and its next original is mandatory.
+    static boolean doubleRate(double period,long slot){return period>=slot*1.80&&period<=slot*2.20;}
+    static void selectDouble(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,Choice out){
+        int n=stamps.length,oldest=(current-frames+1+n)%n;
+        if(lastTime==Long.MIN_VALUE){select(stamps,current,frames,target,slot,lastTime,maxPair,out);return;}
+        int left=-1,right=-1;
+        for(int i=0;i<frames;i++){
+            int j=(oldest+i)%n;
+            if(stamps[j]<=lastTime)left=j;else{right=j;break;}
+        }
+        if(left<0){out.set(oldest,oldest,0f,stamps[oldest]);return;}
+        if(right<0){out.set(left,left,0f,stamps[left]);return;}
+        long a=stamps[left],b=stamps[right],gap=b-a;
+        if(lastTime==a&&gap>=slot*1.65&&gap<=slot*2.35&&gap<=maxPair&&target<=b+slot/2){
+            out.set(left,right,.5f,a+gap/2);return;
+        }
+        // After a midpoint show B itself, not another synthetic phase of A/B or B/C.
+        // Large gaps get a real frame instead of fabricated motion.
+        if(lastTime>a||target>=b-slot/2||gap<=slot*1.65){out.set(right,right,0f,b);return;}
+        out.set(left,left,0f,a);
+    }
     // Nearest original wins within 40% of a display slot. At 30->60 the
     // midpoint remains synthetic; at 45->60 most source frames stay original.
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,Choice out){
