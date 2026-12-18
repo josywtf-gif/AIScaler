@@ -30,6 +30,9 @@ public final class PairCadenceTest {
         OriginalCadence.select(s,2,3,25*ms,slot,0,OriginalCadence.pairLimit(22*ms,slot),c);
         require(c.phase==0f,"reject relative capture gap");
         require(OriginalCadence.pairLimit(22*ms,slot)<50*ms,"relative pair bound");
+        long[] early={0,33_333_333L,66_666_666L};
+        OriginalCadence.selectDouble(early,2,3,0,slot,0,60*ms,c);
+        require(c.phase==0f&&c.a==0,"midpoint waits until target time");
         // Simulate phase offset/jitter that previously yielded two synthetic slots per pair.
         long[] ring={0,33_333_333L,66_666_666L};
         OriginalCadence.selectDouble(ring,2,3,11*ms,slot,0,60*ms,c);

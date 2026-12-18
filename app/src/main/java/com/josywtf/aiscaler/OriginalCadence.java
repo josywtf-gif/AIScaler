@@ -34,7 +34,7 @@ final class OriginalCadence {
         if(left<0){out.set(oldest,oldest,0f,stamps[oldest]);return;}
         if(right<0){out.set(left,left,0f,stamps[left]);return;}
         long a=stamps[left],b=stamps[right],gap=b-a;
-        if(lastTime==a&&gap>=slot*1.65&&gap<=slot*2.35&&gap<=maxPair&&target<=b+slot/2){
+        if(lastTime==a&&gap>=slot*1.65&&gap<=slot*2.35&&gap<=maxPair&&target>=a+gap/2-slot/2&&target<=b+slot/2){
             out.set(left,right,.5f,a+gap/2);return;
         }
         // After a midpoint show B itself, not another synthetic phase of A/B or B/C.

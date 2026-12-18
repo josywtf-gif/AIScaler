@@ -11,7 +11,7 @@ android {
         minSdk 29
         targetSdk 34
         versionCode = ciVersion
-        versionName '0.9.2'
+        versionName '0.9.3-npu-alpha'
     }
     signingConfigs {
         fixedDebug {
@@ -21,6 +21,7 @@ android {
             keyPassword 'android'
         }
     }
+    packagingOptions { jniLibs { useLegacyPackaging true } }
     buildTypes {
         debug { signingConfig signingConfigs.fixedDebug }
         release { signingConfig signingConfigs.fixedDebug; minifyEnabled false }
@@ -29,6 +30,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android-qnn:1.23.2'
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }

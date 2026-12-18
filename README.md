@@ -98,3 +98,8 @@ The Android build uses two independent source modules (not Windows DLLs):
 - [`AIQuality.java`](app/src/main/java/com/josywtf/aiscaler/AIQuality.java) — spatial reconstruction, anti-aliasing, detail strength, halo limits and slider curve.
 
 Edit the named parameters in the appropriate module and rebuild the APK. Generation and quality must be tuned independently. `LiteInterpolator`, `GameRenderer` and `OriginalCadence` consume the generation parameters; `ImageQuality` delegates the quality settings. Version 0.8.8 keeps the 0.8.7 tuning values unchanged.
+
+
+## Snapdragon NPU alpha (experimental branch)
+
+The `npu-snapdragon` branch tries RIFE 4.9 via ONNX Runtime QNN HTP with CPU EP fallback disabled. The CI downloads MIT-licensed weights with a pinned SHA-256, fixes the input to 768x352 and smoke-tests the graph. The device worker warms up before activation, submits at most one pair at a time, and accepts only matching timestamped results. It falls back to the existing GPU interpolator on initialization errors or missed deadlines. Currently only midpoint synthesis is eligible; general phases remain GPU. The prototype uses synchronous small GPU readbacks and an extra playout slot when HTP is ready; it is not zero-copy and may have insufficient quality/latency. `NPU HTP ready` and `NPU frame` are device proof, not successful compilation alone. `scheduled_fps` measures render slots, not SurfaceFlinger display presentation; `out` counts distinct output samples. HTP support and throughput must be verified on each actual phone. No network is used at runtime. Do not publish as stable until measured and visually validated.
