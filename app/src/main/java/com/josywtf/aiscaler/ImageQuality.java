@@ -9,19 +9,20 @@ final class ImageQuality {
         "float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}"+
         "vec3 enhance(vec3 c,vec3 center,vec2 p,vec2 px,float q,float sat){"+
         "q=clamp(q,0.,1.);vec3 result=c;"+
-        "if(q>0.){vec3 l=qualitySample(p-vec2(px.x,0.)),r=qualitySample(p+vec2(px.x,0.)),t=qualitySample(p+vec2(0.,px.y)),b=qualitySample(p-vec2(0.,px.y));"+
-        "float y=lum(center),yl=lum(l),yr=lum(r),yt=lum(t),yb=lum(b);"+
-        "float lo=min(y,min(min(yl,yr),min(yt,yb))),hi=max(y,max(max(yl,yr),max(yt,yb))),span=hi-lo;"+
-        "float dx=yr-yl,dy=yt-yb,gx=abs(dx),gy=abs(dy),gmax=max(gx,gy);"+
-        "float edge=smoothstep(.035,.18,span)*smoothstep(.025,.11,gmax);"+
-        "float diagonal=min(gx,gy)/(gmax+.001);float aa=q*edge*(.23+.40*smoothstep(.10,.80,diagonal));"+
-        "if(aa>.025){vec2 tangent=vec2(-dy,dx)/(gmax+.001);"+
-        "vec3 s=.5*(qualitySample(p+tangent*px*.75)+qualitySample(p-tangent*px*.75));"+
-        "result+=clamp(s-center,vec3(-.25),vec3(.25))*aa;}"+
-        "float wx=(gy+.025)/(gx+gy+.05);float local=mix((yt+yb)*.5,(yl+yr)*.5,wx);"+
-        "float limit=min(.26,.018+span*(.32+.52*q));"+
-        "float detail=clamp((y-local)*(3.1*q+1.1*q*q),-limit,limit)*(1.-.78*edge*q);"+
-        "result+=vec3(detail);result=mix(result,clamp((result-.5)*(1.+.06*q)+.5,0.,1.),q);}"+
+        "if(q>0.){vec3 nw=qualitySample(p+px*vec2(-1.,1.)),ne=qualitySample(p+px),sw=qualitySample(p-px),se=qualitySample(p+px*vec2(1.,-1.));"+
+        "float y=lum(center),a=lum(nw),b=lum(ne),d=lum(sw),e=lum(se);"+
+        "float lo=min(y,min(min(a,b),min(d,e))),hi=max(y,max(max(a,b),max(d,e))),span=hi-lo;"+
+        "float edge=smoothstep(.025,.15,span);"+
+        "if(span>max(.025,hi*.075)){vec2 dir=vec2(-((a+b)-(d+e)),(a+d)-(b+e));"+
+        "float reduce=max((a+b+d+e)*.018,.006);dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+reduce),vec2(-3.),vec2(3.))*px;"+
+        "vec3 aa=.5*(qualitySample(p-dir*.1667)+qualitySample(p+dir*.1667));"+
+        "vec3 wide=.5*aa+.25*(qualitySample(p-dir*.5)+qualitySample(p+dir*.5));"+
+        "float wy=lum(wide);vec3 smoothColor=(wy<lo||wy>hi)?aa:wide;"+
+        "float sub=clamp(abs(.25*(a+b+d+e)-y)/(span+.001),0.,1.);"+
+        "vec3 avg=.25*(nw+ne+sw+se);smoothColor=mix(smoothColor,avg,.32*sub);"+
+        "result+= (smoothColor-center)*q*(.45+.50*edge);}"+
+        "float detail=clamp(y-.25*(a+b+d+e),-.10,.10)*q*(1.15-.95*edge);"+
+        "result+=vec3(detail);}"+
         "return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
     static int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
     static float amount(SharedPreferences p){float q=(clamp(p.getInt("qualityLevel",MIN),MIN,MAX)-MIN)/(float)(MAX-MIN);return (float)Math.pow(q,.82);}
