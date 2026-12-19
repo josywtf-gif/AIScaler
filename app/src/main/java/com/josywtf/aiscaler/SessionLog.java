@@ -57,7 +57,11 @@ final class SessionLog {
     void event(String line){if(!closed){long t=SystemClock.elapsedRealtime()-start;submit(()->write(t+"ms EVENT "+line));}}
     void sample(String line){if(!closed){long t=SystemClock.elapsedRealtime()-start;submit(()->{
         PowerManager pm=app.getSystemService(PowerManager.class);int thermal=pm==null?-1:pm.getCurrentThermalStatus();
-        android.content.Intent battery=app.registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));int batt=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,-1);write(t+"ms STAT "+line+" thermal_status="+thermal+" battery_temp_deci_c="+batt+" log_dropped="+dropped.getAndSet(0));
+        android.content.Intent battery=app.registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));int batt=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,-1);
+        android.os.BatteryManager bm=app.getSystemService(android.os.BatteryManager.class);int current=Integer.MIN_VALUE;try{if(bm!=null)current=bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);}catch(RuntimeException ignored){}
+        int voltage=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE,-1);
+        int plugged=battery==null?-1:battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,-1);
+        write(t+"ms STAT "+line+" thermal_status="+thermal+" battery_temp_deci_c="+batt+" battery_current_ua="+(current==Integer.MIN_VALUE?"unavailable":String.valueOf(current))+" battery_voltage_mv="+voltage+" battery_plugged="+plugged+" log_dropped="+dropped.getAndSet(0));
     });}}
     void close(){
         if(closed)return;closed=true;

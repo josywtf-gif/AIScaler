@@ -37,8 +37,12 @@ final class AIUpscaler {
     }
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final float[] identity=new float[16];
-    private Pass external,internal,rcas;
-    private int tex,fbo,w,h,passes;
+    private Pass external,internal,rcas,blit;
+    private int tex,fbo,w,h,passes,cacheTex,cacheFbo,easuPasses,rcasPasses,cacheHits;
+    private boolean easuValid,finalValid,cacheUnavailable;
+    private int cachedSw,cachedSh;
+    private final float[] cachedCrop=new float[16];
+    private float cachedSharp,cachedSat;
     private long maxSubmit;private GpuDiagnostics diagnostics;
     void diagnostics(GpuDiagnostics value){diagnostics=value;}
     private String failure;private boolean failureReported;
@@ -53,6 +57,7 @@ final class AIUpscaler {
     }
     private void allocate(int width,int height){
         if(w==width&&h==height&&tex!=0)return;
+        invalidate();freeCache();cacheUnavailable=false;
         if(tex==0){int[] ids=new int[2];GLES20.glGenTextures(1,ids,0);GLES20.glGenFramebuffers(1,ids,1);tex=ids[0];fbo=ids[1];}
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
@@ -62,8 +67,28 @@ final class AIUpscaler {
         if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("FSR framebuffer");
         w=width;h=height;
     }
+    void invalidate(){easuValid=finalValid=false;}
+    private void freeCache(){
+        if(cacheFbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{cacheFbo},0);
+        if(cacheTex!=0)GLES20.glDeleteTextures(1,new int[]{cacheTex},0);
+        cacheFbo=cacheTex=0;finalValid=false;
+    }
+    private void allocateCache(){
+        if(cacheTex!=0)return;
+        if(blit==null)blit=new Pass(AIUpscaleConfig.BLIT);
+        int[] ids=new int[2];GLES20.glGenTextures(1,ids,0);GLES20.glGenFramebuffers(1,ids,1);cacheTex=ids[0];cacheFbo=ids[1];
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,cacheTex);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,w,h,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,cacheFbo);GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,cacheTex,0);
+        if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("FSR repeat cache framebuffer");
+    }
     // Same path for original OES/RGBA frames and interpolated GL_TEXTURE_2D frames.
     boolean render(int input,int target,int sw,int sh,float[] matrix,float[] crop,float sharp,float saturation,int x,int y,int width,int height){
+        return render(input,target,sw,sh,matrix,crop,sharp,saturation,x,y,width,height,false);
+    }
+    boolean render(int input,int target,int sw,int sh,float[] matrix,float[] crop,float sharp,float saturation,int x,int y,int width,int height,boolean held){
         if(failure!=null||width<=0||height<=0)return false;
         long start=System.nanoTime();
         try{
@@ -73,18 +98,42 @@ final class AIUpscaler {
             else{if(internal==null)internal=new Pass(RgbaCapture.sampler2D(EASU));easu=internal;}
             if(rcas==null)rcas=new Pass(RCAS);
             allocate(width,height);
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo);GLES20.glViewport(0,0,width,height);
-            GLES20.glUseProgram(easu.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
-            GLES20.glUniform1i(easu.image,0);GLES20.glUniformMatrix4fv(easu.matrix,1,false,matrix==null?identity:matrix,0);
-            GLES20.glUniformMatrix4fv(easu.crop,1,false,crop,0);GLES20.glUniform2f(easu.size,sw,sh);
-            int query=diagnostics==null?0:diagnostics.beginPass(7);try{draw(easu);}finally{if(query!=0)diagnostics.endPass();}
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
-            GLES20.glUseProgram(rcas.id);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);
-            GLES20.glUniform1i(rcas.image,0);GLES20.glUniform2f(rcas.step,1f/width,1f/height);
-            // Quality 0..5 maps to RCAS strength; do not stack the legacy quality filter.
-            GLES20.glUniform1f(rcas.sharp,Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp)));
-            GLES20.glUniform1f(rcas.sat,saturation);
-            query=diagnostics==null?0:diagnostics.beginPass(8);try{draw(rcas);}finally{if(query!=0)diagnostics.endPass();}
+            // Only a retained presentation is eligible. Ring texture IDs alone
+            // are not frame identities. Rebuild on crop, geometry or source changes.
+            held=held&&matrix==null;
+            boolean reuse=held&&easuValid&&cachedSw==sw&&cachedSh==sh&&java.util.Arrays.equals(cachedCrop,crop);
+            if(!reuse){
+                finalValid=false;
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo);GLES20.glViewport(0,0,width,height);
+                GLES20.glUseProgram(easu.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
+                GLES20.glUniform1i(easu.image,0);GLES20.glUniformMatrix4fv(easu.matrix,1,false,matrix==null?identity:matrix,0);
+                GLES20.glUniformMatrix4fv(easu.crop,1,false,crop,0);GLES20.glUniform2f(easu.size,sw,sh);
+                int query=diagnostics==null?0:diagnostics.beginPass(7);try{draw(easu);}finally{if(query!=0)diagnostics.endPass();}
+                easuPasses++;easuValid=matrix==null;cachedSw=sw;cachedSh=sh;System.arraycopy(crop,0,cachedCrop,0,16);
+            }
+            float strength=Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp));
+            // An optional cache must never disable the working FSR pipeline.
+            if(held&&!cacheUnavailable&&cacheTex==0){
+                try{allocateCache();}
+                catch(RuntimeException e){freeCache();cacheUnavailable=true;GLES20.glGetError();}
+            }
+            held=held&&!cacheUnavailable;
+            if(!held||!finalValid||cachedSharp!=strength||cachedSat!=saturation){
+                // Moving frames retain the original two-pass path. Allocate a
+                // final image only on the first repeated presentation.
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,held?cacheFbo:0);
+                GLES20.glViewport(held?0:x,held?0:y,width,height);
+                GLES20.glUseProgram(rcas.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);
+                GLES20.glUniform1i(rcas.image,0);GLES20.glUniform2f(rcas.step,1f/width,1f/height);
+                GLES20.glUniform1f(rcas.sharp,strength);GLES20.glUniform1f(rcas.sat,saturation);
+                int query=diagnostics==null?0:diagnostics.beginPass(8);try{draw(rcas);}finally{if(query!=0)diagnostics.endPass();}
+                rcasPasses++;finalValid=held;cachedSharp=strength;cachedSat=saturation;
+            }else cacheHits++;
+            if(held){
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
+                GLES20.glUseProgram(blit.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,cacheTex);GLES20.glUniform1i(blit.image,0);
+                int query=diagnostics==null?0:diagnostics.beginPass(5);try{draw(blit);}finally{if(query!=0)diagnostics.endPass();}
+            }
             int err=GLES20.glGetError();if(err!=GLES20.GL_NO_ERROR)throw new IllegalStateException("FSR GL "+err);
             passes++;maxSubmit=Math.max(maxSubmit,System.nanoTime()-start);return true;
         }catch(RuntimeException e){
@@ -94,10 +143,11 @@ final class AIUpscaler {
         }
     }
     String takeFailure(){if(failure==null||failureReported)return null;failureReported=true;return failure;}
-    String takeStats(){String s=" fsr_frames="+passes+" fsr_submit_max_us="+maxSubmit/1000;passes=0;maxSubmit=0;return s;}
+    String takeStats(){String s=" fsr_frames="+passes+" fsr_easu_passes="+easuPasses+" fsr_rcas_passes="+rcasPasses+" fsr_cache_hits="+cacheHits+" fsr_cache_unavailable="+cacheUnavailable+" fsr_submit_max_us="+maxSubmit/1000;passes=easuPasses=rcasPasses=cacheHits=0;maxSubmit=0;return s;}
     private void free(){
         if(external!=null)external.delete();if(internal!=null)internal.delete();if(rcas!=null)rcas.delete();
-        external=internal=rcas=null;
+        if(blit!=null)blit.delete();
+        external=internal=rcas=blit=null;invalidate();freeCache();cacheUnavailable=false;
         if(fbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{fbo},0);if(tex!=0)GLES20.glDeleteTextures(1,new int[]{tex},0);
         tex=fbo=w=h=0;
     }

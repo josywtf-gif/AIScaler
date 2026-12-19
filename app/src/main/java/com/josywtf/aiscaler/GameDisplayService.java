@@ -89,6 +89,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
         return size.x+"x"+size.y;
     }
     @Override public String cpuTemperature(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.cpu();}finally{Binder.restoreCallingIdentity(token);}}
+    @Override public String gpuStats(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.gpu();}finally{Binder.restoreCallingIdentity(token);}}
     private void prepareInput(){
         input=null;inject=null;setDisplay=null;
         try{

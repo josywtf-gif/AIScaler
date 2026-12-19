@@ -165,6 +165,10 @@ public final class PairCadenceTest {
         require(OriginalCadence.liveTarget(0,200*MS,41*MS,SLOT,true)>159*MS,"rebase stale timeline");
         require(OriginalCadence.producerDrift(33_250_000L,SLOT)<0,"negative producer drift");
         require(OriginalCadence.producerDrift(50*MS,SLOT)==0,"jitter is not clock drift");
+        require(OriginalCadence.preparationBudget(100*MS,104*MS,SLOT)==SLOT-4*MS,"normal preparation budget");
+        require(OriginalCadence.preparationBudget(100*MS,120*MS,SLOT)==2*SLOT-20*MS,"delayed pulse retains next-slot budget");
+        require(OriginalCadence.preparationBudget(100*MS,133*MS,SLOT)<MS,"near deadline must still defer");
+        require(OriginalCadence.preparationBudget(100*MS,100*MS,0)==0,"invalid preparation interval");
         require(OriginalCadence.vsyncMissed(0,2*SLOT,SLOT)==1,"one missed VSYNC");
         require(OriginalCadence.vsyncMissed(0,SLOT+500_000L,SLOT)==0,"no false missed VSYNC");
         runLongClock(33_250_000L);runLongClock(33_420_000L);

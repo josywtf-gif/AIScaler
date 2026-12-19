@@ -9,5 +9,6 @@ interface IGameDisplay {
     void close() = 3;
     String reconfigure(in Surface surface, int width, int height, int density, boolean replaceSurface) = 4;
     String cpuTemperature() = 5;
+    String gpuStats() = 6;
     void destroy() = 16777114;
 }
