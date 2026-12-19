@@ -72,10 +72,13 @@ public final class GameDisplayService extends IGameDisplay.Stub {
         check();long token=Binder.clearCallingIdentity();boolean retained=false;
         try{
             if(display==null||displayId<=0||!validSize(width,height,density)||surface==null||!surface.isValid())throw new IllegalStateException("Нет действующего игрового экрана");
-            // Attach the live replacement before publishing the new display configuration.
-            if(replaceSurface){display.setSurface(surface);Surface old=target;target=surface;retained=true;if(old!=null)old.release();}
+            // Keep the display active on its previous consumer until the new logical geometry is published.
+            // Switching to a differently sized ImageReader before resize can strand the producer.
             display.resize(width,height,density);
-            return "OK|"+verifiedSize(width,height);
+            String actual=verifiedSize(width,height);
+            if(!actual.equals(width+"x"+height))throw new IllegalStateException("Геометрия игрового дисплея: "+actual+", ожидалось "+width+"x"+height);
+            if(replaceSurface){display.setSurface(surface);Surface old=target;target=surface;retained=true;if(old!=null)old.release();}
+            return "OK|"+actual;
         }catch(Exception e){return "ERROR|"+e.getClass().getSimpleName()+": "+e.getMessage();}
         finally{if(!retained&&surface!=null)surface.release();Binder.restoreCallingIdentity(token);}
     }
