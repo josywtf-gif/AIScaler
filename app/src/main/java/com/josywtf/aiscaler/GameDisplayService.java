@@ -14,7 +14,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     private final int owner;
     private VirtualDisplay display;
     private Surface target;
-    private TaskTransfer.Task moved;
+    private TaskTransfer.Task captured;
     private int displayId=-1;
     private Object input;
     private Method inject;
@@ -24,7 +24,8 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     @Override public synchronized String open(Surface surface,String flat,int width,int height,int density){
         check();long token=Binder.clearCallingIdentity();
         try{
-            release();
+            String previousError=release();
+            if(previousError!=null)throw new IllegalStateException(previousError);
             if(surface==null||!surface.isValid()||!validSize(width,height,density))throw new IllegalArgumentException("Invalid surface");
             TaskTransfer.Task task=TaskTransfer.decode(flat);
             if(task.user!=owner/100000||task.pkg.equals(app.getPackageName())||!TaskTransfer.at(task,0))throw new SecurityException("Активная задача изменилась");
@@ -52,8 +53,12 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(displayId<=0)throw new IllegalStateException("Invalid virtual display");
             prepareInput();
             if(inject==null)throw new IllegalStateException("Перенаправление управления недоступно");
-            moved=task; // remember before command so partial moves can be rolled back
-            TaskTransfer.move(task,0,displayId);
+            Intent launcher=shell.getPackageManager().getLaunchIntentForPackage(task.pkg);
+            if(launcher==null||launcher.getComponent()==null||!task.pkg.equals(launcher.getComponent().getPackageName()))throw new IllegalStateException("Не найдена точка запуска игры");
+            if(!TaskTransfer.at(task,0))throw new SecurityException("Активная задача изменилась");
+            captured=task;
+            TaskTransfer.stop(task);
+            TaskTransfer.launch(task,launcher.getComponent().flattenToString(),displayId);
             return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+verifiedSize(width,height)+"|"+(inject!=null?"INPUT":"VIEW");
         }catch(Exception e){release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
@@ -102,7 +107,17 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     }
     @Override public synchronized void touch(MotionEvent event){send(event);}
     @Override public synchronized void key(KeyEvent event){send(event);}
-    @Override public synchronized void close(){check();long token=Binder.clearCallingIdentity();try{release();}finally{Binder.restoreCallingIdentity(token);}}
-    private void release(){if(moved!=null&&displayId>0){try{if(TaskTransfer.at(moved,displayId))TaskTransfer.move(moved,displayId,0);}catch(Exception e){android.util.Log.w("AIScaler","Task return failed; releasing display",e);}moved=null;}displayId=-1;input=null;inject=null;setDisplay=null;if(display!=null){try{display.release();}catch(RuntimeException ignored){}display=null;}if(target!=null){target.release();target=null;}}
+    @Override public synchronized void close(){check();long token=Binder.clearCallingIdentity();try{String error=release();if(error!=null)throw new IllegalStateException(error);}finally{Binder.restoreCallingIdentity(token);}}
+    private String release(){
+        String error=null;
+        if(captured!=null){
+            try{TaskTransfer.stop(captured);}catch(Exception e){error="Не удалось закрыть игру: "+e.getMessage();android.util.Log.w("AIScaler",error,e);}
+            captured=null;
+        }
+        displayId=-1;input=null;inject=null;setDisplay=null;
+        if(display!=null){try{display.release();}catch(RuntimeException ignored){}display=null;}
+        if(target!=null){target.release();target=null;}
+        return error;
+    }
     @Override public synchronized void destroy(){release();System.exit(0);}
 }
