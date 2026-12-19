@@ -107,7 +107,12 @@ final class AIUpscaler {
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo);GLES20.glViewport(0,0,width,height);
                 GLES20.glUseProgram(easu.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
                 GLES20.glUniform1i(easu.image,0);GLES20.glUniformMatrix4fv(easu.matrix,1,false,matrix==null?identity:matrix,0);
-                GLES20.glUniformMatrix4fv(easu.crop,1,false,crop,0);GLES20.glUniform2f(easu.size,sw,sh);
+                GLES20.glUniformMatrix4fv(easu.crop,1,false,crop,0);
+                // An ImageReader crop is expressed in the producer transform. Use its
+                // actual pixel grid for EASU, rather than sampling between source texels.
+                int gridW=sw,gridH=sh;
+                if(!oes&&matrix!=null){gridW=Math.max(1,Math.round(sw*Math.abs(matrix[0])));gridH=Math.max(1,Math.round(sh*Math.abs(matrix[5])));}
+                GLES20.glUniform2f(easu.size,gridW,gridH);
                 int query=diagnostics==null?0:diagnostics.beginPass(7);try{draw(easu);}finally{if(query!=0)diagnostics.endPass();}
                 easuPasses++;easuValid=matrix==null;cachedSw=sw;cachedSh=sh;System.arraycopy(crop,0,cachedCrop,0,16);
             }
