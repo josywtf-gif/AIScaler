@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936]
+    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938]
   workflow_dispatch:
 permissions:
   contents: write
@@ -94,7 +94,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Automatic 1080-class FSR output and aspect adaptation, official FSR profiles, transfer the running task without relaunch; frame generation unchanged."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Fixed 720p FSR profiles, compact overlay with stepped profile slider, less frequent background crop and thermal polling; frame generation unchanged."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

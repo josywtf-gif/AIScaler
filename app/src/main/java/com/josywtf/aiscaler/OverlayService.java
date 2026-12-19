@@ -35,7 +35,7 @@ public final class OverlayService extends Service {
         startForeground(12,new Notification.Builder(this,"overlay").setSmallIcon(R.drawable.ic_app).setContentTitle("AIScaler").setContentText("Сессия боковой панели").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build());
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Требуются разрешения");return START_NOT_STICKY;}
         if(bound)return START_NOT_STICKY;
-        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(4);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
+        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(5);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
         return START_NOT_STICKY;
     }
     private void startProcessing(){
@@ -48,20 +48,18 @@ public final class OverlayService extends Service {
                 activating=false;if(destroyed||!running||!expanded)return;
                 if(answer==null||!answer.startsWith("OK|")){Toast.makeText(this,answer==null?"Игра не найдена":answer.replace("ERROR|",""),Toast.LENGTH_LONG).show();return;}
                 try{
-                    String[] parts=answer.split("\\|",4);String token=parts[1];TaskTransfer.Task task=TaskTransfer.decode(token);
+                    String[] parts=answer.split("\\|",3);String token=parts[1];TaskTransfer.Task task=TaskTransfer.decode(token);
                     android.content.pm.PackageManager pm=getPackageManager();
                     Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
                     for(android.content.pm.ResolveInfo info:pm.queryIntentActivities(home,0))if(info.activityInfo!=null&&task.pkg.equals(info.activityInfo.packageName))throw new IllegalStateException("Откройте игру, а не рабочий стол");
                     if(pm.getLaunchIntentForPackage(task.pkg)==null)throw new IllegalStateException("Откройте обычное игровое приложение");
                     int orientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
-                    if(parts.length>=3)try{String cls=parts[2];if(cls.startsWith("."))cls=task.pkg+cls;
+                    if(parts.length==3)try{String cls=parts[2];if(cls.startsWith("."))cls=task.pkg+cls;
                         orientation=pm.getActivityInfo(new ComponentName(task.pkg,cls),0).screenOrientation;
                     }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
                     android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(metrics);
-                    int taskW=metrics.widthPixels,taskH=metrics.heightPixels;
-                    if(parts.length==4)try{String[] wh=parts[3].split("x");int w=Integer.parseInt(wh[0]),h=Integer.parseInt(wh[1]);if(w>0&&h>0){taskW=w;taskH=h;}}catch(RuntimeException ignored){}
                     Intent player=new Intent(this,GamePlayerActivity.class).putExtra("task",token)
-                        .putExtra("taskWidth",taskW).putExtra("taskHeight",taskH).putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
+                        .putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
                         .putExtra("initialHeight",metrics.heightPixels).putExtra("initialDensity",metrics.densityDpi).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                     startActivity(player);collapse();
                 }catch(RuntimeException e){Toast.makeText(this,"Не удалось включить: "+e.getMessage(),Toast.LENGTH_LONG).show();}
@@ -100,22 +98,22 @@ public final class OverlayService extends Service {
         }else{
             FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)collapse();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
             ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(Ui.panel(this));scroll.setClipToOutline(true);scroll.setClickable(true);scroll.setOnClickListener(v->{});
-            LinearLayout content=Ui.col(this);Ui.pad(content,20);content.setClickable(true);scroll.addView(content);
+            LinearLayout content=Ui.col(this);Ui.pad(content,12);content.setClickable(true);scroll.addView(content);
             LinearLayout title=Ui.row(this);
-            title.addView(Ui.heading(this,"AIScaler",24),new LinearLayout.LayoutParams(0,-2,1));
+            title.addView(Ui.heading(this,"AIScaler",20),new LinearLayout.LayoutParams(0,-2,1));
             boolean active=GamePlayerActivity.isActive();
             TextView launch=Ui.button(this,active?"Прекратить":"Перехватить",!active,()->{
                 if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}
                 startProcessing();
             });
             if(active)Ui.styleDanger(launch);
-            launch.setTextSize(14);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,14),Ui.dp(this,9),Ui.dp(this,14),Ui.dp(this,9));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);content.addView(title);
-            Ui.space(content,14);
-            LinearLayout upscale=Ui.card(content,14);Ui.upscaling(upscale);Ui.space(content,10);
-            LinearLayout generation=Ui.card(content,14);Ui.generation(generation);Ui.space(content,10);
-            LinearLayout filters=Ui.card(content,14);Ui.filters(filters);Ui.space(content,10);
-            LinearLayout display=Ui.card(content,14);Ui.stretch(display);Ui.line(display);Ui.switchSetting(display,"Статистика FPS","fpsHud");Ui.space(content,10);
-            int panelW=Math.min(Ui.dp(this,370),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,32)));
+            launch.setTextSize(13);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,10),Ui.dp(this,7),Ui.dp(this,10),Ui.dp(this,7));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);content.addView(title);
+            Ui.space(content,6);Ui.line(content);
+            Ui.upscaling(content);Ui.line(content);
+            Ui.generation(content);Ui.line(content);Ui.space(content,6);
+            Ui.filters(content);Ui.line(content);
+            Ui.stretch(content);Ui.switchSetting(content,"Статистика FPS","fpsHud");
+            int panelW=Math.min(Ui.dp(this,320),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
             FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-2,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));position.setMargins(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10));scrim.addView(scroll,position);window=scrim;sheet=scroll;
         }
         try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setScaleX(animate?.96f:1f);sheet.setScaleY(animate?.96f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,72):Ui.dp(this,72)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}

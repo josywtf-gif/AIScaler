@@ -20,7 +20,7 @@ final class Ui {
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,active?new int[]{0xffffffff,PRIMARY}:new int[]{0x994b4b4b,0xaa222222});
         d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),active?0xffdddddd:0x887f7f7f);return d;
     }
-    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xf0414141,0xf5232323,0xf0141414});d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xff777777);return d;}
+    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xf0414141,0xf5232323,0xf0141414});d.setCornerRadius(dp(c,20));d.setStroke(dp(c,1),0xff777777);return d;}
     static GradientDrawable gradient(Context c,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff353535,0xff252525,0xff202020});d.setCornerRadius(dp(c,radius));return d;}
     static LinearLayout col(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -59,11 +59,7 @@ final class Ui {
         LinearLayout row=row(c);TextView label=text(c,title,14,TEXT), value=heading(c,"",14);value.setTextColor(ACCENT);
         row.addView(label,new LinearLayout.LayoutParams(0,-2,1));row.addView(value);l.addView(row);
         SeekBar bar=new SeekBar(c);bar.setMin(min);bar.setMax(max);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));
-        GradientDrawable track=bg(c,0xff505255,6);GradientDrawable progress=bg(c,ACCENT,6);
-        LayerDrawable layers=new LayerDrawable(new Drawable[]{track,new ClipDrawable(progress,Gravity.LEFT,ClipDrawable.HORIZONTAL)});
-        layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.progress);
-        for(int j=0;j<2;j++){layers.setLayerHeight(j,dp(c,6));layers.setLayerGravity(j,Gravity.FILL_HORIZONTAL|Gravity.CENTER_VERTICAL);}
-        bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,0xff252729,16);thumb.setSize(dp(c,20),dp(c,20));thumb.setStroke(dp(c,2),ACCENT);bar.setThumb(thumb);bar.setThumbOffset(dp(c,10));bar.setSplitTrack(false);
+        styleSlider(c,bar);
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);l.addView(bar,new LinearLayout.LayoutParams(-1,dp(c,44)));
         boolean stepped="qualityLevel".equals(key);
         if(stepped)bar.setKeyProgressIncrement(1);
@@ -72,7 +68,14 @@ final class Ui {
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=ImageQuality.clamp(settings.getInt(key,def),min,max);if(bar.getProgress()!=v)bar.setProgress(v);}};
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
-    static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран (без FSR)","stretch");}
+    private static void styleSlider(Context c,SeekBar bar){
+        GradientDrawable track=bg(c,0xff505255,6);GradientDrawable progress=bg(c,ACCENT,6);
+        LayerDrawable layers=new LayerDrawable(new Drawable[]{track,new ClipDrawable(progress,Gravity.LEFT,ClipDrawable.HORIZONTAL)});
+        layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.progress);
+        for(int j=0;j<2;j++){layers.setLayerHeight(j,dp(c,6));layers.setLayerGravity(j,Gravity.FILL_HORIZONTAL|Gravity.CENTER_VERTICAL);}
+        bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,0xff252729,16);thumb.setSize(dp(c,20),dp(c,20));thumb.setStroke(dp(c,2),ACCENT);bar.setThumb(thumb);bar.setThumbOffset(dp(c,10));bar.setSplitTrack(false);
+    }
+    static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран","stretch");}
     static Switch switchSetting(LinearLayout l,String label,String key){
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
@@ -108,49 +111,43 @@ final class Ui {
     static void upscaling(LinearLayout parent){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
         LinearLayout section=col(c);parent.addView(section,new LinearLayout.LayoutParams(-1,-2));
-        Switch enabled=switchSetting(section,"Апскейлинг",AIRenderScale.ENABLED);enabled.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        Switch enabled=switchSetting(section,"Апскейлинг",AIRenderScale.ENABLED);
+        enabled.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         LinearLayout controls=col(c);section.addView(controls,new LinearLayout.LayoutParams(-1,-2));
-        RadioGroup group=new RadioGroup(c);group.setOrientation(RadioGroup.VERTICAL);controls.addView(group,new LinearLayout.LayoutParams(-1,-2));
-        int[] ids=new int[AIRenderScale.MODES.length];
-        for(int i=0;i<ids.length;i++){
-            RadioButton radio=new RadioButton(c);ids[i]=View.generateViewId();radio.setId(ids[i]);radio.setText(AIRenderScale.LABELS[i]);radio.setTextSize(15);radio.setTextColor(TEXT);radio.setMinHeight(dp(c,42));
-            radio.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{ACCENT,0xffa0a2a4}));
-            radio.setPadding(dp(c,2),0,0,0);group.addView(radio,new RadioGroup.LayoutParams(-1,-2));
-        }
-        // Only explicit user clicks persist a profile. RadioGroup.check() must never write prefs.
-        for(int i=0;i<ids.length;i++){final int mode=AIRenderScale.MODES[i];
-            group.getChildAt(i).setOnClickListener(v->{if(AIRenderScale.mode(p)!=mode)p.edit().putInt(AIRenderScale.MODE,mode).apply();});
-        }
-        space(controls,10);LinearLayout info=card(controls,12);
-        TextView heading=text(c,"Виртуальный экран → вывод",12,MUTED);heading.setGravity(Gravity.CENTER);info.addView(heading);space(info,6);
-        TextView resolution=heading(c,"",19);resolution.setGravity(Gravity.CENTER);info.addView(resolution);space(info,6);
-        TextView note=text(c,"",11,MUTED);note.setGravity(Gravity.CENTER);info.addView(note);
-        Runnable refresh=()->{
-            android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
-            int[] actual=GamePlayerActivity.panelSize();
-            for(int i=0;i<ids.length;i++){
-                RadioButton radio=(RadioButton)group.getChildAt(i);
-                String label=AIRenderScale.LABELS[i];
-                label+=" · "+String.format(java.util.Locale.US,"%.2f",AIRenderScale.ratio(AIRenderScale.MODES[i]));
-                if(actual!=null){int[] profile=AIUpscaleConfig.size(actual[9],actual[10],metrics.densityDpi,true,AIRenderScale.MODES[i]);label+=" · "+Math.min(profile[0],profile[1])+" → "+Math.min(actual[9],actual[10]);}
-                if(!label.contentEquals(radio.getText()))radio.setText(label);
-            }
-            if(actual==null){resolution.setText("Авто · до 1080p");note.setText("Пропорции определяются при перехвате");return;}
-            int dw=actual[2],dh=actual[3];
-            int[] planned=AIRenderScale.size(actual[9],actual[10],metrics.densityDpi,p,false);
-            int sw=actual[0],sh=actual[1];
-            resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
-            note.setText(actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":actual[8]==0?"Размер не подтверждён Android":actual[6]!=sw||actual[7]!=sh?"Android: "+actual[6]+"×"+actual[7]+" (не совпадает)":"Размер подтверждён Android");
+        TextView selected=heading(c,"",14);controls.addView(selected);
+        SeekBar bar=new SeekBar(c);bar.setMax(AIRenderScale.MODES.length-1);bar.setKeyProgressIncrement(1);
+        styleSlider(c,bar);bar.setPadding(dp(c,12),0,dp(c,12),0);
+        bar.setContentDescription("Режим апскейлинга");
+        controls.addView(bar,new LinearLayout.LayoutParams(-1,dp(c,44)));
+        java.util.function.IntConsumer label=index->{
+            int target=AIUpscaleConfig.OUTPUT_RESOLUTION;
+            int[] size=AIUpscaleConfig.targetSize(target,true);
+            int[] profile=AIUpscaleConfig.size(size[0],size[1],160,true,AIRenderScale.MODES[index]);
+            String value=AIRenderScale.LABELS[index]+" · "+profile[1]+" → "+target;
+            selected.setText(value);
+            if(android.os.Build.VERSION.SDK_INT>=30)bar.setStateDescription(value);
         };
-        Runnable sync=()->{int mode=AIRenderScale.mode(p);for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==mode&&group.getCheckedRadioButtonId()!=ids[i])group.check(ids[i]);int visibility=AIRenderScale.enabled(p)?View.VISIBLE:View.GONE;if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);refresh.run();};
-        sync.run();
-        LayoutTransition transition=new LayoutTransition();transition.enableTransitionType(LayoutTransition.CHANGING);transition.setDuration(240);transition.setAnimateParentHierarchy(true);section.setLayoutTransition(transition);
+        boolean[] tracking={false};
+        java.util.function.IntConsumer save=index->{
+            int mode=AIRenderScale.MODES[index];
+            if(AIRenderScale.mode(p)!=mode)p.edit().putInt(AIRenderScale.MODE,mode).apply();
+        };
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int index,boolean user){label.accept(index);if(user&&!tracking[0])save.accept(index);}
+            public void onStartTrackingTouch(SeekBar b){tracking[0]=true;}
+            public void onStopTrackingTouch(SeekBar b){tracking[0]=false;save.accept(b.getProgress());}
+        });
+        Runnable sync=()->{
+            int mode=AIRenderScale.mode(p);
+            if(!tracking[0])for(int i=0;i<AIRenderScale.MODES.length;i++)if(AIRenderScale.MODES[i]==mode){bar.setProgress(i);label.accept(i);break;}
+            controls.setVisibility(AIRenderScale.enabled(p)?View.VISIBLE:View.GONE);
+        };
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if(AIRenderScale.ENABLED.equals(key)||AIRenderScale.MODE.equals(key))sync.run();};
         section.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}
             public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}
         });
-        live(resolution,()->{if(AIRenderScale.enabled(p))refresh.run();});
+        sync.run();
     }
     static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
 }
