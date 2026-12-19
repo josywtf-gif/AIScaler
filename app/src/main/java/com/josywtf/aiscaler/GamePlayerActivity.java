@@ -179,8 +179,29 @@ public final class GamePlayerActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
     private void scheduleStart(){if(closed||exiting||failed||opening||opened)return;main.removeCallbacks(startWhenStable);main.postDelayed(startWhenStable,350);}
     private void maybeOpen(){
-        if(closed||exiting||failed||opening||opened||!resumed||!firstLayout||remote==null||inputSurface==null)return;
+        if(closed||exiting||failed||opening||opened||resizing||!resumed||!firstLayout||remote==null||inputSurface==null)return;
         if(!inputSurface.isValid()||(directOutput&&(directBufferW!=sourceWidth||directBufferH!=sourceHeight))){scheduleStart();return;}
+        // Match the final laid-out orientation and density before launching the game.
+        // Otherwise Android may start it on the earlier portrait/landscape buffer.
+        android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        int[] next=AIRenderScale.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels),Ui.prefs(this),directOutput);
+        if(renderer!=null&&(next[0]!=sourceWidth||next[1]!=sourceHeight||next[2]!=sourceDensity)){
+            resizing=true;final Surface previous=inputSurface;
+            gl.queueEvent(()->{
+                try{
+                    Surface prepared=renderer.prepareResize(next[0],next[1]);
+                    renderer.completeResize();
+                    main.post(()->{
+                        if(closed||exiting||failed)return;
+                        if(inputSurface==previous)inputSurface=prepared;
+                        sourceWidth=next[0];sourceHeight=next[1];sourceDensity=next[2];
+                        resizing=false;scheduleStart();
+                    });
+                }catch(RuntimeException e){main.post(()->{resizing=false;showError("Подготовка игрового дисплея: "+e);});}
+            });
+            return;
+        }
         opening=true;final IGameDisplay service=remote;final Surface surface=inputSurface;final String name=component;final int w=sourceWidth,h=sourceHeight,d=sourceDensity;
         worker.execute(()->{
             String result;
