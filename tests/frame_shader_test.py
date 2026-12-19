@@ -176,6 +176,13 @@ edge=bytes(channel for y in range(12) for x in range(16) for channel in ((32,32,
 out=upscale(edge,0.)
 assert min(out[0::4])>=31 and max(out[0::4])<=225,"EASU deringing"
 assert out[4*3]==32 and out[4*20]==224,"FSR edge orientation"
+# A centered inset must not pull black padding into the EASU footprint.
+for inset_w,inset_h,offset_x,offset_y in ((12,8,2,4),(12,10,2,0)):
+    pixels=bytes(v for y in range(12) for x in range(16) for v in ((40,120,200,255) if offset_x<=x<offset_x+inset_w and offset_y<=y<offset_y+inset_h else (0,0,0,255)))
+    crop=[inset_w/16,0,0,0,0,inset_h/12,0,0,0,0,1,0,offset_x/16,offset_y/12,0,1]
+    src=texture(16,12,pixels)
+    scaled=draw(easu,24,18,{"image":src},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":crop})
+    assert max(abs(a-b) for a,b in zip(read(scaled,24,18),bytes((40,120,200,255))*24*18))<=1,"FSR cropped picture edges"
 # A retained, fully processed image must be copied without further sharpening,
 # color changes or subpixel shifts, including the 1080p long axis.
 blit=program(fsr_shader("BLIT"))

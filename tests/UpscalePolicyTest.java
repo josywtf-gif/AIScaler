@@ -33,6 +33,13 @@ public final class UpscalePolicyTest {
         }
         for(int legacy:new int[]{83,75,67})if(AIUpscaleConfig.normalize(legacy)!=70)throw new AssertionError("legacy profile migration");
         for(int mode:modes)if(AIUpscaleConfig.normalize(mode)!=mode)throw new AssertionError("valid profile changed");
-        System.out.println("FSR four-profile geometry passed");
+        // Screenshot regressions: about 6% and 12% side bars, with the
+        // equally scaled picture aligned to the top of the output.
+        if(!ContentCropPolicy.centeredInset(new int[]{30,30,30,0},512,256))throw new AssertionError("narrow inset");
+        if(!ContentCropPolicy.centeredInset(new int[]{60,60,60,0},512,256))throw new AssertionError("wide inset");
+        if(ContentCropPolicy.centeredInset(new int[]{30,30,3,0},512,256))throw new AssertionError("unrelated asymmetric bars");
+        if(ContentCropPolicy.centeredInset(new int[]{30,30,-1,0},512,256))throw new AssertionError("ambiguous dark scene");
+        if(ContentCropPolicy.centeredInset(new int[]{0,30,30,0},512,256))throw new AssertionError("one-sided margin");
+        System.out.println("FSR four-profile geometry and centered inset passed");
     }
 }

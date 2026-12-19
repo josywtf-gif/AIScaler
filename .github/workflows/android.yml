@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934]
+    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935]
   workflow_dispatch:
 permissions:
   contents: write
@@ -71,7 +71,7 @@ jobs:
           java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
       - name: Test FSR profile geometry
         run: |
-          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java tests/UpscalePolicyTest.java
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.UpscalePolicyTest
       - run: gradle :app:assembleDebug --build-cache --parallel -PbuildNumber=${{ github.run_number }}
       - run: |
@@ -94,7 +94,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Fix FSR virtual-display surface handoff after verified geometry change; frame generation and quality unchanged."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Fix FSR fullscreen inset detection after profile changes and prevent sampling outside the cropped picture; frame generation unchanged."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

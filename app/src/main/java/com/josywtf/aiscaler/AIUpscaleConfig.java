@@ -55,7 +55,10 @@ final class AIUpscaleConfig {
         uniform vec2 uSize;
         float lum(vec3 c){return .5*c.r+c.g+.5*c.b;}
         vec3 tap(vec2 p){
-            vec2 uv=(clamp(p,vec2(0.),uSize-1.)+.5)/uSize;
+            // Clamp the reconstruction footprint to the active picture, not its black bars.
+            vec2 lo=floor(uCrop[3].xy*uSize+.5);
+            vec2 hi=floor((uCrop[3].xy+vec2(uCrop[0].x,uCrop[1].y))*uSize+.5)-1.;
+            vec2 uv=(clamp(p,max(lo,vec2(0.)),min(max(lo,hi),uSize-1.))+.5)/uSize;
             return texture2D(image,(uMatrix*vec4(uv,0.,1.)).xy).rgb;
         }
         void edge(inout vec2 dir,inout float len,float w,float a,float b,float c,float d,float e){

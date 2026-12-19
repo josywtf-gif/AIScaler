@@ -79,7 +79,7 @@ final class ContentCrop {
             int[] found={edge(true,false),edge(true,true),edge(false,false),edge(false,true)};
             // A stable centered inset can have a top-aligned picture and a larger
             // bottom margin. Only accept that asymmetry with strong bilateral bars.
-            boolean inset=found[0]>=W/16&&found[1]>=W/16&&Math.abs(found[0]-found[1])<=W/32;
+            boolean inset=ContentCropPolicy.centeredInset(found,W,H);
             if(found[2]<0||found[3]<0||(!inset&&Math.abs(found[2]-found[3])>2)){found[2]=current[2];found[3]=current[3];}
             for(int i=0;i<4;i++)if(found[i]<0)found[i]=current[i];
             if(found[0]+found[1]>W/2||found[2]+found[3]>H/2){confirmations=0;return rect();}
