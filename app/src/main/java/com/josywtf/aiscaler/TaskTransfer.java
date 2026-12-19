@@ -66,11 +66,26 @@ final class TaskTransfer {
         if(display<=0||launcher==null||!launcher.startsWith(task.pkg+"/"))throw new IllegalArgumentException("Некорректный запуск игры");
         String result=command("/system/bin/cmd","activity","start-activity","--user",Integer.toString(task.user),"--display",Integer.toString(display),"--windowingMode","1","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",launcher);
         if(result.contains("Error:")||result.contains("Exception"))throw new IOException("Android отклонил запуск игры: "+result.trim());
-        for(int i=0;i<12;i++){
-            for(Task t:parse(stacks()))if(t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==display)return;
+        for(int i=0;i<30;i++){
+            String stackState=stacks();
+            String activities=command("/system/bin/dumpsys","activity","activities");
+            if(launchConfirmed(stackState,activities,task,display))return;
             Thread.sleep(200);
         }
-        throw new IllegalStateException("Android не подтвердил запуск игры на виртуальном дисплее");
+        throw new IllegalStateException("Android не подтвердил активное окно игры только на виртуальном дисплее");
+    }
+    // A task record alone is not evidence that the game is actually resumed there.
+    static boolean launchConfirmed(String stackState,String activities,Task task,int display){
+        if(display<=0)return false;
+        List<Task> tasks=parse(stackState);
+        for(Task t:tasks)if(t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==0)return false;
+        Matcher top=TOP.matcher(activities);
+        while(top.find()){
+            int user=Integer.parseInt(top.group(1)),child=Integer.parseInt(top.group(4));
+            if(user!=task.user||!task.pkg.equals(top.group(2)))continue;
+            for(Task t:tasks)if(t.display==display&&t.child==child&&t.user==user&&t.pkg.equals(task.pkg))return true;
+        }
+        return false;
     }
     static void move(Task task,int from,int to)throws Exception{
         if(!at(task,from))throw new IllegalStateException("Задача изменилась или недоступна");
