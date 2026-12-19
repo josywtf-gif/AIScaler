@@ -259,7 +259,19 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             quad.position(0);GLES20.glEnableVertexAttribArray(position);GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,16,quad);
             quad.position(2);GLES20.glEnableVertexAttribArray(uv);GLES20.glVertexAttribPointer(uv,2,GLES20.GL_FLOAT,false,16,quad);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(position);GLES20.glDisableVertexAttribArray(uv);finishDraw(now);report();
-        }catch(RuntimeException e){event("render error "+e);valid=false;listener.error("GPU: "+e.getMessage());}finally{gpuDiagnostics.endFrame();}
+        }catch(RuntimeException e){event("render error "+e);valid=false;listener.error("GPU: "+e.getMessage());}finally{
+            gpuDiagnostics.endFrame();
+            // WHEN_DIRTY consumes one render request, not one request per ready image.
+            // A coalesced callback or busy staging fence must not strand the mailbox.
+            RgbaCapture capture=rgbaCapture;
+            if(valid&&!resizing&&capture!=null&&capture.captureReady()){
+                pending.set(true);
+                if(FrameGeneration.mode(prefs)==0||generationFault){
+                    if(capture.synchronous())view.postDelayed(view::requestRender,4);
+                    else view.requestRender();
+                }
+            }
+        }
     }
     private void reportUpscaleFailure(){String failure=upscaler.takeFailure();if(failure!=null){event("fsr_error="+failure);listener.upscaleError(failure);}}
     private boolean acceptSource(long ts,long now){
