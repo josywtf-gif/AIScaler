@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion]
+    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch]
   workflow_dispatch:
 permissions:
   contents: write
@@ -65,6 +65,10 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIQuality.java tests/QualityPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.QualityPolicyTest
+      - name: Test virtual-display launch policy
+        run: |
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/TaskTransfer.java tests/TaskTransferPolicyTest.java
+          java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
       - name: Test FSR profile geometry
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java tests/UpscalePolicyTest.java
