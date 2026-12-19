@@ -105,6 +105,14 @@ low_a=image(0,.3);low_b=image(8,.3);low_truth=image(4,.3)
 ta,tb=texture(w,h,low_a),texture(w,h,low_b)
 low_blend=bytes(round((x+y)/2) for x,y in zip(low_a,low_b))
 assert err(synth(fwd,bwd,.5),low_truth)<err(low_blend,low_truth),"low contrast motion"
+# Two source-pixel displacement is only 0.5 in the quarter-resolution flow.
+# Keep the known-motion warp useful at low FSR input resolution.
+small_a,small_b,small_truth=image(0),image(2),image(1)
+ta,tb=texture(w,h,small_a),texture(w,h,small_b)
+small_blend=bytes(round((x+y)/2) for x,y in zip(small_a,small_b))
+small_mid=synth(constant_flow(.5,255),constant_flow(-.5,255),.5)
+assert err(small_mid,small_truth)<err(small_blend,small_truth),"small known motion"
+assert any((small_mid[i+3]&7)==7 for i in region),"valid slow motion retains full warp weight"
 # Identical input must remain identical with zero motion.
 ta,tb=texture(w,h,a),texture(w,h,a)
 assert err(synth(constant_flow(0,255),constant_flow(0,255),.5),a)<.1,"static frame stability"
@@ -168,4 +176,13 @@ edge=bytes(channel for y in range(12) for x in range(16) for channel in ((32,32,
 out=upscale(edge,0.)
 assert min(out[0::4])>=31 and max(out[0::4])<=225,"EASU deringing"
 assert out[4*3]==32 and out[4*20]==224,"FSR edge orientation"
-print("FSR EASU + RCAS shader regression passed")
+# A retained, fully processed image must be copied without further sharpening,
+# color changes or subpixel shifts, including the 1080p long axis.
+blit=program(fsr_shader("BLIT"))
+for bw,bh in ((24,18),(1920,2),(2,1080)):
+    pixels=bytes(v for y in range(bh) for x in range(bw) for v in ((x*37+y*13)%256,(x*17+y*41)%256,(x*7+y*23)%256,255))
+    src=texture(bw,bh,pixels)
+    g("BindTexture",None,U,U)(0x0DE1,src)
+    for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
+    assert read(draw(blit,bw,bh,{"image":src},(0,0)),bw,bh)==pixels,"FSR cache must preserve every pixel"
+print("FSR EASU + RCAS + repeat cache shader regression passed")

@@ -105,6 +105,13 @@ final class AIUpscaleConfig {
             gl_FragColor=vec4(clamp(col/max(total,1e-6),lo,hi),1.);
         }
         """;
+    // A cached final FSR image is already at output size; preserve pixel centers.
+    static final String BLIT="""
+        precision highp float;
+        varying vec2 vUV;
+        uniform highp sampler2D image;
+        void main(){gl_FragColor=texture2D(image,vUV);}
+        """;
     static final String RCAS="""
         precision highp float;
         varying vec2 vUV;

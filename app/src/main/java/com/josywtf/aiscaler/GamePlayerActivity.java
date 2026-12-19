@@ -102,7 +102,7 @@ public final class GamePlayerActivity extends Activity {
         });
         immersive();
         Ui.prefs(this).registerOnSharedPreferenceChangeListener(settings);Shizuku.addBinderDeadListener(dead);
-        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(8);
+        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(9);
         try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
     private void updateSessionLog(){
@@ -135,10 +135,13 @@ public final class GamePlayerActivity extends Activity {
         Intent batt=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if(batt!=null){batteryTemp=batt.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);int l=batt.getIntExtra(BatteryManager.EXTRA_LEVEL,-1),s=batt.getIntExtra(BatteryManager.EXTRA_SCALE,-1);batteryPct=l>=0&&s>0?Math.round(100f*l/s):-1;}
         final IGameDisplay service=remote;if(service==null||worker.isShutdown()||resizing)return;
+        final boolean logGpu=sessionLog!=null;
         thermalPending=true;worker.execute(()->{
             String value;try{value=service.cpuTemperature();}catch(Exception e){value="";}
             final String result=value==null?"":value;
-            main.post(()->{thermalPending=false;if(closed||failed||exiting)return;cpuTemp=result;if(sessionLog!=null)sessionLog.event("cpu_temp_c="+(cpuTemp.isEmpty()?"unavailable":cpuTemp)+" battery_pct="+batteryPct+" battery_temp_deci_c="+batteryTemp);updateFpsText();});
+            String gpu="gpu_temp_c=unavailable gpu_freq_hz=unavailable gpu_busy_pct=unavailable";if(logGpu)try{String stats=service.gpuStats();if(stats!=null&&!stats.isEmpty())gpu=stats;}catch(Exception ignored){}
+            final String gpuStats=gpu;
+            main.post(()->{thermalPending=false;if(closed||failed||exiting)return;cpuTemp=result;if(sessionLog!=null)sessionLog.event("cpu_temp_c="+(cpuTemp.isEmpty()?"unavailable":cpuTemp)+" battery_pct="+batteryPct+" battery_temp_deci_c="+batteryTemp+" "+gpuStats);updateFpsText();});
         });
     }
     private void readVerifiedSize(String reply,int index){

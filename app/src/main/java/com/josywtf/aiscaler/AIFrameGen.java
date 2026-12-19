@@ -112,8 +112,11 @@ final class AIFrameGen {
         "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zero,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zero,eb));"+
         // Agreement between warped samples is evidence only when both geometries and fits support it.
         "float paired=evidence(zero,pairErr)*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
-        "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*smoothstep(.15,.65,length(df));"+
-        "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*smoothstep(.15,.65,length(dg));"+
+        // Flow is measured in quarter-resolution luma texels. A valid 1-2
+        // source-pixel motion must not be suppressed as though it were noise.
+        // Keep reciprocal geometry, photometry and positive evidence gates.
+        "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*smoothstep(.10,.35,length(df));"+
+        "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*smoothstep(.10,.35,length(dg));"+
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
         "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
@@ -132,7 +135,7 @@ final class AIFrameGen {
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
         "float reason=7.;if(weight>=.5){reason=wa>=.5&&wb>=.5?0.:(wa>=wb?1.:2.);}"+
         "else if(max(f.b,g.b)<FG_CONF_LOW)reason=3.;else if(max(ga,gb)<.35)reason=4.;"+
-        "else if(max(photo(ea),photo(eb))<.35)reason=5.;else if(max(evA,evB)<.35||max(length(df),length(dg))<.35)reason=6.;"+
+        "else if(max(photo(ea),photo(eb))<.35)reason=5.;else if(max(evA,evB)<.35||max(length(df),length(dg))<.10)reason=6.;"+
         "float meta=(reason*32.+floor(clamp(confidence,0.,1.)*3.+.5)*8.+floor(clamp(weight,0.,1.)*7.+.5))/255.;"+
         "gl_FragColor=vec4(mix(base,warped,weight),meta);}";
 }

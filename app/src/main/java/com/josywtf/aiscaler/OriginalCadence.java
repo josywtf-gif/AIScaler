@@ -150,6 +150,13 @@ final class OriginalCadence {
         return Math.max(AIFrameGen.MIN_DELAY,Math.min(AIFrameGen.MAX_DELAY,
             Math.max(slot,(long)period)+Math.min(8_000_000L,slot/2)));
     }
+    // A delayed Choreographer timestamp may be more than one slot old.
+    // Use the next future deadline for preparation only; never move playout.
+    static long preparationBudget(long tick,long now,long slot){
+        if(slot<=0)return 0;
+        long age=Math.max(0,now-tick);
+        return slot-age%slot;
+    }
     static long missedSlots(long due,long tick,long slot){return Math.max(0L,tick-due+AIFrameGen.PULSE_TOLERANCE)/slot;}
     static long nextDue(long due,long tick,long slot){return due==0?tick+slot:due+(missedSlots(due,tick,slot)+1)*slot;}
     static long pairLimit(double period,long slot){return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));}

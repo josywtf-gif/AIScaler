@@ -107,10 +107,10 @@ final class LiteInterpolator {
         }catch(RuntimeException|LinkageError failure){probeFailed=true;probeDrops++;GLES20.glGetError();}
         finally{android.opengl.GLES30.glBindBuffer(android.opengl.GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
     }
-    String takeContentStats(long elapsed){
+    String takeContentStats(long elapsed,int displaySlots){
         String s=" content_probe="+(probeFailed?"unavailable":probeProgram==null?"inactive":"async")
             +" content_samples="+probeSamples+" content_adjacent_pairs="+probePairs+" content_probe_drops="+probeDrops
-            +" unique_output_fps_est="+(probePairs==0?-1:Math.round(probeUnique*(probeSamples*1000f/Math.max(1,elapsed))/probePairs))
+            +" unique_output_fps_est="+(probePairs==0?-1:Math.round(probeUnique*(displaySlots*1000f/Math.max(1,elapsed))/probePairs))
             +" content_changed_permille="+(probePairs==0?-1:probeUnique*1000/probePairs)
             +" synth_content_samples="+probeGenerated+" synth_near_endpoint="+probeNear
             +" synth_moving_samples="+probeMovingFrames+" synth_moving_near_endpoint="+probeMovingNear
@@ -289,7 +289,7 @@ final class LiteInterpolator {
             tex=textures[SYNTH];}
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
-        if(fsr!=null&&fsr.render(tex,GLES20.GL_TEXTURE_2D,w,h,null,crop,q,s,x,y,width,height)){shownTexture=tex;return;}
+        if(fsr!=null&&fsr.render(tex,GLES20.GL_TEXTURE_2D,w,h,null,crop,q,s,x,y,width,height,heldSelection)){shownTexture=tex;return;}
         GLES20.glUseProgram(output.id);bind(output,"image",0,tex);
         GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),1f/w,1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);
         draw(output);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);shownTexture=tex;
