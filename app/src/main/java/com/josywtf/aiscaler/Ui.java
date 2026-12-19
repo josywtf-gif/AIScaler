@@ -72,7 +72,7 @@ final class Ui {
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed)){int v=ImageQuality.clamp(settings.getInt(key,def),min,max);if(bar.getProgress()!=v)bar.setProgress(v);}};
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
-    static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран","stretch");}
+    static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран (без FSR)","stretch");}
     static Switch switchSetting(LinearLayout l,String label,String key){
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
@@ -131,12 +131,13 @@ final class Ui {
             for(int i=0;i<ids.length;i++){
                 RadioButton radio=(RadioButton)group.getChildAt(i);
                 String label=AIRenderScale.LABELS[i];
-                if(actual!=null){int[] profile=AIUpscaleConfig.size(actual[2],actual[3],metrics.densityDpi,true,AIRenderScale.MODES[i]);label+=" · "+Math.min(profile[0],profile[1])+" → "+Math.min(actual[2],actual[3]);}
+                label+=" · "+String.format(java.util.Locale.US,"%.2f",AIRenderScale.ratio(AIRenderScale.MODES[i]));
+                if(actual!=null){int[] profile=AIUpscaleConfig.size(actual[9],actual[10],metrics.densityDpi,true,AIRenderScale.MODES[i]);label+=" · "+Math.min(profile[0],profile[1])+" → "+Math.min(actual[9],actual[10]);}
                 if(!label.contentEquals(radio.getText()))radio.setText(label);
             }
-            if(actual==null){resolution.setText("720p / 1080p");note.setText("Выберите разрешение при перехвате");return;}
+            if(actual==null){resolution.setText("Авто · до 1080p");note.setText("Пропорции определяются при перехвате");return;}
             int dw=actual[2],dh=actual[3];
-            int[] planned=AIRenderScale.size(dw,dh,metrics.densityDpi,p,false);
+            int[] planned=AIRenderScale.size(actual[9],actual[10],metrics.densityDpi,p,false);
             int sw=actual[0],sh=actual[1];
             resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
             note.setText(actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":actual[8]==0?"Размер не подтверждён Android":actual[6]!=sw||actual[7]!=sh?"Android: "+actual[6]+"×"+actual[7]+" (не совпадает)":"Размер подтверждён Android");
