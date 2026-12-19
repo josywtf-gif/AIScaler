@@ -80,12 +80,18 @@ final class RgbaCapture implements AutoCloseable {
             }
             if(image.getWidth()!=width||image.getHeight()!=height||image.getFormat()!=PixelFormat.RGBA_8888)
                 throw new IllegalStateException("Unexpected RGBA image geometry/format");
-            if(retained!=null&&!hardwareDisabled&&android.os.Build.VERSION.SDK_INT>=33&&GpuNative.AVAILABLE){
-                boolean readyForGpu=false;long fenceStart=System.nanoTime();
+            // Never CPU-map an image whose producer fence explicitly timed out.
+            // Mapping the same buffer can wait on the GPU and hold up the producer.
+            boolean readyForGpu=false;
+            if(android.os.Build.VERSION.SDK_INT>=33){
+                long fenceStart=System.nanoTime();
                 try(android.hardware.SyncFence fence=image.getFence()){
                     readyForGpu=!fence.isValid()||fence.await(java.time.Duration.ofMillis(4));
+                    if(!readyForGpu){synchronized(statsLock){hardwareFenceTimeouts++;}return Long.MIN_VALUE;}
                 }catch(java.io.IOException|RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="fence_unavailable";}
-                synchronized(statsLock){hardwareFenceWaitMax=Math.max(hardwareFenceWaitMax,System.nanoTime()-fenceStart);}
+                finally{synchronized(statsLock){hardwareFenceWaitMax=Math.max(hardwareFenceWaitMax,System.nanoTime()-fenceStart);}}
+            }
+            if(retained!=null&&!hardwareDisabled&&android.os.Build.VERSION.SDK_INT>=33&&GpuNative.AVAILABLE){
                 if(readyForGpu){long importStart=System.nanoTime();
                     try(android.hardware.HardwareBuffer buffer=image.getHardwareBuffer()){
                         if(buffer!=null&&GpuNative.copyBuffer(buffer,tex,width,height)){
@@ -96,7 +102,7 @@ final class RgbaCapture implements AutoCloseable {
                         }
                         hardwareDisabled=true;hardwarePath="import_unsupported";
                     }catch(RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="import_exception";if(retained[0]==image){GLES20.glFinish();retained[0]=null;}}
-                }else if(!hardwareDisabled){synchronized(statsLock){hardwareFenceTimeouts++;}}
+                }
                 synchronized(statsLock){hardwareFallbacks++;}
             }else if(retained!=null){if("not_attempted".equals(hardwarePath))hardwarePath="native_or_api_unavailable";synchronized(statsLock){hardwareFallbacks++;}}
             Image.Plane[] planes=image.getPlanes();
