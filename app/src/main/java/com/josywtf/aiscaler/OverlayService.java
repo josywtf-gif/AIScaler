@@ -35,7 +35,7 @@ public final class OverlayService extends Service {
         startForeground(12,new Notification.Builder(this,"overlay").setSmallIcon(R.drawable.ic_app).setContentTitle("AIScaler").setContentText("Сессия боковой панели").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build());
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Требуются разрешения");return START_NOT_STICKY;}
         if(bound)return START_NOT_STICKY;
-        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(4);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
+        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(5);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
         return START_NOT_STICKY;
     }
     private void startProcessing(){
@@ -48,20 +48,18 @@ public final class OverlayService extends Service {
                 activating=false;if(destroyed||!running||!expanded)return;
                 if(answer==null||!answer.startsWith("OK|")){Toast.makeText(this,answer==null?"Игра не найдена":answer.replace("ERROR|",""),Toast.LENGTH_LONG).show();return;}
                 try{
-                    String[] parts=answer.split("\\|",4);String token=parts[1];TaskTransfer.Task task=TaskTransfer.decode(token);
+                    String[] parts=answer.split("\\|",3);String token=parts[1];TaskTransfer.Task task=TaskTransfer.decode(token);
                     android.content.pm.PackageManager pm=getPackageManager();
                     Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
                     for(android.content.pm.ResolveInfo info:pm.queryIntentActivities(home,0))if(info.activityInfo!=null&&task.pkg.equals(info.activityInfo.packageName))throw new IllegalStateException("Откройте игру, а не рабочий стол");
                     if(pm.getLaunchIntentForPackage(task.pkg)==null)throw new IllegalStateException("Откройте обычное игровое приложение");
                     int orientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
-                    if(parts.length>=3)try{String cls=parts[2];if(cls.startsWith("."))cls=task.pkg+cls;
+                    if(parts.length==3)try{String cls=parts[2];if(cls.startsWith("."))cls=task.pkg+cls;
                         orientation=pm.getActivityInfo(new ComponentName(task.pkg,cls),0).screenOrientation;
                     }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
                     android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(metrics);
-                    int taskW=metrics.widthPixels,taskH=metrics.heightPixels;
-                    if(parts.length==4)try{String[] wh=parts[3].split("x");int w=Integer.parseInt(wh[0]),h=Integer.parseInt(wh[1]);if(w>0&&h>0){taskW=w;taskH=h;}}catch(RuntimeException ignored){}
                     Intent player=new Intent(this,GamePlayerActivity.class).putExtra("task",token)
-                        .putExtra("taskWidth",taskW).putExtra("taskHeight",taskH).putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
+                        .putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
                         .putExtra("initialHeight",metrics.heightPixels).putExtra("initialDensity",metrics.densityDpi).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                     startActivity(player);collapse();
                 }catch(RuntimeException e){Toast.makeText(this,"Не удалось включить: "+e.getMessage(),Toast.LENGTH_LONG).show();}

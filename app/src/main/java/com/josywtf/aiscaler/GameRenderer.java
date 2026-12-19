@@ -128,8 +128,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 return;
             }
             boolean stretch=prefs.getBoolean("stretch",true);
-            boolean cropEnabled=stretch||fsr;
-            if(!cropEnabled){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=cropSettleUntil=0;}
+            if(!stretch){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=cropSettleUntil=0;}
             else if(crop.pending()||now>=nextCropProbe&&(fresh||!lastStretch)){
                 if(cropSettleUntil==0)cropSettleUntil=now+5_000_000_000L;
                 boolean wasPending=crop.pending();
@@ -146,13 +145,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     if(crop.confirming()&&mode==0)view.postDelayed(view::requestRender,800);
                 }
             }
-            lastStretch=cropEnabled;
+            lastStretch=stretch;
             // Crop is applied only at presentation; never recreate a Vulkan context for a border change.
             android.graphics.RectF c=activeCrop;
             android.opengl.Matrix.setIdentityM(cropTransform,0);
             cropTransform[0]=c.width();cropTransform[5]=c.height();cropTransform[12]=c.left;cropTransform[13]=1f-c.bottom;
             android.opengl.Matrix.multiplyMM(drawMatrix,0,matrix,0,cropTransform,0);
-            android.graphics.Rect r=pictureRect(outW,outH,sourceWidth,sourceHeight,c,stretch,fsr);
+            android.graphics.Rect r=fit(outW,outH,sourceWidth,sourceHeight,stretch);
             // Keep one output pipeline in FG mode even when source FPS meets the cap.
             // Pair selection bypasses synthesis without switching to a newer live texture.
             if(mode>0){
@@ -328,13 +327,6 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         resizing=false;resizeWaitUntil=System.nanoTime()+1_000_000_000L;
         if(rgbaInput)pending.set(true);view.requestRender();
         if(log!=null)view.postDelayed(view::requestRender,1050);
-    }
-    static android.graphics.Rect pictureRect(int width,int height,int sourceWidth,int sourceHeight,android.graphics.RectF crop,boolean stretch,boolean fsr){
-        if(!fsr)return fit(width,height,sourceWidth,sourceHeight,stretch);
-        if(width<=0||height<=0)return new android.graphics.Rect(0,0,width,height);
-        int[] size=AIUpscaleConfig.fitSize(Math.max(1,Math.round(sourceWidth*crop.width())),Math.max(1,Math.round(sourceHeight*crop.height())),width,height);
-        int x=(width-size[0])/2,y=(height-size[1])/2;
-        return new android.graphics.Rect(x,y,x+size[0],y+size[1]);
     }
     static android.graphics.Rect fit(int width,int height,int sourceWidth,int sourceHeight,boolean stretch){
         if(stretch||width<=0||height<=0)return new android.graphics.Rect(0,0,width,height);
