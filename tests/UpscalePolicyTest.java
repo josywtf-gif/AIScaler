@@ -17,21 +17,21 @@ public final class UpscalePolicyTest {
                 prior=pixels;
             }
         }
+        if(AIUpscaleConfig.OUTPUT_RESOLUTION!=720)throw new AssertionError("fixed 720p output");
+        int[][] expected720={{985,554},{853,480},{753,424},{640,360}};
         int[][] expected1080={{1477,831},{1280,720},{1129,635},{960,540}};
-        for(boolean landscape:new boolean[]{true,false}){
-            int[] target=AIUpscaleConfig.targetSize(landscape);
-            int[] nativeSize=AIUpscaleConfig.size(target[0],target[1],420,false,50);
-            if(nativeSize[0]!=target[0]||nativeSize[1]!=target[1])throw new AssertionError("native output geometry");
-            for(int k=0;k<modes.length;k++){
-                int[] s=AIUpscaleConfig.size(target[0],target[1],420,true,modes[k]);
-                if(s[0]!=expected1080[k][landscape?0:1]||s[1]!=expected1080[k][landscape?1:0])throw new AssertionError("1080p geometry: "+modes[k]);
+        for(int output:new int[]{720,1080}){
+            int[][] expected=output==720?expected720:expected1080;
+            for(boolean landscape:new boolean[]{true,false}){
+                int[] target=AIUpscaleConfig.targetSize(output,landscape);
+                int[] nativeSize=AIUpscaleConfig.size(target[0],target[1],420,false,50);
+                if(nativeSize[0]!=target[0]||nativeSize[1]!=target[1])throw new AssertionError("native output geometry");
+                for(int i=0;i<modes.length;i++){
+                    int[] s=AIUpscaleConfig.size(target[0],target[1],420,true,modes[i]);
+                    if(s[0]!=expected[i][landscape?0:1]||s[1]!=expected[i][landscape?1:0])throw new AssertionError(output+"p geometry: "+modes[i]+" "+landscape);
+                }
             }
         }
-        if(!java.util.Arrays.equals(AIUpscaleConfig.sourceBaseline(2400,1080,true),new int[]{1920,864}))throw new AssertionError("wide task");
-        if(!java.util.Arrays.equals(AIUpscaleConfig.sourceBaseline(2400,1080,false),new int[]{864,1920}))throw new AssertionError("wide rotation");
-        if(!java.util.Arrays.equals(AIUpscaleConfig.sourceBaseline(1280,720,true),new int[]{1920,1080}))throw new AssertionError("16:9 task");
-        if(!java.util.Arrays.equals(AIUpscaleConfig.fitSize(1280,720,1920,1080),new int[]{1920,1080}))throw new AssertionError("game after launcher");
-        if(!java.util.Arrays.equals(AIUpscaleConfig.fitSize(1200,540,1920,1080),new int[]{1920,864}))throw new AssertionError("wide game");
         for(int legacy:new int[]{83,75,67})if(AIUpscaleConfig.normalize(legacy)!=70)throw new AssertionError("legacy profile migration");
         for(int mode:modes)if(AIUpscaleConfig.normalize(mode)!=mode)throw new AssertionError("valid profile changed");
         // Screenshot regressions: about 6% and 12% side bars, with the

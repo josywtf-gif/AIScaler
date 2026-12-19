@@ -21,6 +21,7 @@ package com.josywtf.aiscaler;
 
 // Profile geometry and both FSR1 shader kernels are deliberately kept here.
 final class AIUpscaleConfig {
+    static final int OUTPUT_RESOLUTION=720;
     static final int DEFAULT_MODE=50;
     static final int[] MODES={70,60,50,40};
     static final String[] LABELS={"Ультра качество","Качество","Баланс","Производительность"};
@@ -32,20 +33,10 @@ final class AIUpscaleConfig {
         // Keep stored profile IDs stable; use the standard FSR 1 scale factors.
         switch(normalize(mode)){case 70:return 1.0/1.3;case 60:return 1.0/1.5;case 50:return 1.0/1.7;default:return 1.0/2.0;}
     }
-    // Fixed FSR output budget, independent of physical screen pixels.
-    static int[] targetSize(boolean landscape){
-        return landscape?new int[]{1920,1080}:new int[]{1080,1920};
-    }
-    // Fit the task's aspect ratio into the output budget without stretching.
-    static int[] fitSize(int width,int height,int boundW,int boundH){
-        width=Math.max(1,width);height=Math.max(1,height);
-        double scale=Math.min(boundW/(double)width,boundH/(double)height);
-        return new int[]{Math.max(1,(int)Math.round(width*scale)),Math.max(1,(int)Math.round(height*scale))};
-    }
-    static int[] sourceBaseline(int taskW,int taskH,boolean landscape){
-        int w=Math.max(taskW,taskH),h=Math.min(taskW,taskH);
-        int[] target=targetSize(landscape);
-        return fitSize(landscape?w:h,landscape?h:w,target[0],target[1]);
+    static int[] targetSize(int resolution,boolean landscape){
+        if(resolution!=720&&resolution!=1080)throw new IllegalArgumentException("Invalid output resolution");
+        int width=resolution==720?1280:1920;
+        return landscape?new int[]{width,resolution}:new int[]{resolution,width};
     }
     static int[] size(int width,int height,int density,boolean enabled,int mode){
         width=Math.max(1,width);height=Math.max(1,height);

@@ -55,17 +55,12 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(!actual.equals(width+"x"+height))throw new IllegalStateException("Геометрия игрового дисплея: "+actual+", ожидалось "+width+"x"+height);
             prepareInput();
             if(inject==null)throw new IllegalStateException("Перенаправление управления недоступно");
-            // Transfer the already-running task. Never force-stop or launch a second copy.
+            Intent launcher=shell.getPackageManager().getLaunchIntentForPackage(task.pkg);
+            if(launcher==null||launcher.getComponent()==null||!task.pkg.equals(launcher.getComponent().getPackageName()))throw new IllegalStateException("Не найдена точка запуска игры");
             if(!TaskTransfer.at(task,0))throw new SecurityException("Активная задача изменилась");
-            try{
-                TaskTransfer.move(task,0,displayId);
-                TaskTransfer.confirmMoved(task,displayId);
-            }catch(Exception failure){
-                // If transfer partly succeeded, attempt to restore the original task.
-                try{if(TaskTransfer.at(task,displayId))TaskTransfer.move(task,displayId,0);}catch(Exception rollback){failure.addSuppressed(rollback);}
-                throw failure;
-            }
             captured=task;
+            TaskTransfer.stop(task);
+            TaskTransfer.launch(task,launcher.getComponent().flattenToString(),displayId);
             return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+verifiedSize(width,height)+"|"+(inject!=null?"INPUT":"VIEW");
         }catch(Exception e){release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
