@@ -23,18 +23,26 @@ package com.josywtf.aiscaler;
 final class AIUpscaleConfig {
     static final int DEFAULT_MODE=50;
     static final int[] MODES={70,60,50,40};
-    static final String[] LABELS={"Качество","Баланс","Производительность","Максимальная производительность"};
+    static final String[] LABELS={"Ультра качество","Качество","Баланс","Быстродействие"};
     static final float RCAS_MAX_STRENGTH=1f;
     static int normalize(int mode){
         switch(mode){case 83:case 75:case 67:case 70:return 70;case 60:case 50:case 40:return mode;default:return DEFAULT_MODE;}
     }
-    static double ratio(int mode){return normalize(mode)/100.0;}
+    static double ratio(int mode){
+        // Keep stored profile IDs stable; use the standard FSR 1 scale factors.
+        switch(normalize(mode)){case 70:return 1.0/1.3;case 60:return 1.0/1.5;case 50:return 1.0/1.7;default:return 1.0/2.0;}
+    }
+    static int[] targetSize(int resolution,boolean landscape){
+        if(resolution!=720&&resolution!=1080)throw new IllegalArgumentException("Invalid output resolution");
+        int width=resolution==720?1280:1920;
+        return landscape?new int[]{width,resolution}:new int[]{resolution,width};
+    }
     static int[] size(int width,int height,int density,boolean enabled,int mode){
         width=Math.max(1,width);height=Math.max(1,height);
         double cap=Math.min(1.0,Math.min(1440.0/Math.min(width,height),2560.0/Math.max(width,height)));
         // Apply profile relative to the actual no-FSR virtual display baseline, not the physical screen.
         double scale=cap*(enabled?ratio(mode):1.0);
-        int w=Math.max(240,2*(int)Math.round(width*scale/2)),h=Math.max(240,2*(int)Math.round(height*scale/2));
+        int w=Math.max(240,(int)Math.round(width*scale)),h=Math.max(240,(int)Math.round(height*scale));
         if(Math.max(w,h)<320){if(w>=h)w=320;else h=320;}
         return new int[]{w,h,Math.max(72,Math.min(480,(int)Math.round(density*scale)))};
     }

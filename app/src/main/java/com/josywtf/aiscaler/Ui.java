@@ -15,23 +15,28 @@ final class Ui {
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable bg(Context c,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;}
     static GradientDrawable outlined(Context c,int color,int radius){GradientDrawable d=bg(c,color,radius);d.setStroke(dp(c,1),LINE);return d;}
-    static GradientDrawable pageBackground(Context c){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff333638,0xff151618,0xff242628});}
+    static GradientDrawable pageBackground(Context c){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4a4a4a,0xff262626,0xff111111});}
     static GradientDrawable glass(Context c,boolean active,int radius){
-        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,active?new int[]{0xffffffff,PRIMARY}:new int[]{0xee36383b,0xf21d1e20});
-        d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),active?0xffdddddd:0xff484848);return d;
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,active?new int[]{0xffffffff,PRIMARY}:new int[]{0x994b4b4b,0xaa222222});
+        d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),active?0xffdddddd:0x887f7f7f);return d;
     }
-    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xe536383b,0xf21c1d1f,0xe5303234});d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xff66696d);return d;}
+    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xf0414141,0xf5232323,0xf0141414});d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xff777777);return d;}
     static GradientDrawable gradient(Context c,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff353535,0xff252525,0xff202020});d.setCornerRadius(dp(c,radius));return d;}
     static LinearLayout col(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     static void pad(View v,int n){int p=dp(v.getContext(),n);v.setPadding(p,p,p,p);}
-    static LinearLayout card(LinearLayout parent,int padding){Context c=parent.getContext();LinearLayout l=col(c);l.setBackground(glass(c,false,26));pad(l,padding);l.setElevation(dp(c,3));parent.addView(l,new LinearLayout.LayoutParams(-1,-2));return l;}
+    static LinearLayout card(LinearLayout parent,int padding){Context c=parent.getContext();LinearLayout l=col(c);l.setBackground(glass(c,false,26));pad(l,padding);l.setElevation(dp(c,1));parent.addView(l,new LinearLayout.LayoutParams(-1,-2));return l;}
     static TextView text(Context c,String s,int sp,int color){TextView t=new TextView(c);t.setText(s);t.setTextSize(sp);t.setTextColor(color);t.setIncludeFontPadding(false);t.setLineSpacing(dp(c,2),1f);return t;}
     static TextView heading(Context c,String s,int sp){TextView t=text(c,s,sp,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
     static void space(LinearLayout l,int n){View v=new View(l.getContext());l.addView(v,new LinearLayout.LayoutParams(1,dp(l.getContext(),n)));}
     static void horizontalSpace(LinearLayout l,int n){l.addView(new View(l.getContext()),new LinearLayout.LayoutParams(dp(l.getContext(),n),1));}
     static void section(LinearLayout l,String title){TextView t=heading(l.getContext(),title,15);t.setTextColor(MUTED);l.addView(t);space(l,10);}
     static void styleButton(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:TEXT);t.setBackground(new RippleDrawable(ColorStateList.valueOf(selected?0x22000000:0x33ffffff),glass(c,selected,30),null));}
+    static void styleDanger(TextView t){
+        Context c=t.getContext();GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffbd4444,0xff8e2525});
+        d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xffd66b6b);
+        t.setTextColor(0xffffffff);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),d,null));
+    }
     static void styleTab(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:MUTED);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),selected?glass(c,true,26):bg(c,0x00000000,26),bg(c,0xffffffff,26)));t.setSelected(selected);}
     static void segmentLabel(TextView t,boolean selected){
         Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:MUTED);
@@ -122,12 +127,19 @@ final class Ui {
         TextView note=text(c,"",11,MUTED);note.setGravity(Gravity.CENTER);info.addView(note);
         Runnable refresh=()->{
             android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();((WindowManager)c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
-            int[] actual=GamePlayerActivity.panelSize();int dw=actual==null?metrics.widthPixels:actual[2],dh=actual==null?metrics.heightPixels:actual[3];
-            boolean direct=false;
-            int[] planned=AIRenderScale.size(dw,dh,metrics.densityDpi,p,direct);
-            int sw=actual==null?planned[0]:actual[0],sh=actual==null?planned[1]:actual[1];
+            int[] actual=GamePlayerActivity.panelSize();
+            for(int i=0;i<ids.length;i++){
+                RadioButton radio=(RadioButton)group.getChildAt(i);
+                String label=AIRenderScale.LABELS[i];
+                if(actual!=null){int[] profile=AIUpscaleConfig.size(actual[2],actual[3],metrics.densityDpi,true,AIRenderScale.MODES[i]);label+=" · "+Math.min(profile[0],profile[1])+" → "+Math.min(actual[2],actual[3]);}
+                if(!label.contentEquals(radio.getText()))radio.setText(label);
+            }
+            if(actual==null){resolution.setText("720p / 1080p");note.setText("Выберите разрешение при перехвате");return;}
+            int dw=actual[2],dh=actual[3];
+            int[] planned=AIRenderScale.size(dw,dh,metrics.densityDpi,p,false);
+            int sw=actual[0],sh=actual[1];
             resolution.setText(sw+" × "+sh+" → "+dw+" × "+dh);
-            note.setText(actual==null?"Расчёт до запуска игры":actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":actual[8]==0?"Размер не подтверждён Android":actual[6]!=sw||actual[7]!=sh?"Android: "+actual[6]+"×"+actual[7]+" (не совпадает)":"Размер подтверждён Android");
+            note.setText(actual[4]!=0||sw!=planned[0]||sh!=planned[1]?"Применение нового размера…":actual[8]==0?"Размер не подтверждён Android":actual[6]!=sw||actual[7]!=sh?"Android: "+actual[6]+"×"+actual[7]+" (не совпадает)":"Размер подтверждён Android");
         };
         Runnable sync=()->{int mode=AIRenderScale.mode(p);for(int i=0;i<ids.length;i++)if(AIRenderScale.MODES[i]==mode&&group.getCheckedRadioButtonId()!=ids[i])group.check(ids[i]);int visibility=AIRenderScale.enabled(p)?View.VISIBLE:View.GONE;if(controls.getVisibility()!=visibility)controls.setVisibility(visibility);refresh.run();};
         sync.run();

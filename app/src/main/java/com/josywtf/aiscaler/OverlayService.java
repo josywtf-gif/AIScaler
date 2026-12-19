@@ -38,9 +38,9 @@ public final class OverlayService extends Service {
         try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(3);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
         return START_NOT_STICKY;
     }
-    private void toggleProcessing(){
-        if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}
-        if(activating||engine==null||!MainActivity.authorized())return;
+    private void startProcessing(int resolution){
+        if(GamePlayerActivity.isActive()||activating||engine==null||!MainActivity.authorized())return;
+        if(resolution!=720&&resolution!=1080)return;
         activating=true;final IEngineSession session=engine;
         taskWorker.execute(()->{
             String result;try{result=session.foreground();}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
@@ -60,7 +60,7 @@ public final class OverlayService extends Service {
                     }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
                     android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(metrics);
                     Intent player=new Intent(this,GamePlayerActivity.class).putExtra("task",token)
-                        .putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
+                        .putExtra("targetResolution",resolution).putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
                         .putExtra("initialHeight",metrics.heightPixels).putExtra("initialDensity",metrics.densityDpi).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                     startActivity(player);collapse();
                 }catch(RuntimeException e){Toast.makeText(this,"Не удалось включить: "+e.getMessage(),Toast.LENGTH_LONG).show();}
@@ -103,10 +103,29 @@ public final class OverlayService extends Service {
             LinearLayout title=Ui.row(this);
             title.addView(Ui.heading(this,"AIScaler",24),new LinearLayout.LayoutParams(0,-2,1));
             boolean active=GamePlayerActivity.isActive();
-            TextView launch=Ui.button(this,active?"Выключить":"Включить",!active,this::toggleProcessing);
-            launch.setTextSize(14);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,14),Ui.dp(this,9),Ui.dp(this,14),Ui.dp(this,9));launch.setContentDescription(active?"Выключить обработку":"Включить обработку");title.addView(launch);content.addView(title);
-            Ui.space(content,16);Ui.line(content);Ui.space(content,12);
-            Ui.upscaling(content);Ui.space(content,12);Ui.generation(content);Ui.space(content,12);Ui.filters(content);Ui.line(content);Ui.stretch(content);Ui.switchSetting(content,"Статистика FPS","fpsHud");Ui.space(content,10);
+            LinearLayout chooser=Ui.col(this);
+            chooser.setVisibility(View.GONE);
+            TextView launch=Ui.button(this,active?"Прекратить":"Перехватить",!active,()->{
+                if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}
+                if(!activating)chooser.setVisibility(chooser.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+            });
+            if(active)Ui.styleDanger(launch);
+            launch.setTextSize(14);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,14),Ui.dp(this,9),Ui.dp(this,14),Ui.dp(this,9));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);content.addView(title);
+            Ui.space(content,14);
+            chooser.setBackground(Ui.glass(this,false,22));Ui.pad(chooser,12);
+            chooser.addView(Ui.heading(this,"Разрешение вывода",15));Ui.space(chooser,10);
+            LinearLayout choices=Ui.row(this);
+            for(int resolution:new int[]{720,1080}){
+                if(resolution==1080)Ui.horizontalSpace(choices,8);
+                TextView choice=Ui.button(this,resolution+"p",true,()->startProcessing(resolution));
+                choices.addView(choice,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            chooser.addView(choices);content.addView(chooser);
+            Ui.space(content,8);
+            LinearLayout upscale=Ui.card(content,14);Ui.upscaling(upscale);Ui.space(content,10);
+            LinearLayout generation=Ui.card(content,14);Ui.generation(generation);Ui.space(content,10);
+            LinearLayout filters=Ui.card(content,14);Ui.filters(filters);Ui.space(content,10);
+            LinearLayout display=Ui.card(content,14);Ui.stretch(display);Ui.line(display);Ui.switchSetting(display,"Статистика FPS","fpsHud");Ui.space(content,10);
             int panelW=Math.min(Ui.dp(this,370),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,32)));
             FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-2,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));position.setMargins(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10));scrim.addView(scroll,position);window=scrim;sheet=scroll;
         }

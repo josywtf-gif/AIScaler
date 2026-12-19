@@ -16,6 +16,8 @@ public final class MainActivity extends Activity {
     private LinearLayout homePage,settingsPage;private LinearLayout shell,headerOverlay,bottomOverlay;
     private TextView homeTab,settingsTab;private LiquidSegments navigation,sideSegments;private int selectedTab=-1;
     private AppUpdater updater;
+    private android.graphics.drawable.GradientDrawable backdrop;
+    private android.animation.ValueAnimator backgroundAnimator;
     private boolean pendingStart, waitingOverlay, waitingShizuku, resumed;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){if(resumed){refresh();main.postDelayed(this,450);}}};
@@ -29,7 +31,7 @@ public final class MainActivity extends Activity {
         window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         window.setStatusBarColor(android.graphics.Color.TRANSPARENT);window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
         window.setStatusBarContrastEnforced(false);window.setNavigationBarContrastEnforced(false);
-        FrameLayout root=new FrameLayout(this);root.setBackground(Ui.pageBackground(this));root.setClipChildren(false);setContentView(root);
+        FrameLayout root=new FrameLayout(this);root.setBackground(backdrop=Ui.pageBackground(this));root.setClipChildren(false);setContentView(root);
         shell=Ui.col(this);shell.setPadding(Ui.dp(this,18),0,Ui.dp(this,18),0);root.addView(shell,new FrameLayout.LayoutParams(-1,-1));
         headerOverlay=Ui.col(this);
         android.graphics.drawable.GradientDrawable fade=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xe8222222,0xd91b1b1b,0xb0191919,0x00191919});
@@ -40,10 +42,14 @@ public final class MainActivity extends Activity {
         FrameLayout pages=new FrameLayout(this);shell.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
         homePage=page(pages);settingsPage=page(pages);((ScrollView)homePage.getParent()).setFillViewport(true);homePage.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout hero=Ui.card(homePage,22);
-        TextView glyph=Ui.heading(this,"⏻",34);glyph.setGravity(Gravity.CENTER);glyph.setTextColor(Ui.ACCENT);glyph.setBackground(Ui.glass(this,false,40));
-        LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(Ui.dp(this,72),Ui.dp(this,72));gp.gravity=Gravity.CENTER_HORIZONTAL;hero.addView(glyph,gp);Ui.space(hero,18);
-        TextView heroTitle=Ui.heading(this,"Игровая панель",23);heroTitle.setGravity(Gravity.CENTER);hero.addView(heroTitle);Ui.space(hero,10);
-        status=Ui.text(this,"",14,Ui.MUTED);status.setGravity(Gravity.CENTER);hero.addView(status);Ui.space(hero,22);
+        LinearLayout heroHeader=Ui.row(this);
+        TextView glyph=Ui.heading(this,"⏻",32);glyph.setGravity(Gravity.CENTER);glyph.setTextColor(Ui.ACCENT);
+        android.graphics.drawable.GradientDrawable icon=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff9a9a9a,0xff4b4b4b,0xff151515});
+        icon.setCornerRadius(Ui.dp(this,24));icon.setStroke(Ui.dp(this,1),0xff9a9a9a);glyph.setBackground(icon);
+        heroHeader.addView(glyph,new LinearLayout.LayoutParams(Ui.dp(this,68),Ui.dp(this,68)));Ui.horizontalSpace(heroHeader,14);
+        LinearLayout heroLabels=Ui.col(this);heroLabels.addView(Ui.heading(this,"Игровая панель",22));Ui.space(heroLabels,7);
+        status=Ui.text(this,"",13,Ui.MUTED);heroLabels.addView(status);
+        heroHeader.addView(heroLabels,new LinearLayout.LayoutParams(0,-2,1));hero.addView(heroHeader);Ui.space(hero,22);
         start=Ui.button(this,"Запустить AIScaler",true,this::toggle);hero.addView(start);Ui.space(hero,12);
         TextView hint=Ui.text(this,"Откройте игру и включите обработку свайпом от боковой ручки.",13,Ui.MUTED);hint.setGravity(Gravity.CENTER);hero.addView(hint);
         Ui.section(settingsPage,"Боковая панель");LinearLayout position=Ui.card(settingsPage,16);
@@ -131,8 +137,18 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
     private void consumeTileIntent(){Intent i=getIntent();if(i!=null&&i.getBooleanExtra("startPanelFromTile",false)){i.removeExtra("startPanelFromTile");if(!OverlayService.running&&!OverlayService.connecting){pendingStart=true;OverlayService.error=null;}}}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);consumeTileIntent();if(resumed)advance();}
-    @Override protected void onResume(){super.onResume();resumed=true;consumeTileIntent();refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
-    @Override protected void onPause(){resumed=false;main.removeCallbacks(tick);super.onPause();}
+    private void startGradient(){
+        if(backdrop==null||backgroundAnimator!=null||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+        android.animation.ArgbEvaluator colors=new android.animation.ArgbEvaluator();
+        backgroundAnimator=android.animation.ValueAnimator.ofFloat(0f,1f);backgroundAnimator.setDuration(12000);
+        backgroundAnimator.setRepeatCount(android.animation.ValueAnimator.INFINITE);backgroundAnimator.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        backgroundAnimator.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        backgroundAnimator.addUpdateListener(a->{float t=(float)a.getAnimatedValue();backdrop.setColors(new int[]{
+            (Integer)colors.evaluate(t,0xff4a4a4a,0xff202020),(Integer)colors.evaluate(t,0xff262626,0xff424242),(Integer)colors.evaluate(t,0xff111111,0xff181818)});});
+        backgroundAnimator.start();
+    }
+    @Override protected void onResume(){super.onResume();resumed=true;startGradient();consumeTileIntent();refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}
+    @Override protected void onPause(){resumed=false;if(backgroundAnimator!=null){backgroundAnimator.cancel();backgroundAnimator=null;}main.removeCallbacks(tick);super.onPause();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("tab",selectedTab);b.putBoolean("pendingStart",pendingStart);b.putBoolean("waitingOverlay",waitingOverlay);b.putBoolean("waitingShizuku",waitingShizuku);if(updater!=null)updater.save(b);}
     @Override protected void onDestroy(){Shizuku.removeBinderReceivedListener(received);Shizuku.removeBinderDeadListener(dead);Shizuku.removeRequestPermissionResultListener(permission);if(updater!=null)updater.close();super.onDestroy();}
 }

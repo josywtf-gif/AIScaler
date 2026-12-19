@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main]
+    branches: [main, feature/gray-capture-720-1080]
   workflow_dispatch:
 permissions:
   contents: write

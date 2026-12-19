@@ -59,6 +59,19 @@ final class TaskTransfer {
         for(Task t:parse(stacks()))if(t.root==task.root&&t.child==task.child&&t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==display)return true;
         return false;
     }
+    static void stop(Task task)throws Exception{
+        command("/system/bin/cmd","activity","force-stop","--user",Integer.toString(task.user),task.pkg);
+    }
+    static void launch(Task task,String launcher,int display)throws Exception{
+        if(display<=0||launcher==null||!launcher.startsWith(task.pkg+"/"))throw new IllegalArgumentException("Некорректный запуск игры");
+        String result=command("/system/bin/cmd","activity","start-activity","--user",Integer.toString(task.user),"--display",Integer.toString(display),"-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",launcher);
+        if(result.contains("Error:")||result.contains("Exception"))throw new IOException("Android отклонил запуск игры: "+result.trim());
+        for(int i=0;i<12;i++){
+            for(Task t:parse(stacks()))if(t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==display)return;
+            Thread.sleep(200);
+        }
+        throw new IllegalStateException("Android не подтвердил запуск игры на виртуальном дисплее");
+    }
     static void move(Task task,int from,int to)throws Exception{
         if(!at(task,from))throw new IllegalStateException("Задача изменилась или недоступна");
         command("/system/bin/cmd","activity","display","move-stack",Integer.toString(task.root),Integer.toString(to));
