@@ -23,7 +23,7 @@ package com.josywtf.aiscaler;
 final class AIUpscaleConfig {
     static final int DEFAULT_MODE=50;
     static final int[] MODES={70,60,50,40};
-    static final String[] LABELS={"Ультра качество","Качество","Баланс","Быстродействие"};
+    static final String[] LABELS={"Качество","Баланс","Производительность","Макс. производительность"};
     static final float RCAS_MAX_STRENGTH=1f;
     static int normalize(int mode){
         switch(mode){case 83:case 75:case 67:case 70:return 70;case 60:case 50:case 40:return mode;default:return DEFAULT_MODE;}

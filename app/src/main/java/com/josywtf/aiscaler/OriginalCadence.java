@@ -145,6 +145,12 @@ final class OriginalCadence {
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
         return Math.min(delay(budget,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));
     }
+    // Stable 2:1 playback needs a little more lookahead for the next prepared midpoint.
+    // Leave native and unstable cadence untouched; the existing maximum bounds latency.
+    static long liveDelay(double period,long slot,boolean locked){
+        long base=liveDelay(period,slot);
+        return locked&&doubleRate(period,slot,true)?Math.min(AIFrameGen.MAX_DELAY,base+slot/2):base;
+    }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){
         return Math.max(AIFrameGen.MIN_DELAY,Math.min(AIFrameGen.MAX_DELAY,
