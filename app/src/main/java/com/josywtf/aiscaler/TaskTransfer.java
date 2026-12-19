@@ -64,7 +64,7 @@ final class TaskTransfer {
     }
     static void launch(Task task,String launcher,int display)throws Exception{
         if(display<=0||launcher==null||!launcher.startsWith(task.pkg+"/"))throw new IllegalArgumentException("Некорректный запуск игры");
-        String result=command("/system/bin/cmd","activity","start-activity","--user",Integer.toString(task.user),"--display",Integer.toString(display),"-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",launcher);
+        String result=command("/system/bin/cmd","activity","start-activity","--user",Integer.toString(task.user),"--display",Integer.toString(display),"--windowingMode","1","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",launcher);
         if(result.contains("Error:")||result.contains("Exception"))throw new IOException("Android отклонил запуск игры: "+result.trim());
         for(int i=0;i<12;i++){
             for(Task t:parse(stacks()))if(t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==display)return;

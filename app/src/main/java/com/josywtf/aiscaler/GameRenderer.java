@@ -124,10 +124,17 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(!first)return;
             boolean stretch=prefs.getBoolean("stretch",true);
             if(!stretch){if(lastStretch)crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=0;fgCropProbes=0;}
-            else if(now>=nextCropProbe&&(fresh||!lastStretch)&&(mode==0||fgCropProbes<2)){
-                long cropStart=System.nanoTime();activeCrop=crop.sample(inputTexture(),matrix,rgbaInput);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);probes++;if(mode>0)fgCropProbes++;
-                nextCropProbe=mode>0&&(!crop.confirming()||fgCropProbes>=2)?Long.MAX_VALUE:now+(crop.confirming()?750_000_000L:3_000_000_000L);
-                if(crop.confirming()&&mode==0)view.postDelayed(view::requestRender,800);
+            else if(crop.pending()||now>=nextCropProbe&&(fresh||!lastStretch)&&(mode==0||fgCropProbes<2)){
+                boolean wasPending=crop.pending();
+                long cropStart=System.nanoTime();activeCrop=crop.sample(inputTexture(),matrix,rgbaInput,es3);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);
+                if(crop.pending()){
+                    // On ES3 never wait for the probe on the render thread.
+                    if(!wasPending&&mode==0)view.postDelayed(view::requestRender,50);
+                }else{
+                    probes++;if(mode>0)fgCropProbes++;
+                    nextCropProbe=mode>0&&(!crop.confirming()||fgCropProbes>=2)?Long.MAX_VALUE:now+(crop.confirming()?750_000_000L:3_000_000_000L);
+                    if(crop.confirming()&&mode==0)view.postDelayed(view::requestRender,800);
+                }
             }
             lastStretch=stretch;
             // Crop is applied only at presentation; never recreate a Vulkan context for a border change.

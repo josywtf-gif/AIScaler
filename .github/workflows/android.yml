@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/gray-capture-720-1080]
+    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion]
   workflow_dispatch:
 permissions:
   contents: write
