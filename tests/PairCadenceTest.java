@@ -63,6 +63,10 @@ public final class PairCadenceTest {
         for(int i=0;i<7;i++)require(lock.update(40*MS,SLOT,24),"transient gap does not unlock");
         require(!lock.update(40*MS,SLOT,24),"sustained change unlocks");
         require(OriginalCadence.liveDelay(50*MS,SLOT)<=42*MS,"stall cannot inflate delay");
+        require(OriginalCadence.liveDelay(50*MS,SLOT,true)==OriginalCadence.liveDelay(50*MS,SLOT),"stalled source must not gain lookahead");
+        require(OriginalCadence.liveDelay(SLOT,SLOT,true)==OriginalCadence.liveDelay(SLOT,SLOT),"native rate unchanged");
+        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)==OriginalCadence.liveDelay(2.*SLOT,SLOT)+SLOT/2,"locked midpoint lookahead");
+        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)<=AIFrameGen.MAX_DELAY,"lookahead bounded");
         long[] stamps={0,33_250_000L,66_500_000L};
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
         for(long target=34*MS;target<66*MS;target+=MS){
