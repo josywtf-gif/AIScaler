@@ -51,6 +51,8 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(display==null)throw new IllegalStateException("Virtual display unavailable");
             displayId=display.getDisplay().getDisplayId();
             if(displayId<=0)throw new IllegalStateException("Invalid virtual display");
+            String actual=verifiedSize(width,height);
+            if(!actual.equals(width+"x"+height))throw new IllegalStateException("Геометрия игрового дисплея: "+actual+", ожидалось "+width+"x"+height);
             prepareInput();
             if(inject==null)throw new IllegalStateException("Перенаправление управления недоступно");
             Intent launcher=shell.getPackageManager().getLaunchIntentForPackage(task.pkg);
