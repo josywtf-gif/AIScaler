@@ -1,6 +1,6 @@
 package com.josywtf.aiscaler;
 
-/** Bilinear resampling, bounded adaptive luminance detail and color in one draw. */
+/** Bilinear resampling, bounded adaptive texture detail and color in one draw. */
 final class AIQuality {
     private AIQuality(){}
     static final int MIN=0,MAX=5;
@@ -21,17 +21,18 @@ final class AIQuality {
                 vec3 lo=min(c,min(min(l,r),min(d,u))),hi=max(c,max(max(l,r),max(d,u)));
                 vec3 range=hi-lo;
                 float contrast=max(range.r,max(range.g,range.b));
-                float gradient=max(abs(lum(r-l)),abs(lum(u-d)));
-                // Strong contours, including thin silhouettes, get smoothing rather than sharpening.
-                float edge=max(smoothstep(.12,.32,contrast),smoothstep(.06,.22,gradient));
-                vec3 base=mix(c,blur,.18*q*edge);
-                float detail=lum(c-blur);
+                vec3 directional=max(abs(r-l),abs(u-d));
+                float gradient=max(directional.r,max(directional.g,directional.b));
+                // Protect strong contours, but retain low- and mid-contrast texture detail.
+                float edge=max(smoothstep(.30,.58,contrast),smoothstep(.08,.24,gradient));
+                vec3 base=mix(c,blur,.12*q*edge);
                 float gate=smoothstep(.003,.018,contrast)*(1.-edge);
-                float delta=clamp(detail*2.8*q*gate,-.12,.12);
-                // Equal RGB offsets preserve hue; local bounds prevent overshoot/halos.
-                vec3 down=base-lo,up=hi-base;
-                float lower=min(down.r,min(down.g,down.b)),upper=min(up.r,min(up.g,up.b));
-                result=base+vec3(clamp(delta,-max(0.,lower),max(0.,upper)));
+                vec3 delta=clamp((c-blur)*(2.8*q*gate),vec3(-.10),vec3(.10));
+                // A small texture-only headroom restores contrast at local extrema.
+                // Per-channel bounds avoid one saturated channel disabling all detail.
+                float balance=1.-smoothstep(.45,.95,gradient/max(contrast,.001));
+                vec3 margin=min(range*.45,vec3(.045))*q*gate*balance;
+                result=clamp(base+delta,lo-margin,hi+margin);
             }
             if(sat==1.)return clamp(result,0.,1.);
             return clamp(mix(vec3(lum(result)),result,sat),0.,1.);

@@ -29,7 +29,7 @@ public final class GamePlayerActivity extends Activity {
     }
     private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps;private boolean seenFrame;
     private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
-    private int targetResolution,outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="";private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
+    private int outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="";private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
     private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
     private final Runnable backgroundExit=()->{if(stopped&&!closed&&!exiting)requestExit();};
     private final Runnable startWhenStable=()->maybeOpen();
@@ -38,7 +38,7 @@ public final class GamePlayerActivity extends Activity {
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting){refreshThermals();if(seenFrame&&Ui.prefs(GamePlayerActivity.this).getBoolean("fpsHud",false))updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k)){updateHud();refreshThermals();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();layoutOutput();immersive();}if(AIRenderScale.ENABLED.equals(k))scheduleGeometry();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k)){updateHud();refreshThermals();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();layoutOutput();immersive();}if(AIRenderScale.ENABLED.equals(k)){configureOutput(outputWidth,outputHeight);updateFpsText();}};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -61,12 +61,11 @@ public final class GamePlayerActivity extends Activity {
         android.util.DisplayMetrics physical=new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(physical);
         directOutput=false;
-        targetResolution=UpscaleGeometry.OUTPUT_RESOLUTION;
         int initialW=getIntent().getIntExtra("initialWidth",physical.widthPixels),initialH=getIntent().getIntExtra("initialHeight",physical.heightPixels);
-        int[] output=UpscaleGeometry.targetSize(initialW>=initialH);
+        int[] output=AIRenderScale.targetSize(initialW>=initialH,Ui.prefs(this),directOutput);
         outputWidth=output[0];outputHeight=output[1];
         int initialDpi=scaledDensity(getIntent().getIntExtra("initialDensity",physical.densityDpi),initialW,initialH);
-        int[] initial=AIRenderScale.size(outputWidth,outputHeight,initialDpi,Ui.prefs(this),directOutput);
+        int[] initial=UpscaleGeometry.size(outputWidth,outputHeight,initialDpi);
         sourceWidth=initial[0];sourceHeight=initial[1];sourceDensity=initial[2];
         root=new FrameLayout(this);root.setFitsSystemWindows(false);root.setPadding(0,0,0,0);root.setBackgroundColor(0xff000000);setContentView(root);
         if(directOutput){
@@ -189,7 +188,7 @@ public final class GamePlayerActivity extends Activity {
         // Otherwise Android may start it on the earlier portrait/landscape buffer.
         android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int[] next=AIRenderScale.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels),Ui.prefs(this),directOutput);
+        int[] next=UpscaleGeometry.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels));
         if(renderer!=null&&next[0]==sourceWidth&&next[1]==sourceHeight)sourceDensity=next[2];
         if(renderer!=null&&(next[0]!=sourceWidth||next[1]!=sourceHeight)){
             resizing=true;final Surface previous=inputSurface;
@@ -216,10 +215,10 @@ public final class GamePlayerActivity extends Activity {
         });
     }
     private int scaledDensity(int dpi,int width,int height){
-        return Math.max(72,Math.min(480,(int)Math.round(dpi*(double)targetResolution/Math.max(1,Math.min(width,height)))));
+        return Math.max(72,Math.min(480,(int)Math.round(dpi*(double)UpscaleGeometry.SOURCE_RESOLUTION/Math.max(1,Math.min(width,height)))));
     }
     private void configureOutput(int width,int height){
-        int[] size=UpscaleGeometry.targetSize(width>=height);
+        int[] size=AIRenderScale.targetSize(width>=height,Ui.prefs(this),directOutput);
         if(size[0]==outputWidth&&size[1]==outputHeight)return;
         outputWidth=size[0];outputHeight=size[1];
         cancelTouch();
@@ -248,7 +247,7 @@ public final class GamePlayerActivity extends Activity {
         if(closed||exiting||failed||!resumed||!opened||resizing||remote==null||inputSurface==null)return;
         if(!inputSurface.isValid()){scheduleGeometry();return;}
         android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int[] next=AIRenderScale.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels),Ui.prefs(this),directOutput);
+        int[] next=UpscaleGeometry.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels));
         if(directOutput&&(directBufferW!=next[0]||directBufferH!=next[1])){directView.getHolder().setFixedSize(next[0],next[1]);return;}
         final Surface surface=inputSurface;final boolean replace=surface!=attachedSurface;
         boolean resizeCapture=renderer!=null&&(replace||next[0]!=sourceWidth||next[1]!=sourceHeight);
