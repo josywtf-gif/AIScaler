@@ -1,16 +1,18 @@
 package com.josywtf.aiscaler;
 public final class UpscalePolicyTest {
     public static void main(String[] args){
-        if(UpscaleGeometry.SOURCE_RESOLUTION!=720)throw new AssertionError("fixed 720p capture");
-        for(int[] output:new int[][]{{1280,720},{1920,1080},{2400,1080},{1080,2400},{720,1280}}){
-            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1]),output[0]>=output[1]?new int[]{1280,720}:new int[]{720,1280}))throw new AssertionError("fixed 720p output geometry");
-            int[] expected=output[0]>=output[1]?new int[]{1280,720,240}:new int[]{720,1280,240};
-            if(!java.util.Arrays.equals(UpscaleGeometry.size(output[0],output[1],240),expected))throw new AssertionError("fixed capture independent of output");
-            if(UpscaleGeometry.size(output[0],output[1],60)[2]!=72)throw new AssertionError("minimum DPI");
-            if(UpscaleGeometry.size(output[0],output[1],500)[2]!=480)throw new AssertionError("maximum DPI");
+        if(UpscaleGeometry.SOURCE_RESOLUTION!=720)throw new AssertionError("720p short edge");
+        for(int[] geometry:new int[][]{{1280,720,1280,720},{1920,1080,1280,720},{2400,1080,1600,720},{1080,2400,720,1600},{720,1280,720,1280},{2510,1156,1563,720},{1156,2510,720,1563},{2560,1440,1280,720},{2000,2000,720,720},{4000,1000,2560,640}}){
+            int[] output=UpscaleGeometry.outputSize(geometry[0],geometry[1]);
+            if(!java.util.Arrays.equals(output,new int[]{geometry[2],geometry[3]}))throw new AssertionError("aspect-preserving output "+java.util.Arrays.toString(output));
+            int[] expected={geometry[2],geometry[3],240};
+            if(!java.util.Arrays.equals(UpscaleGeometry.size(geometry[0],geometry[1],240),expected))throw new AssertionError("matching capture geometry");
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1]),output))throw new AssertionError("stable resolution");
+            if(!java.util.Arrays.equals(UpscaleGeometry.orient(output[0],output[1],geometry[0]>=geometry[1]),output))throw new AssertionError("same orientation retains session size");
+            if(!java.util.Arrays.equals(UpscaleGeometry.orient(output[0],output[1],geometry[0]<geometry[1]),new int[]{output[1],output[0]}))throw new AssertionError("rotation only swaps axes");
+            if(UpscaleGeometry.size(geometry[0],geometry[1],60)[2]!=72)throw new AssertionError("minimum DPI");
+            if(UpscaleGeometry.size(geometry[0],geometry[1],500)[2]!=480)throw new AssertionError("maximum DPI");
         }
-        if(!java.util.Arrays.equals(UpscaleGeometry.size(2510,1156,240),new int[]{1280,720,240}))throw new AssertionError("wide landscape fixed capture");
-        if(!java.util.Arrays.equals(UpscaleGeometry.size(1156,2510,240),new int[]{720,1280,240}))throw new AssertionError("wide portrait fixed capture");
         // Screenshot regressions: about 6% and 12% side bars, with the
         // equally scaled picture aligned to the top of the output.
         if(!ContentCropPolicy.centeredInset(new int[]{30,30,30,0},512,256))throw new AssertionError("narrow inset");

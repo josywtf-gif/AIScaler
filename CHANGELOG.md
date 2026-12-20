@@ -2,6 +2,12 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.62
+- Calculate the capture and GLES output dimensions once from the original screen aspect ratio with a 720-pixel short edge (2510×1156 → 1563×720; 1920×1080 → 1280×720). Preserve the existing 2560-pixel long-edge safety limit for extreme ratios.
+- Keep session dimensions and scaled DPI unchanged on layout/inset changes; only a genuine OS orientation change swaps axes. Surface replacement reuses the same session geometry.
+- Fullscreen presentation uses the existing Android compositor; no extra GPU upscaling pass, live crop probe or aspect-ratio recalculation. Existing stretch/fit setting, RGBA Async, Blend, quality and 60 FPS target retained.
+- Add geometry regressions for wide, portrait, square and rotated screens. Physical-device validation remains required.
+
 ## 0.9.61
 - Use producer geometry and the existing viewport for stretch, rather than inferring crop from dark game pixels. Embedded black padding is retained when the producer itself includes it.
 - Stop periodic content/capture/output pixel readbacks in the live renderer; retain timing, cadence, capture and presentation diagnostics. No new GPU passes, waits, buffers or artifact masking.

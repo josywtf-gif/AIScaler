@@ -65,8 +65,7 @@ public final class GamePlayerActivity extends Activity {
         int[] output=UpscaleGeometry.outputSize(initialW,initialH);
         outputWidth=output[0];outputHeight=output[1];
         int initialDpi=scaledDensity(getIntent().getIntExtra("initialDensity",physical.densityDpi),initialW,initialH);
-        int[] initial=UpscaleGeometry.size(outputWidth,outputHeight,initialDpi);
-        sourceWidth=initial[0];sourceHeight=initial[1];sourceDensity=initial[2];
+        sourceWidth=outputWidth;sourceHeight=outputHeight;sourceDensity=initialDpi;
         root=new FrameLayout(this);root.setFitsSystemWindows(false);root.setPadding(0,0,0,0);root.setBackgroundColor(0xff000000);setContentView(root);
         if(directOutput){
             // Diagnostic output: the virtual display is the producer of this Surface.
@@ -93,7 +92,14 @@ public final class GamePlayerActivity extends Activity {
         gl.setRenderer(renderer);renderer.windowSize(initialW,initialH);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);gl.getHolder().setFixedSize(outputWidth,outputHeight);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));gl.setOnTouchListener((v,e)->touch(e));
         }
         updateSessionLog();
-        root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;configureOutput(right-left,bottom-top);if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});
+        root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            if(right>left&&bottom>top){
+                firstLayout=true;
+                if(renderer!=null&&(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop))renderer.windowSize(right-left,bottom-top);
+                // Only settle launch orientation here. Insets/layout changes during play cannot resize capture.
+                if(!opened&&!opening){orientOutput(right-left>=bottom-top);scheduleStart();}
+            }
+        });
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0202020,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             @Override public void onViewAttachedToWindow(View v){v.post(()->immersive());}
@@ -183,12 +189,8 @@ public final class GamePlayerActivity extends Activity {
     private void maybeOpen(){
         if(closed||exiting||failed||opening||opened||resizing||!resumed||!firstLayout||remote==null||inputSurface==null)return;
         if(!inputSurface.isValid()||(directOutput&&(directBufferW!=sourceWidth||directBufferH!=sourceHeight))){scheduleStart();return;}
-        // Match the final laid-out orientation and density before launching the game.
-        // Otherwise Android may start it on the earlier portrait/landscape buffer.
-        android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int[] next=UpscaleGeometry.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels));
-        if(renderer!=null&&next[0]==sourceWidth&&next[1]==sourceHeight)sourceDensity=next[2];
+        // Use the launch geometry; orientation may swap axes but never recompute the aspect or DPI.
+        int[] next={outputWidth,outputHeight,sourceDensity};
         if(renderer!=null&&(next[0]!=sourceWidth||next[1]!=sourceHeight)){
             resizing=true;final Surface previous=inputSurface;
             gl.queueEvent(()->{
@@ -214,26 +216,32 @@ public final class GamePlayerActivity extends Activity {
         });
     }
     private int scaledDensity(int dpi,int width,int height){
-        return Math.max(72,Math.min(480,(int)Math.round(dpi*(double)UpscaleGeometry.SOURCE_RESOLUTION/Math.max(1,Math.min(width,height)))));
+        return Math.max(72,Math.min(480,(int)Math.round(dpi*(double)Math.min(outputWidth,outputHeight)/Math.max(1,Math.min(width,height)))));
     }
-    private void configureOutput(int width,int height){
-        if(renderer!=null)renderer.windowSize(width,height);
-        int[] size=UpscaleGeometry.outputSize(width,height);
-        if(size[0]==outputWidth&&size[1]==outputHeight)return;
+    private boolean orientOutput(boolean landscape){
+        if(outputWidth==outputHeight||(outputWidth>outputHeight)==landscape)return false;
+        int[] size=UpscaleGeometry.orient(outputWidth,outputHeight,landscape);
         outputWidth=size[0];outputHeight=size[1];
         cancelTouch();
         if(gl!=null)gl.getHolder().setFixedSize(outputWidth,outputHeight);
+        return true;
     }
     private void scheduleGeometry(){if(closed||exiting||failed)return;main.removeCallbacks(geometryChanged);main.postDelayed(geometryChanged,140);}
-    @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);immersive();scheduleGeometry();}
+    @Override public void onConfigurationChanged(Configuration config){
+        super.onConfigurationChanged(config);immersive();
+        // A genuine OS orientation change is the only in-session geometry change.
+        if((opened||opening)&&config.orientation!=Configuration.ORIENTATION_UNDEFINED
+                &&orientOutput(config.orientation==Configuration.ORIENTATION_LANDSCAPE))scheduleGeometry();
+        else if(!opened)scheduleStart();
+    }
     private void cancelTouch(){
         if(lastTouch!=null){if(touchActive&&remote!=null){try{lastTouch.setAction(MotionEvent.ACTION_CANCEL);remote.touch(lastTouch);}catch(Exception ignored){}}lastTouch.recycle();lastTouch=null;}touchActive=false;
     }
     private void syncGeometry(){
         if(closed||exiting||failed||!resumed||!opened||resizing||remote==null||inputSurface==null)return;
         if(!inputSurface.isValid()){scheduleGeometry();return;}
-        android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
-        int[] next=UpscaleGeometry.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels));
+        // Surface replacement/rotation reuses the already chosen session resolution and DPI.
+        int[] next={outputWidth,outputHeight,sourceDensity};
         if(directOutput&&(directBufferW!=next[0]||directBufferH!=next[1])){directView.getHolder().setFixedSize(next[0],next[1]);return;}
         final Surface surface=inputSurface;final boolean replace=surface!=attachedSurface;
         boolean resizeCapture=renderer!=null&&(replace||next[0]!=sourceWidth||next[1]!=sourceHeight);
