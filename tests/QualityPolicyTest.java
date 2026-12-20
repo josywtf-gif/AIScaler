@@ -16,6 +16,10 @@ public final class QualityPolicyTest {
         require(AIQuality.EASU.split("tap\\(sum,weight",-1).length-1==12,"EASU 12-tap kernel");
         require(AIQuality.OUTPUT.contains("if(uQuality>0.)c=rcas(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"RCAS bypass and final grade");
         require(AIQuality.OUTPUT.contains("smoothstep(.35,1.4,range)"),"edge-adaptive sharpening");
+        float scale=AIQuality.easuScale(2510,1156,1280,720);
+        require(scale<1f&&2510*scale>=1280&&1156*scale>=720&&Math.abs(2510.*1156*scale*scale-1920.*1080)<2.,"bounded SR target");
+        require(AIQuality.easuScale(1920,1080,1280,720)==1f,"1080p untouched");
+        require(AIQuality.QUALITY_PROBE.contains("clipped")&&AIQuality.OUTPUT.contains("uGenerated*.45"),"quality diagnostic and synthetic edge protection");
         System.out.println("QualityPolicyTest passed");
     }
 }

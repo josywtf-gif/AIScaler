@@ -133,7 +133,7 @@ final class AIFrameGen {
         "float preferA=smoothstep(-.12,.12,confA-confB+(1.-2.*t)*.08);"+
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
-        "float fast=smoothstep(4.,10.,max(length(df),length(dg)));"+
+        "float fast=max(smoothstep(4.,10.,max(length(df),length(dg))),smoothstep(.72,.82,abs(dot(baseA-baseB,vec3(.2126,.7152,.0722))))*(1.-smoothstep(.05,.20,max(confA,confB))));"+
         // In fast unreliable regions use one temporal source rather than double edges.
         "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,fast),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+

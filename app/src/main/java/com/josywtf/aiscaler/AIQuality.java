@@ -19,6 +19,13 @@ final class AIQuality {
         return level>0&&w>=sourceW-.01f&&h>=sourceH-.01f&&(w>sourceW+.01f||h>sourceH+.01f);
     }
 
+    // Cap reconstruction at a 1080p pixel budget, preserving aspect ratio
+    // and never downscaling the captured content.
+    static float easuScale(int w,int h,float sw,float sh){
+        double budget=1920.0*1080.0;
+        return (float)Math.min(1.,Math.max(Math.sqrt(budget/Math.max(1.,(double)w*h)),Math.max(sw/w,sh/h)));
+    }
+
     private static final String INPUT="""
         #extension GL_OES_EGL_image_external : require
         precision highp float;
@@ -100,7 +107,7 @@ final class AIQuality {
     // RCAS 5-tap cross, AMD range limiters and optional RCAS_DENOISE.
     // The final draw also applies the existing independent color controls.
     static final String OUTPUT=INPUT+"""
-        uniform float uQuality,uSat;
+        uniform float uQuality,uSat,uGenerated;
         uniform vec2 uOutputStep;
         vec3 rcas(vec3 e,vec2 p){
             vec3 b=sampleSource(p-vec2(0.,uOutputStep.y));
@@ -117,6 +124,8 @@ final class AIQuality {
             float noise=clamp(abs(.25*(bl+dl+fl+hl)-el)/max(range,1e-6),0.,1.);
             // Strong contrast already has a clear edge: suppress extra ringing without extra taps.
             lobe*=(1.-.5*noise)*(1.-.35*smoothstep(.35,1.4,range));
+            // Avoid amplifying double edges in interpolated frames.
+            lobe*=1.-uGenerated*.45*max(noise,smoothstep(.08,.55,range));
             return (e+lobe*(b+d+f+h))/(1.+4.*lobe);
         }
         """+PostProcess.GLSL+"""
@@ -126,6 +135,18 @@ final class AIQuality {
             if(uQuality>0.)c=rcas(c,p);
             if(uSat!=1.)c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,uSat);
             gl_FragColor=vec4(postGrade(clamp(c,0.,1.)),1.);
+        }
+        """;
+    // Sparse diagnostic: measure RCAS change and pre-clamp excursions,
+    // before color grading. Not a ground-truth quality score.
+    static final String QUALITY_PROBE=OUTPUT.substring(0,OUTPUT.lastIndexOf("void main(){"))+"""
+        void main(){
+            vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;
+            vec3 c=sampleSource(p),s=uQuality>0.?rcas(c,p):c;
+            vec3 d=abs(s-c);
+            float peak=max(d.r,max(d.g,d.b));
+            float clipped=(min(s.r,min(s.g,s.b))<0.||max(s.r,max(s.g,s.b))>1.)?1.:0.;
+            gl_FragColor=vec4(clamp(peak,0.,1.),clipped,step(.02,peak),1.);
         }
         """;
 }
