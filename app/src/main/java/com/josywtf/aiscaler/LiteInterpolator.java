@@ -8,7 +8,7 @@ import java.nio.*;
 // Pair-only GPU engine. Four original surfaces, two coarse and two fine flow
 // targets. No history, global brightness switch, readback or full GPU wait.
 final class LiteInterpolator {
-    private static final int N=AIFrameGen.RING,PYRAMID=2*N,CAMERA=3*N,COARSE=CAMERA+1,MID=COARSE+2,FINE=MID+1,SYNTH=FINE+4,TOTAL=SYNTH+1;
+    private static final int N=AIFrameGen.RING,PYRAMID=2*N,CAMERA=3*N,COARSE=CAMERA+1,MID=COARSE+2,FINE=MID+1,SYNTH=FINE+4,IDENTITY=SYNTH+1,TOTAL=IDENTITY+1;
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String COPY="#extension GL_OES_EGL_image_external : require\nprecision highp float;varying vec2 vUV;uniform highp samplerExternalOES image;uniform mat4 uMatrix;void main(){gl_FragColor=vec4(texture2D(image,(uMatrix*vec4(vUV,0.,1.)).xy).rgb,1.);}";
     private static final String HOLD_COPY="precision highp float;varying vec2 vUV;uniform highp sampler2D image;void main(){gl_FragColor=texture2D(image,vUV);}";
@@ -156,8 +156,8 @@ final class LiteInterpolator {
             boolean es3=version!=null&&version.startsWith("OpenGL ES 3");
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){
-                // Blend only uses the isolated original ring and synthesis target.
-                if(simple&&i>=N&&i<SYNTH)continue;
+                // Blend uses the isolated original ring, synthesis and identity scratch.
+                if((simple&&i>=N&&i<SYNTH)||(i==IDENTITY&&!es3))continue;
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
@@ -169,7 +169,7 @@ final class LiteInterpolator {
                 if(i>=CAMERA&&i<FINE){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);}
                 // Use ordinary RGBA8 storage for every FG pass on ES3; ES2 uses RGBA.
                 // Keep capture-owned textures out of these framebuffer attachments.
-                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,es3?GLES30.GL_RGBA8:GLES20.GL_RGBA,tw,th,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,i==IDENTITY?GLES30.GL_R8:es3?GLES30.GL_RGBA8:GLES20.GL_RGBA,tw,th,0,i==IDENTITY?GLES30.GL_RED:GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbos[i]);
                 GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,textures[i],0);
                 int status=GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
@@ -237,12 +237,11 @@ final class LiteInterpolator {
             GLES30.glGenQueries(1,identityQueries,b);
             if(identityQueries[b]==0)throw new IllegalStateException("identity query");
             identityPrevious[b]=stamps[a];
-            target(SYNTH,w,h,identityProgram);bind(identityProgram,"a",0,textures[a]);
+            target(IDENTITY,w,h,identityProgram);bind(identityProgram,"a",0,textures[a]);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
             bind(identityProgram,"b",1,textures[b]);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
             GLES20.glUniform2f(identityProgram.u("uStep"),1f/w,1f/h);
-            // Do not change the synthesis target, even if it is the displayed hold.
-            GLES20.glColorMask(false,false,false,false);
+            // Query writes only to disposable R8 scratch, never to the live synthesis/hold target.
             GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,identityQueries[b]);
             try{draw(identityProgram);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
             check("identity compare");identityChecks++;

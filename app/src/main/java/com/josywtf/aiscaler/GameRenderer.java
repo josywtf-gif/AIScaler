@@ -136,7 +136,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             }
             boolean stretch=config.stretch;
             if(!stretch){if(lastStretch){crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=cropSettleUntil=0;}}
-            else if(crop.pending()||now>=nextCropProbe&&(fresh||!lastStretch||crop.confirming())){
+            else if(crop.pending()||now>=nextCropProbe&&fresh){
                 if(cropSettleUntil==0)cropSettleUntil=now+5_000_000_000L;
                 boolean wasPending=crop.pending();if(!wasPending)stagingUsed=true;
                 long cropStart=System.nanoTime();android.graphics.RectF previousCrop=activeCrop;activeCrop=crop.sample(wasPending?0:inputTexture(),matrix,rgbaInput,es3);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);
