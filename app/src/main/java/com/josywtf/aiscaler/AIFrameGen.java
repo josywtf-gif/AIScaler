@@ -138,8 +138,6 @@ final class AIFrameGen {
         // mismatch independently of vector magnitude and use the same temporal side.
         "float confidence=max(confA,confB),speed=max(length(df),length(dg));"+
         "float missing=(1.-smoothstep(.015,.08,max(f.b,g.b)))*(1.-smoothstep(.10,.45,speed));fast=max(fast,smoothstep(.12,.24,zero)*missing);"+
-        // Reject pronounced mismatches with poor reciprocal geometry even if a flow exists.
-        "float unsafe=smoothstep(.15,.35,zero)*(1.-smoothstep(.15,.45,max(ga,gb)))*(1.-smoothstep(.10,.35,confidence));fast=max(fast,unsafe);"+
         // In fast unreliable regions use one temporal source rather than double edges.
         "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,fast),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+
@@ -152,6 +150,5 @@ final class AIFrameGen {
         "else if(max(f.b,g.b)<FG_CONF_LOW)reason=3.;else if(max(ga,gb)<.35)reason=4.;"+
         "else if(max(photo(ea),photo(eb))<.35)reason=5.;else if(max(evA,evB)<.35||max(length(df),length(dg))<.10)reason=6.;"+
         "float meta=(reason*32.+floor(clamp(confidence,0.,1.)*3.+.5)*8.+floor(clamp(weight,0.,1.)*7.+.5))/255.;"+
-        "vec3 result=mix(base,warped,weight);if(!all(greaterThanEqual(result,vec3(0.)))||!all(lessThanEqual(result,vec3(1.)))){result=t<.5?baseA:baseB;meta=128./255.;}"+
-        "gl_FragColor=vec4(result,meta);}";
+        "gl_FragColor=vec4(mix(base,warped,weight),meta);}";
 }
