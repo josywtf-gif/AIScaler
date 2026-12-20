@@ -65,7 +65,14 @@ public final class PairCadenceTest {
         require(OriginalCadence.liveDelay(50*MS,SLOT)<=42*MS,"stall cannot inflate delay");
         require(OriginalCadence.liveDelay(50*MS,SLOT,true)==OriginalCadence.liveDelay(50*MS,SLOT),"stalled source must not gain lookahead");
         require(OriginalCadence.liveDelay(SLOT,SLOT,true)==OriginalCadence.liveDelay(SLOT,SLOT),"native rate unchanged");
-        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)==OriginalCadence.liveDelay(2.*SLOT,SLOT),"no speculative full-slot delay");
+        require(AIFrameGen.RATE_WINDOW==12,"cadence uses twelve recent intervals");
+        for(long slot:new long[]{SLOT,1_000_000_000L/60}){
+            long base=OriginalCadence.liveDelay(2.*slot,slot);
+            require(OriginalCadence.liveDelay(2.*slot,slot,true)==base+slot/2,"locked 30 to 60 gains half a slot");
+            require(OriginalCadence.liveDelay(2.*slot,slot,false)==base,"unlocked delay unchanged");
+            require(OriginalCadence.liveDelay(22_222_222.,slot,true)==OriginalCadence.liveDelay(22_222_222.,slot),"45 fps unchanged");
+        }
+        require(OriginalCadence.liveDelay(40*MS,20*MS,true)==OriginalCadence.liveDelay(40*MS,20*MS),"50 Hz unchanged");
         require(OriginalCadence.allowMidpoint(true,false,2*SLOT,SLOT),"stable midpoint allowed");
         require(!OriginalCadence.allowMidpoint(false,false,2*SLOT,SLOT),"unlocked midpoint rejected");
         require(!OriginalCadence.allowMidpoint(true,true,2*SLOT,SLOT),"thermal midpoint rejected");

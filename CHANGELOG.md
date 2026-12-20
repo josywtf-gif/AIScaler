@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.68
+- Clear the frame interval history on capture discontinuities and estimate the source rate over 12 intervals. Keep the existing clock anchor across forward gaps.
+- Allow an extra 8.3 ms of playout delay for stable 30 to 60 FPS generation. Native 60 FPS retains the previous delay.
+- Increase detail strength within the existing single pass and retain local edge limits. Capture and Blend are unchanged. Intermittent stripes and thermal behavior still need verification on Adreno.
+
 ## 0.9.67
 - Keep main Settings limited to panel side/position, diagnostic log and updates; graphics, shader and statistics controls remain in the side panel. Preserve conditional error reporting. Statistics HUD uses a 40% opaque black background.
 - Passive TXT diagnostics: remove live GPU timers, EGL present polling, diagnostic draw fences and repeated frame-hold events; buffer disk writes and only query CPU/GPU sensors requested by the HUD. Preserve ownership fences and frame counters.

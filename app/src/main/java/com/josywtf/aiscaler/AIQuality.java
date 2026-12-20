@@ -33,8 +33,8 @@ final class AIQuality {
             vec3 span=hi-lo;
             float range=max(span.r,max(span.g,span.b));
             float high=luma(c)-.25*(luma(a)+luma(b)+luma(d)+luma(e));
-            float gain=uQuality*1.6*smoothstep(.008,.04,range)*(1.-smoothstep(.16,.42,range));
-            float delta=clamp(high*gain,-.035,.035);
+            float gain=uQuality*2.1*smoothstep(.006,.04,range)*(1.-smoothstep(.16,.42,range));
+            float delta=clamp(high*gain,-.050,.050);
             return clamp(c+vec3(delta),lo,hi);
         }
         """+PostProcess.GLSL+"""

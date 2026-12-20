@@ -162,10 +162,11 @@ final class OriginalCadence {
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
         return Math.min(delay(budget,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));
     }
-    // Motion-only preparation no longer requires an extra output-slot delay.
+    // Reserve half a display interval only for stable 30 to 60 fps playback.
     static long liveDelay(double period,long slot,boolean locked){
         long base=liveDelay(period,slot);
-        return base; // No full-slot delay for speculative synthesis.
+        if(!locked||Math.abs(slot-AIFrameGen.DEFAULT_PERIOD/2)>1||!doubleRate(period,slot))return base;
+        return Math.min(AIFrameGen.MAX_DELAY,base+slot/2);
     }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){
