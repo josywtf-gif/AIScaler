@@ -18,7 +18,7 @@ final class AsyncRgbaUpload {
     private volatile boolean closed;
     private volatile String reason="starting";
     private final Runnable task=this::pump;
-    private Slot active;
+    private Slot active;private int activeView;private int idlePolls,textureExchanges;
     private int drops,starved,completed,earlyRelease,readyDepthMax,releaseImmediate,staleDrops,orderedDrops;
     private long fenceMax,releaseMax,readyAgeMax,releaseAgeMax;private final long[] uploadAges=new long[256];private int uploadAgeCount;
     private long uploadPercentile(double p){int n=Math.min(uploadAgeCount,uploadAges.length);if(n==0)return 0;long[] a=java.util.Arrays.copyOf(uploadAges,n);java.util.Arrays.sort(a);return a[(int)Math.ceil(p*n)-1]/1000;}private boolean sourceUsed;
@@ -51,7 +51,7 @@ final class AsyncRgbaUpload {
     }
     int state(){return state;}
     void kick(){if(!closed){handler.removeCallbacks(task);handler.post(task);}}
-    private void retry(boolean firstPoll,boolean idleRetirement){if(!closed&&!handler.hasCallbacks(task))handler.postDelayed(task,firstPoll?1:idleRetirement?4:2);}
+    private void retry(boolean firstPoll,boolean idleRetirement){if(!closed&&!handler.hasCallbacks(task)){int delay=firstPoll?1:idleRetirement?4+2*Math.min(4,idlePolls):2;idlePolls=idleRetirement?Math.min(4,idlePolls+1):0;handler.postDelayed(task,delay);}}
     private void pump(){
         if(closed||state!=1)return;
         try{
@@ -85,7 +85,7 @@ final class AsyncRgbaUpload {
                     }
                 } // READY/ACTIVE slots are freed by acquire(), which wakes the worker.
             }
-            if(poll)retry(submitted,!writingPending&&!source.hasReady());
+            if(poll)retry(submitted,!writingPending&&!source.hasReady());else idlePolls=0;
         }catch(RuntimeException|LinkageError e){fail(e);}
     }
     synchronized boolean hasReady(){for(Slot s:slots)if(s.state==READY)return true;return false;}
@@ -101,7 +101,7 @@ final class AsyncRgbaUpload {
             if(next==null)return Long.MIN_VALUE;
             if(newest!=next&&System.nanoTime()-next.readyAt>50_000_000L){next.state=FREE;drops++;staleDrops++;next=newest;}
             readyAgeMax=Math.max(readyAgeMax,System.nanoTime()-next.readyAt);
-            old=active;active=next;next.state=ACTIVE;sourceUsed=false;System.arraycopy(next.matrix,0,matrix,0,16);
+            old=active;active=next;activeView=0;next.state=ACTIVE;sourceUsed=false;System.arraycopy(next.matrix,0,matrix,0,16);
         }
         boolean retiring=false;
         if(old!=null){
@@ -121,7 +121,17 @@ final class AsyncRgbaUpload {
         if(retiring||source.hasReady())kick();
         return next.stamp;
     }
-    synchronized int texture(int fallback){if(active==null)return fallback;sourceUsed=true;return active.tex;}
+    synchronized int texture(int fallback){if(active==null)return fallback;sourceUsed=true;return activeView!=0?activeView:active.tex;}
+    // GL-thread only: completed upload becomes a ring texture. The former ring
+    // allocation is retired behind the renderer fence before worker reuse.
+    synchronized int exchangeTexture(int expected,int replacement){
+        if(state!=1||closed||active==null||activeView!=0||active.tex!=expected||replacement==0||replacement==expected)return 0;
+        activeView=expected;active.tex=replacement;sourceUsed=true;textureExchanges++;return expected;
+    }
+    synchronized int returnTexture(int texture){
+        if(active==null||activeView==0||activeView!=texture)return 0;
+        int replacement=active.tex;active.tex=activeView;activeView=0;sourceUsed=true;return replacement;
+    }
     synchronized long captureArrival(){return active==null?0:active.arrival;}
     // Renderer owns the ACTIVE fence; worker polls it only after RETIRING.
     void sealSource(){
@@ -131,7 +141,7 @@ final class AsyncRgbaUpload {
         if(s.fence!=0)GLES30.glDeleteSync(s.fence);
         s.fence=f;s.at=System.nanoTime();GLES20.glFlush();
     }
-    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_completed="+completed+" async_ready_drops="+drops+" async_stale_drops="+staleDrops+" async_ordered_drops="+orderedDrops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_upload_fence_p50_us="+uploadPercentile(.50)+" async_upload_fence_p95_us="+uploadPercentile(.95)+" async_upload_fence_p99_us="+uploadPercentile(.99)+" async_release_fence_max_us="+releaseMax/1000+" async_release_age_at_retire_max_us="+releaseAgeMax/1000+" async_release_immediate="+releaseImmediate+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;completed=drops=starved=earlyRelease=readyDepthMax=releaseImmediate=uploadAgeCount=staleDrops=orderedDrops=0;fenceMax=releaseMax=readyAgeMax=releaseAgeMax=0;return s;}
+    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_texture_exchanges="+textureExchanges+" async_completed="+completed+" async_ready_drops="+drops+" async_stale_drops="+staleDrops+" async_ordered_drops="+orderedDrops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_upload_fence_p50_us="+uploadPercentile(.50)+" async_upload_fence_p95_us="+uploadPercentile(.95)+" async_upload_fence_p99_us="+uploadPercentile(.99)+" async_release_fence_max_us="+releaseMax/1000+" async_release_age_at_retire_max_us="+releaseAgeMax/1000+" async_release_immediate="+releaseImmediate+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;textureExchanges=completed=drops=starved=earlyRelease=readyDepthMax=releaseImmediate=uploadAgeCount=staleDrops=orderedDrops=0;fenceMax=releaseMax=readyAgeMax=releaseAgeMax=0;return s;}
     private static void releaseImage(Slot s){android.media.Image i=s.retained[0];s.retained[0]=null;if(i!=null)i.close();}
     private void fail(Throwable e){if(EGL14.eglGetCurrentContext().equals(context)&&!EGL14.EGL_NO_CONTEXT.equals(context)){GLES20.glFinish();if(GpuNative.AVAILABLE)GpuNative.releaseImports();for(Slot s:slots)releaseImage(s);}
         reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}

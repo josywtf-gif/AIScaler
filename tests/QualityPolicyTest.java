@@ -20,6 +20,7 @@ public final class QualityPolicyTest {
         require(scale<1f&&2510*scale>=1280&&1156*scale>=720&&Math.abs(2510.*1156*scale*scale-1920.*1080)<2.,"bounded SR target");
         require(AIQuality.easuScale(1920,1080,1280,720)==1f,"1080p untouched");
         require(AIQuality.QUALITY_PROBE.contains("clipped")&&AIQuality.OUTPUT.contains("uGenerated*.45"),"quality diagnostic and synthetic edge protection");
+        require(!AIQuality.OUTPUT_BYPASS.contains("c=rcas(c,p)")&&AIQuality.OUTPUT_BYPASS.contains("postGrade(clamp(c,0.,1.))"),"dedicated quality bypass");
         System.out.println("QualityPolicyTest passed");
     }
 }

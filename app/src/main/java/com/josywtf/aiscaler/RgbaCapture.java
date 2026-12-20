@@ -56,6 +56,8 @@ final class RgbaCapture implements AutoCloseable {
     long captureArrival(){AsyncRgbaUpload a=async;return a==null||syncFresh||a.state()!=1?uploadedArrival:a.captureArrival();}
     void sealSource(){AsyncRgbaUpload a=async;if(a!=null&&!syncFresh&&a.state()==1)a.sealSource();}
     int sourceTexture(int fallback){AsyncRgbaUpload a=async;return a==null||syncFresh?fallback:a.texture(fallback);}
+    int exchangeTexture(int expected,int replacement){AsyncRgbaUpload a=async;return a==null||syncFresh?0:a.exchangeTexture(expected,replacement);}
+    int returnTexture(int texture){AsyncRgbaUpload a=async;return a==null?0:a.returnTexture(texture);}
     boolean captureReady(){AsyncRgbaUpload a=async;return synchronous()?hasReady():a.state()==1&&a.hasReady();}
     static String sampler2D(String source){
         return source.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D");
@@ -96,9 +98,10 @@ final class RgbaCapture implements AutoCloseable {
             if(retained!=null&&!hardwareDisabled&&android.os.Build.VERSION.SDK_INT>=33&&GpuNative.AVAILABLE){
                 if(readyForGpu){long importStart=System.nanoTime();
                     try(android.hardware.HardwareBuffer buffer=image.getHardwareBuffer()){
-                        if(buffer!=null&&GpuNative.copyBuffer(buffer,buffer.getId(),tex,width,height)){
+                        Rect c=image.getCropRect();boolean flip=c.left==0&&c.top==0&&c.right==width&&c.bottom==height;
+                        if(buffer!=null&&GpuNative.copyBuffer(buffer,buffer.getId(),tex,width,height,flip)){
                             // Keep the producer Image acquired until the GPU copy fence signals.
-                            retained[0]=image;setTransform(image,transform);hardwarePath="gpu_import_blit";
+                            retained[0]=image;setTransform(image,transform);if(flip)Matrix.setIdentityM(transform,0);hardwarePath="gpu_import_blit";
                             synchronized(statsLock){hardwareImports++;hardwareImportMax=Math.max(hardwareImportMax,System.nanoTime()-importStart);}
                             return image.getTimestamp();
                         }

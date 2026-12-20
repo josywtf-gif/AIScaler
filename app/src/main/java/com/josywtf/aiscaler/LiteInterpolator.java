@@ -18,7 +18,7 @@ final class LiteInterpolator {
     private final int w,h,lw,lh,pw,ph,cw,ch,mw,mh,fw,fh;private final float flowScale,flowStepX,flowStepY;private final boolean rgbaInput;
     private Program copy,luma,pyramid,camera,motion,mid,refine,synth,holdCopy,probeProgram;
     private long preparedA=Long.MIN_VALUE,preparedB=Long.MIN_VALUE,preparedFence;private float preparedPhase=-1f;private int preparedHits,preparedMisses;
-    private int current=-1,frames,selectedA,selectedB,shownTexture=-1;
+    private int current=-1,frames,selectedA,selectedB,shownTexture=-1;private int ringExchanges,holdExchanges,identityMissRun;
     private final long[] cacheA={Long.MIN_VALUE,Long.MIN_VALUE},cacheB={Long.MIN_VALUE,Long.MIN_VALUE};private int flowSlot,replaceFlow;private GpuDiagnostics diagnostics;private long flowA=Long.MIN_VALUE,flowB=Long.MIN_VALUE,synthA=Long.MIN_VALUE,synthB=Long.MIN_VALUE;
     private long lastTime=Long.MIN_VALUE,lastA=Long.MIN_VALUE,lastB=Long.MIN_VALUE,selectedTime;
     private float lastPhase=-1f,synthPhase=-1f,selectedPhase;
@@ -184,7 +184,7 @@ final class LiteInterpolator {
     }
     private static int div(int x,int d){return Math.max(1,(x+d-1)/d);}
     void reset(){clearPrepared();clearIdentity();probeSerial+=2;prevSerial=-1;prevStep=-1;current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;java.util.Arrays.fill(cacheA,Long.MIN_VALUE);java.util.Arrays.fill(cacheB,Long.MIN_VALUE);flowSlot=replaceFlow=0;skipped=dropped=0;java.util.Arrays.fill(skipReasons,0);changed=heldSelection=sameOutput=shownGenerated=false;lastRenderedOriginal=Long.MIN_VALUE;lastGap=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
-    void capture(int external,float[] matrix,long timestamp,long rawTimestamp,boolean checkIdentity){
+    void capture(int external,float[] matrix,long timestamp,long rawTimestamp,boolean checkIdentity,RgbaCapture capture){
         pollIdentity();int previous=current;
         int next=(current+1)%N;discardIdentity(next);
         if(frames==N&&stamps[next]>lastTime&&lastTime!=Long.MIN_VALUE)dropped++;
@@ -192,9 +192,18 @@ final class LiteInterpolator {
             // Retain a displayed original before its ring slot is overwritten.
             // Reuse the synthesis target, which is not the displayed texture here.
             if(shownTexture==textures[next]){
-                target(SYNTH,w,h,holdCopy);bind(holdCopy,"image",0,shownTexture);draw(holdCopy);check("retain presentation");
-                shownTexture=textures[SYNTH];synthA=synthB=Long.MIN_VALUE;synthPhase=-1f;
+                int t=textures[SYNTH];textures[SYNTH]=textures[next];textures[next]=t;
+                int f=fbos[SYNTH];fbos[SYNTH]=fbos[next];fbos[next]=f;holdExchanges++;
+                synthA=synthB=Long.MIN_VALUE;synthPhase=-1f;
             }
+            boolean normalized=rgbaInput&&java.util.Arrays.equals(matrix,SuperResolution.IDENTITY);
+            int exchanged=normalized&&capture!=null&&external!=textures[next]?capture.exchangeTexture(external,textures[next]):0;
+            if(exchanged!=0){
+                textures[next]=exchanged;GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbos[next]);
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,exchanged,0);
+                if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("FG exchanged framebuffer");
+                ringExchanges++;
+            }else if(!normalized||external!=textures[next]){
             target(next,w,h,copy);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES,external);
             // RGBA full-frame capture is an exact pixel-grid copy, with vertical flip.
             // Avoid an unnecessary bilinear footprint before motion estimation.
@@ -203,15 +212,18 @@ final class LiteInterpolator {
             try{GLES20.glUniform1i(copy.u("image"),0);GLES20.glUniformMatrix4fv(copy.u("uMatrix"),1,false,matrix,0);draw(copy);}
             finally{if(exact){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}}
             check("capture");
+            }
             current=next;stamps[current]=timestamp;rawStamps[current]=rawTimestamp;lumaStamps[current]=Long.MIN_VALUE;frames=Math.min(N,frames+1);
             if(checkIdentity&&previous>=0)submitIdentity(previous,current);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
+    // Return the currently visible source to the uploader before destroying the ring.
+    void returnSource(RgbaCapture capture){if(capture==null)return;for(int i=0;i<TOTAL;i++){int replacement=capture.returnTexture(textures[i]);if(replacement!=0){textures[i]=replacement;capture.sealSource();return;}}}
     private void discardIdentity(int i){
         if(identityQueries[i]!=0){GLES30.glDeleteQueries(1,identityQueries,i);identityQueries[i]=0;}
         equalPrevious[i]=identityPrevious[i]=FrameIdentity.UNKNOWN;
     }
-    private void clearIdentity(){for(int i=0;i<N;i++)discardIdentity(i);identityCooldown=0;}
+    private void clearIdentity(){for(int i=0;i<N;i++)discardIdentity(i);identityCooldown=identityMissRun=0;}
     private void disableIdentity(){identityFailed=true;clearIdentity();GLES20.glGetError();}
     private void pollIdentity(){
         if(identityFailed||identityProgram==null)return;
@@ -222,8 +234,8 @@ final class LiteInterpolator {
                 if(identityResult[0]==0)continue;
                 GLES30.glGetQueryObjectuiv(identityQueries[i],GLES30.GL_QUERY_RESULT,identityResult,0);check("identity result");
                 GLES30.glDeleteQueries(1,identityQueries,i);identityQueries[i]=0;
-                if(identityResult[0]==0){equalPrevious[i]=identityPrevious[i];identityCooldown=0;identityMatches++;}
-                else identityCooldown=3;
+                if(identityResult[0]==0){equalPrevious[i]=identityPrevious[i];identityCooldown=identityMissRun=0;identityMatches++;}
+                else {identityMissRun=Math.min(4,identityMissRun+1);identityCooldown=FrameIdentity.cooldown(identityMissRun);}
             }
         }catch(RuntimeException|LinkageError failure){disableIdentity();}
     }
@@ -294,7 +306,7 @@ final class LiteInterpolator {
     boolean shownGenerated(){return shownGenerated;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=" identity_status="+(identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=" ring_texture_exchanges="+ringExchanges+" hold_texture_exchanges="+holdExchanges+" identity_status="+(identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;ringExchanges=holdExchanges=identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
@@ -319,8 +331,8 @@ final class LiteInterpolator {
         // finish before the presentation deadline. The normal estimate path
         // still computes flow if identity is unproven when the frame is due.
         if(identityCooldown==0&&identityQueries[nextChoice.b]!=0&&identityPrevious[nextChoice.b]==stamps[nextChoice.a])return;
-        if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;}else{buildFlow(nextChoice.a,nextChoice.b);precomputed++;}
         if(shownTexture==textures[PREPARED])return;
+        if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;}else{buildFlow(nextChoice.a,nextChoice.b);precomputed++;}
         int cached=findFlow(nextChoice.a,nextChoice.b);if(cached<0)return;
         clearPrepared();
         try{drawSynthesis(PREPARED,nextChoice.a,nextChoice.b,nextChoice.phase,cached);preparedA=stamps[nextChoice.a];preparedB=stamps[nextChoice.b];preparedPhase=nextChoice.phase;preparedFence=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);GLES20.glFlush();if(preparedFence==0)clearPrepared();}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
