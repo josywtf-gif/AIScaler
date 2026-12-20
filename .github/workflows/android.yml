@@ -73,7 +73,7 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/TaskTransfer.java tests/TaskTransferPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
-      - name: Test 540p / 720p geometry
+      - name: Test 720p / 1080p geometry
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/UpscaleGeometry.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.UpscalePolicyTest
@@ -98,7 +98,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Replace FSR with lightweight 540p to 720p upscale, single-pass adaptive detail and color, independent Quality controls; preserve frame generation."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Optional 720p to 1080p presentation, fixed 720p game capture and frame generation, stronger independent bounded Quality filter."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

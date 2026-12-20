@@ -1,3 +1,8 @@
+## 0.9.46 — 720p to 1080p presentation
+- Keep the virtual display, DPI and frame generation at 720p. Upscale switches only the final 16:9 (or 9:16) output buffer between 720p and 1080p.
+- Preserve one presentation draw (one bilinear sample with Quality off, five with it on); bounded adaptive texture sharpening no longer loses all detail at local extrema or saturated channels. Fullscreen and color controls remain independent.
+- 1080p presentation processes more pixels than 720p; real-device FPS and heat require measurement.
+
 ## 0.9.45 — lightweight upscale
 - Optional 960×540 (or portrait equivalent) virtual display, fixed 1280×720 output. Hardware bilinear scaling and adaptive detail, saturation and color grade share one presentation draw. No dedicated spatial render targets.
 - Independent Quality Off/1–5, stronger bounded detail with contour protection; one source sample with Quality off, five with it on. Frame synthesis and fullscreen behavior unchanged. Existing enabled FSR setting migrates to the new upscale switch.

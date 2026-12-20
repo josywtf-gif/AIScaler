@@ -162,7 +162,7 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     print(label,"MAE",e,"blend",ref)
     assert e<ref,label+" failed to improve reference blend"
 
-# Exercise the exact shared production presentation shader, including the 4:3 upscale.
+# Exercise the exact shared production presentation shader, including the 3:2 upscale.
 output=program((path/"OUTPUT.frag").read_text())
 post=program((path/"POST.frag").read_text())
 ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
@@ -183,21 +183,31 @@ for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255)]:
         assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,q=q),bytes(rgb)*24*16))<=1,"flat field"
 for diagonal in (False,True):
     edge=bytes(v for y in range(12) for x in range(18) for v in ((32,32,32,255) if x<(y+3 if diagonal else 9) else (224,224,224,255)))
-    for q in (0,.2,.6,1):
-        result=render(edge,q=q)
-        assert min(result[0::4])>=31 and max(result[0::4])<=225,"no edge overshoot"
-        assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
-        if not diagonal:assert result[4*3]==32 and result[4*20]==224,"edge orientation"
+    for dw,dh in ((24,16),(27,18)):
+        for q in (0,.2,.6,1):
+            result=render(edge,dw=dw,dh=dh,q=q)
+            assert min(result[0::4])>=31 and max(result[0::4])<=225,"no edge overshoot"
+            assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
+            if not diagonal:assert result[4*3]==32 and result[4*20]==224,"edge orientation"
 # Quality levels must actually increase detail instead of just reporting new settings.
 texels=bytes(v for y in range(48) for x in range(72)
     for v in (lambda a:(a,a,a,255))(round(126+13*math.sin(x*.63)+9*math.cos(y*.79))))
-for dw,dh in ((72,48),(96,64)):
+def detail_energy(values,dw,dh):
+    return sum(abs(values[y*dw+x]-values[y*dw+x-1]) for y in range(2,dh-2) for x in range(2,dw-2))
+for dw,dh in ((72,48),(108,72)):
     levels=[render(texels,72,48,dw,dh,q=i/5)[0::4] for i in range(6)]
-    def detail_energy(values):
-        return sum(abs(values[y*dw+x]-values[y*dw+x-1]) for y in range(2,dh-2) for x in range(2,dw-2))
-    energies=[detail_energy(a) for a in levels]
+    energies=[detail_energy(a,dw,dh) for a in levels]
     print("Quality detail energy",dw,dh,energies)
-    assert all(a<b for a,b in zip(energies,energies[1:])) and energies[-1]>energies[0]*1.05,"quality should increase detail at every level"
+    assert all(a<b for a,b in zip(energies,energies[1:])) and energies[-1]>energies[0]*1.12,"quality should increase detail at every level"
+# Regression: local extrema and already saturated channels used to cancel sharpening.
+for texture_color in (False,True):
+    texels=bytes(v for y in range(24) for x in range(36)
+        for v in ((0,100+20*((x+y)%2),255,255) if texture_color else (116+20*((x+y)%2),)*3+(255,)))
+    for dw,dh in ((36,24),(54,36)):
+        levels=[render(texels,36,24,dw,dh,q=i/5)[1::4] for i in range(6)]
+        energies=[detail_energy(a,dw,dh) for a in levels]
+        print("Texture extrema",texture_color,dw,dh,energies)
+        assert all(a<b for a,b in zip(energies,energies[1:])) and energies[-1]>=energies[0]*1.20,"quality must affect local extrema and saturated textures"
 # Native passthrough and independent saturation; preserve the full RGBA image at neutral settings.
 source=bytes(v for y in range(12) for x in range(18) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,255))
 assert render(source,dw=18,dh=12)==source,"native neutral passthrough"
