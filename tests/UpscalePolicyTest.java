@@ -6,6 +6,7 @@ public final class UpscalePolicyTest {
             throw new AssertionError("exactly four profiles");
         if(!java.util.Arrays.equals(AIUpscaleConfig.LABELS,new String[]{"Ультра качество","Качество","Баланс","Производительность"}))throw new AssertionError("profile labels");
         for(String label:AIUpscaleConfig.LABELS)if(label.contains("%"))throw new AssertionError("profile percentage visible");
+        if(!AIUpscaleConfig.RCAS.contains("if(uSharp>0.)")||!AIUpscaleConfig.RCAS.contains("if(uSat==1.)"))throw new AssertionError("disabled RCAS and neutral saturation bypass");
         for(int[] screen:new int[][]{{1920,1080},{3200,1440},{1440,3200},{2560,1440},{1080,1920}}){
             int[] nativeSize=AIUpscaleConfig.size(screen[0],screen[1],420,false,50);
             long prior=(long)nativeSize[0]*nativeSize[1];

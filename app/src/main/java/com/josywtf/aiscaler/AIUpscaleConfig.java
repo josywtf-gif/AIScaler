@@ -125,6 +125,8 @@ final class AIUpscaleConfig {
         float lum(vec3 c){return .5*c.r+c.g+.5*c.b;}
         void main(){
             vec3 e=texture2D(image,vUV).rgb;
+            vec3 result=e;
+            if(uSharp>0.){
             vec3 b=texture2D(image,vUV-vec2(0.,uStep.y)).rgb;
             vec3 h=texture2D(image,vUV+vec2(0.,uStep.y)).rgb;
             vec3 d=texture2D(image,vUV-vec2(uStep.x,0.)).rgb;
@@ -137,7 +139,9 @@ final class AIUpscaleConfig {
             float bl=lum(b),dl=lum(d),el=lum(e),fl=lum(f),hl=lum(h);
             float range=max(el,max(max(bl,dl),max(fl,hl)))-min(el,min(min(bl,dl),min(fl,hl)));
             lobe*=1.-.5*clamp(abs(.25*(bl+dl+fl+hl)-el)/max(range,1e-6),0.,1.);
-            vec3 result=(e+lobe*(b+d+f+h))/(1.+4.*lobe);
+            result=(e+lobe*(b+d+f+h))/(1.+4.*lobe);
+            }
+            if(uSat==1.){gl_FragColor=vec4(clamp(result,0.,1.),1.);return;}
             float gray=dot(result,vec3(.2126,.7152,.0722));
             gl_FragColor=vec4(clamp(mix(vec3(gray),result,uSat),0.,1.),1.);
         }

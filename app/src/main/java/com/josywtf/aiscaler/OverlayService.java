@@ -109,9 +109,8 @@ public final class OverlayService extends Service {
             if(active)Ui.styleDanger(launch);
             launch.setTextSize(13);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,10),Ui.dp(this,7),Ui.dp(this,10),Ui.dp(this,7));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);content.addView(title);
             Ui.space(content,6);Ui.line(content);
-            Ui.upscaling(content);Ui.line(content);
-            Ui.generation(content);Ui.line(content);Ui.space(content,6);
-            Ui.filters(content);Ui.line(content);
+            Ui.space(content,6);TextView qualityTitle=Ui.heading(this,"НАСТРОЙКИ КАЧЕСТВА",11);qualityTitle.setTextColor(Ui.MUTED);content.addView(qualityTitle);
+            Ui.upscaling(content);Ui.filters(content);Ui.generation(content);Ui.line(content);
             Ui.stretch(content);Ui.switchSetting(content,"Статистика FPS","fpsHud");
             int panelW=Math.min(Ui.dp(this,320),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
             FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-2,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));position.setMargins(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10));scrim.addView(scroll,position);window=scrim;sheet=scroll;

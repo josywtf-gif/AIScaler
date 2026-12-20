@@ -5,6 +5,9 @@ public final class QualityPolicyTest {
     public static void main(String[] args){
         String s=AIQuality.SHADER;
         require(AIQuality.MIN==0&&AIQuality.MAX==5&&AIQuality.SLIDER_CURVE==1.0,"linear quality slider");
+        for(int i=1;i<=5;i++){require(AIQuality.saturationPercent(i)==100+i*5,"five saturation levels");require(AIQuality.saturationLevel(100+i*5)==i,"saturation round trip");}
+        require(AIQuality.saturationLevel(130)==5&&AIQuality.saturationLevel(100)==1,"legacy saturation bounds");
+        require(s.contains("if(sat==1.)return clamp(result,0.,1.);"),"neutral saturation bypass");
         require(s.contains("float k=max(0.,1.-distance2);float w=k*k;"),"positive reconstruction weights");
         require(s.contains("vec3 tensor=vec3(0.)")&&s.contains("anisotropy")&&s.contains("vec3 antialias=")&&s.contains("vec2 metric=vec2(inv2.y,inv2.x-inv2.y)"),"directional subpixel anti-aliasing");
         require(s.contains("clamp(sum/max(w,.0001),lo,hi)")&&s.contains("vec3 enhanced=sr+vec3(clamp(delta,-lower,upper))"),"local RGB bounds and common luminance offset");

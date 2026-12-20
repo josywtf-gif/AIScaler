@@ -80,7 +80,7 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setOnCheckedChangeListener((b,v)->{if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.QUALITY_ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);toggle.setOnCheckedChangeListener((b,v)->{toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(checked.getAsBoolean());};
         toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(checked.getAsBoolean());}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});return toggle;
     }
@@ -97,8 +97,58 @@ final class Ui {
         switchSetting(l,"Генерация кадров","frameMode");
     }
     static void filters(LinearLayout l){
-        slider(l,"Качество","qualityLevel",0,ImageQuality.MIN,ImageQuality.MAX,"");
-        space(l,8);slider(l,"Насыщенность","sat",100,200,"%");
+        steppedFilter(l,"Качество",ImageQuality.QUALITY_ENABLED,"qualityLevel",false);
+        steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
+    }
+    // Both filters share the same slider width, numeric column and expansion.
+    private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
+        Context c=parent.getContext();SharedPreferences p=prefs(c);
+        Switch toggle=switchSetting(parent,title,enabled);
+        LinearLayout detail=expandable(parent),row=row(c);
+        SeekBar bar=new SeekBar(c);bar.setMin(1);bar.setMax(5);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);
+        TextView value=heading(c,"",14);value.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        row.addView(bar,new LinearLayout.LayoutParams(0,-1,1));
+        row.addView(value,new LinearLayout.LayoutParams(dp(c,28),-1));
+        detail.addView(row,new LinearLayout.LayoutParams(-1,dp(c,40)));
+        Runnable sync=()->{int level=saturation?ImageQuality.saturationLevel(p):ImageQuality.qualityLevel(p);
+            if(bar.getProgress()!=level)bar.setProgress(level);value.setText(Integer.toString(level));
+            boolean on=saturation?ImageQuality.saturationEnabled(p):ImageQuality.qualityEnabled(p);
+            toggle.setChecked(on);reveal(detail,on);
+        };
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(Integer.toString(v));if(user)p.edit().putInt(key,saturation?AIQuality.saturationPercent(v):v).apply();}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
+        });
+        observe(detail,p,sync,enabled,key);
+    }
+    private static LinearLayout expandable(LinearLayout parent){
+        LinearLayout detail=col(parent.getContext());detail.setClipChildren(true);detail.setClipToPadding(true);
+        detail.setVisibility(View.GONE);detail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        parent.addView(detail,new LinearLayout.LayoutParams(-1,0));return detail;
+    }
+    private static void reveal(LinearLayout detail,boolean show){
+        if(detail.isSelected()==show)return;
+        detail.setSelected(show);ValueAnimator old=(ValueAnimator)detail.getTag();detail.setTag(null);if(old!=null)old.cancel();
+        View child=detail.getChildAt(0);int full=child.getLayoutParams().height;
+        ViewGroup.LayoutParams lp=detail.getLayoutParams();int start=Math.max(0,lp.height),end=show?full:0;
+        detail.setImportantForAccessibility(show?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(!detail.isAttachedToWindow()||!((View)detail.getParent()).isLaidOut()||!ValueAnimator.areAnimatorsEnabled()||start==end){
+            lp.height=end;detail.setLayoutParams(lp);child.setAlpha(show?1f:0f);child.setTranslationY(show?0f:-full);detail.setVisibility(show?View.VISIBLE:View.GONE);return;
+        }
+        detail.setVisibility(View.VISIBLE);ValueAnimator animator=ValueAnimator.ofInt(start,end);detail.setTag(animator);
+        animator.setDuration(170);animator.setInterpolator(EASE);
+        animator.addUpdateListener(a->{int h=(Integer)a.getAnimatedValue();lp.height=h;detail.setLayoutParams(lp);child.setTranslationY(h-full);child.setAlpha(h/(float)full);});
+        animator.addListener(new AnimatorListenerAdapter(){@Override public void onAnimationEnd(Animator a){if(detail.getTag()!=a)return;detail.setTag(null);if(!show)detail.setVisibility(View.GONE);}});
+        animator.start();
+    }
+    private static void observe(View view,SharedPreferences p,Runnable sync,String... keys){
+        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{for(String k:keys)if(k.equals(key)){sync.run();break;}};
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}
+            public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);Object tag=v.getTag();if(tag instanceof ValueAnimator)((ValueAnimator)tag).end();}
+        });sync.run();
     }
     // Stop polling immediately when this section/panel is detached.
     static void live(TextView t,Runnable refresh){
@@ -110,49 +160,47 @@ final class Ui {
     }
     static void upscaling(LinearLayout parent){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
-        LinearLayout row=row(c);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
-        row.addView(heading(c,"FSR",15));horizontalSpace(row,8);
-        LinearLayout control=row(c);control.setBackground(glass(c,false,24));control.setClipToOutline(true);
-        row.addView(control,new LinearLayout.LayoutParams(0,dp(c,48),1));
-        TextView previous=heading(c,"‹",24),selected=heading(c,"",12),next=heading(c,"›",24);
+        Switch toggle=switchSetting(parent,"FSR",AIRenderScale.ENABLED);
+        LinearLayout detail=expandable(parent),control=row(c);control.setClipChildren(true);
+        detail.addView(control,new LinearLayout.LayoutParams(-1,dp(c,40)));
+        TextView previous=heading(c,"‹",24),selected=heading(c,"",14),next=heading(c,"›",24);
         for(TextView arrow:new TextView[]{previous,next}){
             arrow.setGravity(Gravity.CENTER);arrow.setFocusable(true);
             arrow.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,bg(c,0xffffffff,20)));
+            pressMotion(arrow);
         }
         previous.setContentDescription("Предыдущий режим FSR");next.setContentDescription("Следующий режим FSR");
         selected.setGravity(Gravity.CENTER);selected.setMaxLines(2);
-        selected.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        selected.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         selected.setPadding(dp(c,2),0,dp(c,2),0);
         control.addView(previous,new LinearLayout.LayoutParams(dp(c,36),-1));
         control.addView(selected,new LinearLayout.LayoutParams(0,-1,1));
         control.addView(next,new LinearLayout.LayoutParams(dp(c,36),-1));
         java.util.function.IntSupplier index=()->{
-            if(!AIRenderScale.enabled(p))return 0;
             int mode=AIRenderScale.mode(p);
-            for(int i=0;i<AIRenderScale.MODES.length;i++)if(AIRenderScale.MODES[i]==mode)return i+1;
-            return 1;
+            for(int i=0;i<AIRenderScale.MODES.length;i++)if(AIRenderScale.MODES[i]==mode)return i;
+            return 0;
         };
-        java.util.function.IntConsumer save=i->{
-            if(i<0||i>AIRenderScale.MODES.length)return;
-            SharedPreferences.Editor edit=p.edit().putBoolean(AIRenderScale.ENABLED,i!=0);
-            if(i!=0)edit.putInt(AIRenderScale.MODE,AIRenderScale.MODES[i-1]);
-            edit.apply();
-        };
+        java.util.function.IntConsumer save=i->{if(i>=0&&i<AIRenderScale.MODES.length)p.edit().putInt(AIRenderScale.MODE,AIRenderScale.MODES[i]).apply();};
+        int[] displayed={-1};
         Runnable sync=()->{
-            int i=index.getAsInt();String value=i==0?"Выкл":AIRenderScale.LABELS[i-1];
-            selected.setText(value);selected.setTextColor(i==0?MUTED:TEXT);
+            int i=index.getAsInt(),old=displayed[0];boolean on=AIRenderScale.enabled(p);
+            String value=AIRenderScale.LABELS[i];
+            if(old!=i){
+                selected.animate().cancel();selected.setText(value);
+                boolean animate=old>=0&&on&&detail.isSelected()&&selected.isLaidOut()&&ValueAnimator.areAnimatorsEnabled();
+                selected.setTranslationX(animate?dp(c,i>old?14:-14):0f);selected.setAlpha(animate?.2f:1f);
+                if(animate)selected.animate().translationX(0f).alpha(1f).setDuration(150).setInterpolator(EASE).start();
+                displayed[0]=i;
+            }
             previous.setEnabled(i>0);previous.setAlpha(i>0?1f:.3f);
-            next.setEnabled(i<AIRenderScale.MODES.length);next.setAlpha(i<AIRenderScale.MODES.length?1f:.3f);
+            next.setEnabled(i<AIRenderScale.MODES.length-1);next.setAlpha(i<AIRenderScale.MODES.length-1?1f:.3f);
             if(android.os.Build.VERSION.SDK_INT>=30)control.setStateDescription(value);
+            toggle.setChecked(on);reveal(detail,on);
         };
         previous.setOnClickListener(v->save.accept(index.getAsInt()-1));
         next.setOnClickListener(v->save.accept(index.getAsInt()+1));
-        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if(AIRenderScale.ENABLED.equals(key)||AIRenderScale.MODE.equals(key))sync.run();};
-        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
-            public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}
-            public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}
-        });
-        sync.run();
+        observe(detail,p,sync,AIRenderScale.ENABLED,AIRenderScale.MODE);
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).putBoolean(ImageQuality.QUALITY_ENABLED,false).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }
