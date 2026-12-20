@@ -55,11 +55,8 @@ final class AIUpscaleConfig {
         uniform mat4 uMatrix,uCrop;
         uniform vec2 uSize;
         float lum(vec3 c){return .5*c.r+c.g+.5*c.b;}
-        vec3 tap(vec2 p){
-            // Clamp the reconstruction footprint to the active picture, not its black bars.
-            vec2 lo=floor(uCrop[3].xy*uSize+.5);
-            vec2 hi=floor((uCrop[3].xy+vec2(uCrop[0].x,uCrop[1].y))*uSize+.5)-1.;
-            vec2 uv=(clamp(p,max(lo,vec2(0.)),min(max(lo,hi),uSize-1.))+.5)/uSize;
+        vec3 tap(float x,float y){
+            vec2 uv=vec2(x,y);
             return texture2D(image,(uMatrix*vec4(uv,0.,1.)).xy).rgb;
         }
         void edge(inout vec2 dir,inout float len,float w,float a,float b,float c,float d,float e){
@@ -78,15 +75,23 @@ final class AIUpscaleConfig {
         void main(){
             vec2 pos=(uCrop*vec4(vUV,0.,1.)).xy*uSize-.5;
             vec2 fp=floor(pos),p=pos-fp;
-            vec3 b=tap(fp+vec2(0.,-1.)),c=tap(fp+vec2(1.,-1.));
-            vec3 e=tap(fp+vec2(-1.,0.)),f=tap(fp),g=tap(fp+vec2(1.,0.)),h=tap(fp+vec2(2.,0.));
-            vec3 i=tap(fp+vec2(-1.,1.)),j=tap(fp+vec2(0.,1.)),k=tap(fp+vec2(1.,1.)),l=tap(fp+vec2(2.,1.));
-            vec3 n=tap(fp+vec2(0.,2.)),o=tap(fp+vec2(1.,2.));
+            // Four distinct columns and rows cover all twelve reconstruction taps.
+            vec2 cropLo=floor(uCrop[3].xy*uSize+.5);
+            vec2 cropHi=floor((uCrop[3].xy+vec2(uCrop[0].x,uCrop[1].y))*uSize+.5)-1.;
+            cropHi=min(max(cropLo,cropHi),uSize-1.);cropLo=max(cropLo,vec2(0.));
+            const vec4 offsets=vec4(-1.,0.,1.,2.);
+            vec4 x=(clamp(fp.x+offsets,cropLo.x,cropHi.x)+.5)/uSize.x;
+            vec4 y=(clamp(fp.y+offsets,cropLo.y,cropHi.y)+.5)/uSize.y;
+            vec3 b=tap(x.y,y.x),c=tap(x.z,y.x);
+            vec3 e=tap(x.x,y.y),f=tap(x.y,y.y),g=tap(x.z,y.y),h=tap(x.w,y.y);
+            vec3 i=tap(x.x,y.z),j=tap(x.y,y.z),k=tap(x.z,y.z),l=tap(x.w,y.z);
+            vec3 n=tap(x.y,y.w),o=tap(x.z,y.w);
+            float lf=lum(f),lg=lum(g),lj=lum(j),lk=lum(k);
             vec2 dir=vec2(0.);float len=0.;
-            edge(dir,len,(1.-p.x)*(1.-p.y),lum(b),lum(e),lum(f),lum(g),lum(j));
-            edge(dir,len,p.x*(1.-p.y),lum(c),lum(f),lum(g),lum(h),lum(k));
-            edge(dir,len,(1.-p.x)*p.y,lum(f),lum(i),lum(j),lum(k),lum(n));
-            edge(dir,len,p.x*p.y,lum(g),lum(j),lum(k),lum(l),lum(o));
+            edge(dir,len,(1.-p.x)*(1.-p.y),lum(b),lum(e),lf,lg,lj);
+            edge(dir,len,p.x*(1.-p.y),lum(c),lf,lg,lum(h),lk);
+            edge(dir,len,(1.-p.x)*p.y,lf,lum(i),lj,lk,lum(n));
+            edge(dir,len,p.x*p.y,lg,lj,lk,lum(l),lum(o));
             float d2=dot(dir,dir);dir=d2<1./32768.?vec2(1.,0.):dir*inversesqrt(d2);
             len*=.5;len*=len;
             float stretch=1./max(abs(dir.x),abs(dir.y));

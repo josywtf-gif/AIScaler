@@ -101,7 +101,7 @@ public final class GamePlayerActivity extends Activity {
         });
         immersive();
         Ui.prefs(this).registerOnSharedPreferenceChangeListener(settings);Shizuku.addBinderDeadListener(dead);
-        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(13);
+        args=new Shizuku.UserServiceArgs(new ComponentName(this,GameDisplayService.class)).processNameSuffix("game_display").daemon(false).debuggable(false).version(14);
         try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
     private void updateSessionLog(){
@@ -136,10 +136,11 @@ public final class GamePlayerActivity extends Activity {
         final IGameDisplay service=remote;if(service==null||worker.isShutdown()||resizing)return;
         final boolean logGpu=sessionLog!=null;
         thermalPending=true;worker.execute(()->{
-            String value;try{value=service.cpuTemperature();}catch(Exception e){value="";}
-            final String result=value==null?"":value;
-            String gpu="gpu_temp_c=unavailable gpu_freq_hz=unavailable gpu_busy_pct=unavailable";if(logGpu)try{String stats=service.gpuStats();if(stats!=null&&!stats.isEmpty())gpu=stats;}catch(Exception ignored){}
-            final String gpuStats=gpu;
+            String[] sample=null;
+            try{sample=logGpu?service.temperatures():new String[]{service.cpuTemperature()};}catch(Exception ignored){}
+            final String result=sample!=null&&sample.length>0&&sample[0]!=null?sample[0]:"";
+            final String gpuStats=sample!=null&&sample.length>1&&sample[1]!=null?sample[1]:
+                "gpu_temp_c=unavailable gpu_freq_hz=unavailable gpu_busy_pct=unavailable";
             main.post(()->{thermalPending=false;if(closed||failed||exiting)return;cpuTemp=result;if(sessionLog!=null)sessionLog.event("cpu_temp_c="+(cpuTemp.isEmpty()?"unavailable":cpuTemp)+" battery_pct="+batteryPct+" battery_temp_deci_c="+batteryTemp+" "+gpuStats);updateFpsText();});
         });
     }
@@ -188,7 +189,8 @@ public final class GamePlayerActivity extends Activity {
         android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         int[] next=AIRenderScale.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels),Ui.prefs(this),directOutput);
-        if(renderer!=null&&(next[0]!=sourceWidth||next[1]!=sourceHeight||next[2]!=sourceDensity)){
+        if(renderer!=null&&next[0]==sourceWidth&&next[1]==sourceHeight)sourceDensity=next[2];
+        if(renderer!=null&&(next[0]!=sourceWidth||next[1]!=sourceHeight)){
             resizing=true;final Surface previous=inputSurface;
             gl.queueEvent(()->{
                 try{
@@ -248,11 +250,12 @@ public final class GamePlayerActivity extends Activity {
         int[] next=AIRenderScale.size(outputWidth,outputHeight,scaledDensity(metrics.densityDpi,metrics.widthPixels,metrics.heightPixels),Ui.prefs(this),directOutput);
         if(directOutput&&(directBufferW!=next[0]||directBufferH!=next[1])){directView.getHolder().setFixedSize(next[0],next[1]);return;}
         final Surface surface=inputSurface;final boolean replace=surface!=attachedSurface;
+        boolean resizeCapture=renderer!=null&&(replace||next[0]!=sourceWidth||next[1]!=sourceHeight);
         if(!replace&&next[0]==sourceWidth&&next[1]==sourceHeight&&next[2]==sourceDensity)return;
         cancelTouch();resizing=true;final IGameDisplay service=remote;
         Runnable resizeWork=()->{
             final Surface resizedSurface;
-            try{resizedSurface=renderer!=null?renderer.prepareResize(next[0],next[1]):surface;}catch(RuntimeException e){main.post(()->{resizing=false;showError("Изменение GPU-поверхности: "+e);});return;}
+            try{resizedSurface=resizeCapture?renderer.prepareResize(next[0],next[1]):surface;}catch(RuntimeException e){main.post(()->{resizing=false;showError("Изменение GPU-поверхности: "+e);});return;}
             main.post(()->{
                 if(closed||exiting||failed||worker.isShutdown())return;
                 if(inputSurface!=surface&&inputSurface!=resizedSurface){resizing=false;scheduleGeometry();return;}
@@ -261,7 +264,7 @@ public final class GamePlayerActivity extends Activity {
                 final boolean replaceTarget=replace||resizedSurface!=attachedSurface;
                 worker.execute(()->{
                     String response;
-                    try{response=service.reconfigure(resizedSurface,next[0],next[1],next[2],replaceTarget);}catch(Exception e){response="ERROR|"+e.getClass().getSimpleName();}
+                    try{response=service.reconfigure(replaceTarget?resizedSurface:null,next[0],next[1],next[2],replaceTarget);}catch(Exception e){response="ERROR|"+e.getClass().getSimpleName();}
                     final String result=response;
                     main.post(()->{
                         if(closed||exiting||failed)return;resizing=false;
@@ -270,12 +273,12 @@ public final class GamePlayerActivity extends Activity {
                             showError(result==null?"Пустой ответ":result.replace("ERROR|",""));return;
                         }
                         sourceWidth=next[0];sourceHeight=next[1];sourceDensity=next[2];attachedSurface=resizedSurface;readVerifiedSize(result,1);updateFpsText();
-                        if(renderer!=null)gl.queueEvent(renderer::completeResize);if(sessionLog!=null)sessionLog.event("display resize "+sourceWidth+"x"+sourceHeight+" dpi="+sourceDensity);scheduleGeometry();
+                        if(resizeCapture)gl.queueEvent(renderer::completeResize);if(sessionLog!=null)sessionLog.event("display resize "+sourceWidth+"x"+sourceHeight+" dpi="+sourceDensity);scheduleGeometry();
                     });
                 });
             });
         };
-        if(gl!=null)gl.queueEvent(resizeWork);else resizeWork.run();
+        if(resizeCapture)gl.queueEvent(resizeWork);else resizeWork.run();
     }
     private boolean touch(MotionEvent original){
         IGameDisplay service=remote;if(!opened||!inputReady||resizing||service==null)return true;
@@ -306,7 +309,7 @@ public final class GamePlayerActivity extends Activity {
         if(closed||exiting)return;exiting=true;if(gl!=null&&renderer!=null)gl.queueEvent(renderer::pauseGeneration);Choreographer.getInstance().removeFrameCallback(pulse);updateHud();cancelTouch();inputReady=false;main.removeCallbacks(timeout);if(hud!=null)hud.setText("Закрытие игры…");
         final IGameDisplay s=remote;
         if(s==null||worker.isShutdown()){finish();return;}
-        worker.execute(()->{String error=null;try{s.close();}catch(Exception e){error="Не удалось закрыть игру: "+e.getMessage();}final String result=error;runOnUiThread(()->{if(!closed){if(result!=null){SessionErrors.record(this,result);Toast.makeText(this,result,Toast.LENGTH_LONG).show();}finish();}});});
+        worker.execute(()->{String error=null;try{s.close();}catch(Exception e){error="Не удалось закрыть игру: "+e.getMessage();}final String result=error;runOnUiThread(()->{if(!closed){if(result==null&&remote==s)remote=null;if(result!=null){SessionErrors.record(this,result);Toast.makeText(this,result,Toast.LENGTH_LONG).show();}finish();}});});
     }
     @Override protected void onStop(){super.onStop();stopped=true;if(!isFinishing()){main.removeCallbacks(backgroundExit);main.postDelayed(backgroundExit,5000);}}
     @Override protected void onDestroy(){

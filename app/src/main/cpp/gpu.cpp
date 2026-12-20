@@ -11,39 +11,73 @@ static bool ext(const char* list,const char* name){
 }
 template<class T> static T proc(const char* name){return reinterpret_cast<T>(eglGetProcAddress(name));}
 #define JNI(name) Java_com_josywtf_aiscaler_GpuNative_##name
-extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jint target,jint w,jint h){
-    if(!object||target<=0||w<=0||h<=0)return JNI_FALSE;
-    EGLDisplay d=eglGetCurrentDisplay();if(d==EGL_NO_DISPLAY)return JNI_FALSE;
+// Each AsyncRgbaUpload has its own thread and dedicated ES3 context.
+// Cache storage by HardwareBuffer ID, never by a recycled Java/native pointer.
+static constexpr unsigned IMPORTS=6;
+static thread_local EGLDisplay display=EGL_NO_DISPLAY;
+static thread_local EGLImageKHR images[IMPORTS]{};
+static thread_local jlong ids[IMPORTS]{};
+static thread_local unsigned cursor;
+static thread_local GLuint src,fb[2];
+static thread_local PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client;
+static thread_local PFNEGLCREATEIMAGEKHRPROC createImage;
+static thread_local PFNEGLDESTROYIMAGEKHRPROC destroyImage;
+static thread_local PFNGLEGLIMAGETARGETTEXTURE2DOESPROC bindImage;
+
+extern "C" JNIEXPORT void JNICALL JNI(releaseImports)(JNIEnv*,jclass){
+    if(display==EGL_NO_DISPLAY)return;
+    if(eglGetCurrentDisplay()==display){
+        glDeleteFramebuffers(2,fb);glDeleteTextures(1,&src);
+    }
+    for(auto& image:images)if(image!=EGL_NO_IMAGE_KHR){
+        destroyImage(display,image);image=EGL_NO_IMAGE_KHR;
+    }
+    src=fb[0]=fb[1]=0;display=EGL_NO_DISPLAY;
+}
+static bool initImports(){
+    EGLDisplay d=eglGetCurrentDisplay();if(d==EGL_NO_DISPLAY)return false;
     const char* e=eglQueryString(d,EGL_EXTENSIONS);
-    if(!ext(e,"EGL_ANDROID_get_native_client_buffer")||!ext(e,"EGL_ANDROID_image_native_buffer"))return JNI_FALSE;
-    auto client=proc<PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC>("eglGetNativeClientBufferANDROID");
-    auto create=proc<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
-    auto destroy=proc<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
-    auto bind=proc<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>("glEGLImageTargetTexture2DOES");
-    if(!client||!create||!destroy||!bind)return JNI_FALSE;
-    AHardwareBuffer* buffer=AHardwareBuffer_fromHardwareBuffer(env,object);if(!buffer)return JNI_FALSE;
-    AHardwareBuffer_Desc desc{};AHardwareBuffer_describe(buffer,&desc);
-    if(desc.width!=(uint32_t)w||desc.height!=(uint32_t)h||desc.layers!=1||desc.format!=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)return JNI_FALSE;
-    if(!(desc.usage&AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE))return JNI_FALSE;
-    EGLClientBuffer cb=client(buffer);if(!cb)return JNI_FALSE;
-    EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
-    EGLImageKHR image=create(d,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,cb,attrs);
-    if(image==EGL_NO_IMAGE_KHR)return JNI_FALSE;
-    GLint read=0,draw=0,texture=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture);
-    GLuint src=0,fb[2]={};glGenTextures(1,&src);glBindTexture(GL_TEXTURE_2D,src);
+    if(!ext(e,"EGL_ANDROID_get_native_client_buffer")||!ext(e,"EGL_ANDROID_image_native_buffer"))return false;
+    client=proc<PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC>("eglGetNativeClientBufferANDROID");
+    createImage=proc<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
+    destroyImage=proc<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
+    bindImage=proc<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>("glEGLImageTargetTexture2DOES");
+    if(!client||!createImage||!destroyImage||!bindImage)return false;
+    display=d;
+    glGenFramebuffers(2,fb);glGenTextures(1,&src);glBindTexture(GL_TEXTURE_2D,src);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-    bind(GL_TEXTURE_2D,image);
+    glBindTexture(GL_TEXTURE_2D,0);
+    return src&&fb[0]&&fb[1]&&glGetError()==GL_NO_ERROR;
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong id,jint target,jint w,jint h){
+    if(!object||target<=0||w<=0||h<=0)return JNI_FALSE;
+    if(display==EGL_NO_DISPLAY&&!initImports())return JNI_FALSE;
+    EGLImageKHR image=EGL_NO_IMAGE_KHR;
+    for(unsigned i=0;i<IMPORTS;i++)if(images[i]&&ids[i]==id){image=images[i];break;}
+    if(!image){
+        AHardwareBuffer* buffer=AHardwareBuffer_fromHardwareBuffer(env,object);if(!buffer)return JNI_FALSE;
+        AHardwareBuffer_Desc desc{};AHardwareBuffer_describe(buffer,&desc);
+        if(desc.width!=(uint32_t)w||desc.height!=(uint32_t)h||desc.layers!=1||desc.format!=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)return JNI_FALSE;
+        if(!(desc.usage&AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE))return JNI_FALSE;
+        EGLClientBuffer cb=client(buffer);if(!cb)return JNI_FALSE;
+        const EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
+        image=createImage(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,cb,attrs);
+        if(!image)return JNI_FALSE;
+        if(images[cursor])destroyImage(display,images[cursor]);
+        images[cursor]=image;ids[cursor]=id;cursor=(cursor+1)%IMPORTS;
+    }
+    // Rebind after every acquire fence. The blit keeps playout independent
+    // of the producer queue; Image.close still waits for the upload fence.
+    glBindTexture(GL_TEXTURE_2D,src);bindImage(GL_TEXTURE_2D,image);
     bool ok=glGetError()==GL_NO_ERROR;
     if(ok){
-        glGenFramebuffers(2,fb);
         glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,src,0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,(GLuint)target,0);
         ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-        if(ok){glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);ok=glGetError()==GL_NO_ERROR;}
+        if(ok){glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);ok=glGetError()==GL_NO_ERROR;}
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindTexture(GL_TEXTURE_2D,texture);
-    if(fb[0]||fb[1])glDeleteFramebuffers(2,fb);if(src)glDeleteTextures(1,&src);destroy(d,image);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);
     if(!ok){glFinish();while(glGetError()!=GL_NO_ERROR){}}
     return ok?JNI_TRUE:JNI_FALSE;
 }

@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 def keyFile = rootProject.file('signing/dev.jks')
 keyFile.bytes = java.util.Base64.mimeDecoder.decode(rootProject.file('signing/dev.jks.b64').text)
-def ciVersion = providers.gradleProperty('buildNumber').getOrElse('1').toInteger()
+def ciVersion = providers.gradleProperty('buildNumber').getOrElse('119').toInteger()
 android {
     buildFeatures { aidl true; buildConfig true }
     namespace 'com.josywtf.aiscaler'
@@ -13,7 +13,7 @@ android {
         minSdk 29
         targetSdk 34
         versionCode = ciVersion
-        versionName '0.9.40'
+        versionName '0.9.41'
     }
     signingConfigs {
         fixedDebug {

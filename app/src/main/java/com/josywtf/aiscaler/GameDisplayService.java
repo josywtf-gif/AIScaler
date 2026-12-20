@@ -15,7 +15,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     private VirtualDisplay display;
     private Surface target;
     private TaskTransfer.Task captured;
-    private int displayId=-1;
+    private int displayId=-1,configuredWidth,configuredHeight,configuredDensity;
     private Object input;
     private Method inject;
     private Method setDisplay;
@@ -53,6 +53,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             if(displayId<=0)throw new IllegalStateException("Invalid virtual display");
             String actual=verifiedSize(width,height);
             if(!actual.equals(width+"x"+height))throw new IllegalStateException("Геометрия игрового дисплея: "+actual+", ожидалось "+width+"x"+height);
+            configuredWidth=width;configuredHeight=height;configuredDensity=density;
             prepareInput();
             if(inject==null)throw new IllegalStateException("Перенаправление управления недоступно");
             Intent launcher=shell.getPackageManager().getLaunchIntentForPackage(task.pkg);
@@ -62,7 +63,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             TaskTransfer.stop(task);
             TaskTransfer.launch(task,launcher.getComponent().flattenToString(),displayId);
             return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+verifiedSize(width,height)+"|"+(inject!=null?"INPUT":"VIEW");
-        }catch(Exception e){release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
+        }catch(Exception e){if(surface!=null&&target!=surface)surface.release();release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
     }
     private static boolean validSize(int width,int height,int density){
@@ -71,10 +72,13 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     @Override public synchronized String reconfigure(Surface surface,int width,int height,int density,boolean replaceSurface){
         check();long token=Binder.clearCallingIdentity();boolean retained=false;
         try{
-            if(display==null||displayId<=0||!validSize(width,height,density)||surface==null||!surface.isValid())throw new IllegalStateException("Нет действующего игрового экрана");
+            if(display==null||displayId<=0||!validSize(width,height,density)||target==null||(replaceSurface?(surface==null||!surface.isValid()):!target.isValid()))throw new IllegalStateException("Нет действующего игрового экрана");
             // Keep the display active on its previous consumer until the new logical geometry is published.
             // Switching to a differently sized ImageReader before resize can strand the producer.
-            display.resize(width,height,density);
+            if(width!=configuredWidth||height!=configuredHeight||density!=configuredDensity){
+                display.resize(width,height,density);
+                configuredWidth=width;configuredHeight=height;configuredDensity=density;
+            }
             String actual=verifiedSize(width,height);
             if(!actual.equals(width+"x"+height))throw new IllegalStateException("Геометрия игрового дисплея: "+actual+", ожидалось "+width+"x"+height);
             if(replaceSurface){display.setSurface(surface);Surface old=target;target=surface;retained=true;if(old!=null)old.release();}
@@ -94,6 +98,11 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     }
     @Override public String cpuTemperature(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.cpu();}finally{Binder.restoreCallingIdentity(token);}}
     @Override public String gpuStats(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.gpu();}finally{Binder.restoreCallingIdentity(token);}}
+    @Override public String[] temperatures(){
+        check();long token=Binder.clearCallingIdentity();
+        try{return new String[]{DeviceThermals.cpu(),DeviceThermals.gpu()};}
+        finally{Binder.restoreCallingIdentity(token);}
+    }
     private void prepareInput(){
         input=null;inject=null;setDisplay=null;
         try{

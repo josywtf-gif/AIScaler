@@ -22,6 +22,7 @@ final class RgbaCapture implements AutoCloseable {
     private volatile AsyncRgbaUpload async;private boolean syncFresh;private String importCaps="not_checked";
     private final Object mailbox=new Object();private Image ready;private long readyAt;private boolean closed;
     private int acquired,replaced,acquireErrors;private int geometryDrops;private long workerAcquireMax,mailboxAgeMax;private volatile long uploadedArrival;private long previousPts=Long.MIN_VALUE,previousArrival,workerPtsGapMax,workerArrivalGapMax;private volatile String hardwareBufferInfo="unchecked";
+    private static final java.time.Duration FENCE_WAIT=java.time.Duration.ofMillis(4);
     private static final int UNPACK_ROW_LENGTH=0x0CF2;
     private final Object statsLock=new Object();private volatile boolean rowLengthSupported;private int rowStride,directRows,packedRows,uploads;private long acquireMax,packMax,uploadMax;private boolean hardwareDisabled;private int hardwareImports,hardwareFallbacks,hardwareFenceTimeouts;private long hardwareImportMax,hardwareFenceWaitMax;private volatile String hardwarePath="not_attempted";
 
@@ -87,7 +88,7 @@ final class RgbaCapture implements AutoCloseable {
             if(android.os.Build.VERSION.SDK_INT>=33){
                 long fenceStart=System.nanoTime();
                 try(android.hardware.SyncFence fence=image.getFence()){
-                    readyForGpu=!fence.isValid()||fence.await(java.time.Duration.ofMillis(4));
+                    readyForGpu=!fence.isValid()||fence.await(FENCE_WAIT);
                     if(!readyForGpu){synchronized(statsLock){hardwareFenceTimeouts++;}return Long.MIN_VALUE;}
                 }catch(java.io.IOException|RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="fence_unavailable";}
                 finally{synchronized(statsLock){hardwareFenceWaitMax=Math.max(hardwareFenceWaitMax,System.nanoTime()-fenceStart);}}
@@ -95,13 +96,13 @@ final class RgbaCapture implements AutoCloseable {
             if(retained!=null&&!hardwareDisabled&&android.os.Build.VERSION.SDK_INT>=33&&GpuNative.AVAILABLE){
                 if(readyForGpu){long importStart=System.nanoTime();
                     try(android.hardware.HardwareBuffer buffer=image.getHardwareBuffer()){
-                        if(buffer!=null&&GpuNative.copyBuffer(buffer,tex,width,height)){
+                        if(buffer!=null&&GpuNative.copyBuffer(buffer,buffer.getId(),tex,width,height)){
                             // Keep the producer Image acquired until the GPU copy fence signals.
                             retained[0]=image;setTransform(image,transform);hardwarePath="gpu_import_blit";
                             synchronized(statsLock){hardwareImports++;hardwareImportMax=Math.max(hardwareImportMax,System.nanoTime()-importStart);}
                             return image.getTimestamp();
                         }
-                        hardwareDisabled=true;hardwarePath="import_unsupported";
+                        GpuNative.releaseImports();hardwareDisabled=true;hardwarePath="import_unsupported";
                     }catch(RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="import_exception";if(retained[0]==image){GLES20.glFinish();retained[0]=null;}}
                 }
                 synchronized(statsLock){hardwareFallbacks++;}
