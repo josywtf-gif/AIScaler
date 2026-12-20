@@ -119,6 +119,9 @@ assert any((small_mid[i+3]&7)==7 for i in region),"valid slow motion retains ful
 ta,tb=texture(w,h,a),texture(w,h,a)
 assert err(synth(constant_flow(0,255),constant_flow(0,255),.5),a)<.1,"static frame stability"
 ta,tb=texture(w,h,a),texture(w,h,b)
+# Clipped search vectors must not create displaced strips.
+clipped=synth(constant_flow(30,255),constant_flow(-30,255),.5)
+assert err(clipped,b)<.1,"search-limit vectors should fall back to one source"
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
 lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
@@ -167,6 +170,21 @@ def fsr_shader(name):
     return body.replace("#extension GL_OES_EGL_image_external : require","").replace("samplerExternalOES","sampler2D")
 easu,rcas=program(fsr_shader("EASU")),program(fsr_shader("RCAS"))
 ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+# Production color grades must be neutral when disabled and remain distinct,
+# pointwise, bounded and consistent through both FSR output routes.
+post=program((path/"POST.frag").read_text())
+post_easu=program((path/"POST_EASU.frag").read_text())
+post_rcas=program((path/"POST_RCAS.frag").read_text())
+color=bytes((74,128,180,255))*16*12
+src=texture(16,12,color);grades=set()
+for preset in range(6):
+    out=read(draw(post,16,12,{"image":src},(0,0),floats={"uPost":preset}),16,12)
+    if preset==0:assert out==color,"disabled grade is not identity"
+    else:grades.add(out[:3])
+    direct=read(draw(post_easu,16,12,{"image":src},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":ident},floats={"uPost":preset}),16,12)
+    final=read(draw(post_rcas,16,12,{"image":src},(1/16,1/12),floats={"uSharp":0,"uSat":1,"uPost":preset}),16,12)
+    assert max(abs(a-b) for a,b in zip(out,direct))<=1 and max(abs(a-b) for a,b in zip(out,final))<=1,"postprocessing output paths disagree"
+assert len(grades)==5,"presets must be distinct"
 def upscale(pixels,sharp=0.6):
     t=texture(16,12,pixels)
     scaled=draw(easu,24,18,{"image":t},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":ident})

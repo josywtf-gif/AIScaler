@@ -26,11 +26,11 @@ final class AIUpscaler {
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     static final String EASU=AIUpscaleConfig.EASU, RCAS=AIUpscaleConfig.RCAS;
     private static final class Pass{
-        final int id,pos,uv,image,matrix,crop,size,step,sharp,sat;
+        final int id,pos,uv,image,matrix,crop,size,step,sharp,sat,post;
         Pass(String fragment){
             id=GameRenderer.link(V,fragment);
             pos=GLES20.glGetAttribLocation(id,"aPos");uv=GLES20.glGetAttribLocation(id,"aUV");
-            image=u("image");matrix=u("uMatrix");crop=u("uCrop");size=u("uSize");step=u("uStep");sharp=u("uSharp");sat=u("uSat");
+            image=u("image");matrix=u("uMatrix");crop=u("uCrop");size=u("uSize");step=u("uStep");sharp=u("uSharp");sat=u("uSat");post=u("uPost");
         }
         int u(String name){return GLES20.glGetUniformLocation(id,name);}
         void delete(){GLES20.glDeleteProgram(id);}
@@ -43,7 +43,7 @@ final class AIUpscaler {
     private int cachedSw,cachedSh,cachedTarget;
     private boolean cachedHasMatrix;
     private final float[] cachedCrop=new float[16],cachedMatrix=new float[16];
-    private float cachedSharp,cachedSat;
+    private float cachedSharp,cachedSat;private int cachedGrade;
     private long maxSubmit;private GpuDiagnostics diagnostics;
     void diagnostics(GpuDiagnostics value){diagnostics=value;}
     private String failure;private boolean failureReported;
@@ -87,22 +87,22 @@ final class AIUpscaler {
     }
     // Same path for original OES/RGBA frames and interpolated GL_TEXTURE_2D frames.
     boolean render(int input,int target,int sw,int sh,float[] matrix,float[] crop,float sharp,float saturation,int x,int y,int width,int height){
-        return render(input,target,sw,sh,matrix,crop,sharp,saturation,x,y,width,height,false);
+        return render(input,target,sw,sh,matrix,crop,sharp,saturation,0,x,y,width,height,false);
     }
-    boolean render(int input,int target,int sw,int sh,float[] matrix,float[] crop,float sharp,float saturation,int x,int y,int width,int height,boolean held){
+    boolean render(int input,int target,int sw,int sh,float[] matrix,float[] crop,float sharp,float saturation,int grade,int x,int y,int width,int height,boolean held){
         if(failure!=null||width<=0||height<=0)return false;
         long start=System.nanoTime();
         try{
             boolean oes=target==GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
             Pass easu;
-            if(oes){if(external==null)external=new Pass(EASU);easu=external;}
-            else{if(internal==null)internal=new Pass(RgbaCapture.sampler2D(EASU));easu=internal;}
+            if(oes){if(external==null)external=new Pass(PostProcess.easu(EASU));easu=external;}
+            else{if(internal==null)internal=new Pass(PostProcess.easu(RgbaCapture.sampler2D(EASU)));easu=internal;}
             float strength=Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp));
             // Neutral RCAS is an identity copy. Write moving frames straight to the viewport.
             boolean direct=strength==0f&&saturation==1f&&!held;
             if(direct)invalidate();
             else{
-                if(rcas==null)rcas=new Pass(RCAS);
+                if(rcas==null)rcas=new Pass(PostProcess.rcas(RCAS));
                 allocate(width,height);
             }
             // The caller guarantees identical RGB content or a retained source.
@@ -121,7 +121,7 @@ final class AIUpscaler {
                 // actual pixel grid for EASU, rather than sampling between source texels.
                 int gridW=sw,gridH=sh;
                 if(!oes&&matrix!=null){gridW=Math.max(1,Math.round(sw*Math.abs(matrix[0])));gridH=Math.max(1,Math.round(sh*Math.abs(matrix[5])));}
-                GLES20.glUniform2f(easu.size,gridW,gridH);
+                GLES20.glUniform2f(easu.size,gridW,gridH);GLES20.glUniform1f(easu.post,direct?grade:0);
                 int query=diagnostics==null?0:diagnostics.beginPass(7);try{draw(easu);}finally{if(query!=0)diagnostics.endPass();}
                 easuPasses++;
                 if(direct){
@@ -139,15 +139,15 @@ final class AIUpscaler {
                 catch(RuntimeException e){freeCache();cacheUnavailable=true;GLES20.glGetError();}
             }
             held=cacheFinal&&!cacheUnavailable;
-            if(!held||!finalValid||cachedSharp!=strength||cachedSat!=saturation){
+            if(!held||!finalValid||cachedSharp!=strength||cachedSat!=saturation||cachedGrade!=grade){
                 // Only consecutive identical presentations need the final image.
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,held?cacheFbo:0);
                 GLES20.glViewport(held?0:x,held?0:y,width,height);
                 GLES20.glUseProgram(rcas.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);
                 GLES20.glUniform1i(rcas.image,0);GLES20.glUniform2f(rcas.step,1f/width,1f/height);
-                GLES20.glUniform1f(rcas.sharp,strength);GLES20.glUniform1f(rcas.sat,saturation);
+                GLES20.glUniform1f(rcas.sharp,strength);GLES20.glUniform1f(rcas.sat,saturation);GLES20.glUniform1f(rcas.post,grade);
                 int query=diagnostics==null?0:diagnostics.beginPass(8);try{draw(rcas);}finally{if(query!=0)diagnostics.endPass();}
-                rcasPasses++;finalValid=held;cachedSharp=strength;cachedSat=saturation;
+                rcasPasses++;finalValid=held;cachedSharp=strength;cachedSat=saturation;cachedGrade=grade;
             }else cacheHits++;
             if(held){
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);

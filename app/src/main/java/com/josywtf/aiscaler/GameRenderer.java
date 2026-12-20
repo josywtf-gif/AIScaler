@@ -30,7 +30,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private RgbaCapture newRgbaCapture(int w,int h){return new RgbaCapture(w,h,true,this::rgbaAvailable);}
     private int inputTexture(){return rgbaInput&&rgbaCapture!=null?rgbaCapture.sourceTexture(tex):tex;}
     private boolean fsrActive,stagingAllocated;
-    private int program,tex,imageUniform,position,uv,transform,cropUniform,quality,sat,step;private final AIUpscaler upscaler=new AIUpscaler();
+    private int program,tex,imageUniform,position,uv,transform,cropUniform,quality,sat,step,post;private final AIUpscaler upscaler=new AIUpscaler();
     private final long[] drawFences=new long[8],drawFenceTimes=new long[8];private int drawFenceSamples,drawFenceDropped;private long drawFenceMax;private final long[] drawFenceObserved=new long[256];private int drawFenceObservedCount,diagnosticFrame;
     private long observedPercentile(double p){int n=Math.min(drawFenceObservedCount,drawFenceObserved.length);if(n==0)return 0;long[] a=java.util.Arrays.copyOf(drawFenceObserved,n);java.util.Arrays.sort(a);return a[(int)Math.ceil(p*n)-1]/1000;}
     private void pollDrawFences(boolean add){if(!es3)return;int free=-1;for(int i=0;i<drawFences.length;i++){long f=drawFences[i];if(f==0){if(free<0)free=i;continue;}int status=GLES30.glClientWaitSync(f,0,0);if(status==GLES30.GL_ALREADY_SIGNALED||status==GLES30.GL_CONDITION_SATISFIED||status==GLES30.GL_WAIT_FAILED){if(status!=GLES30.GL_WAIT_FAILED){drawFenceSamples++;long age=System.nanoTime()-drawFenceTimes[i];drawFenceMax=Math.max(drawFenceMax,age);drawFenceObserved[drawFenceObservedCount++%drawFenceObserved.length]=age;}else drawFenceDropped++;GLES30.glDeleteSync(f);drawFences[i]=0;if(free<0)free=i;}}if(add){if(free<0)drawFenceDropped++;else{drawFenceTimes[free]=System.nanoTime();drawFences[free]=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);if(drawFences[free]==0)drawFenceDropped++;}}}
@@ -82,9 +82,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
         try{
             release();resizing=false;valid=false;first=false;generationFault=false;resetTiming();
-            String glVersion=GLES20.glGetString(GLES20.GL_VERSION);es3=glVersion!=null&&glVersion.startsWith("OpenGL ES 3");event("gl_version="+glVersion);program=link(VERTEX,rgbaInput?RgbaCapture.sampler2D(FRAGMENT):FRAGMENT);
+            String glVersion=GLES20.glGetString(GLES20.GL_VERSION);es3=glVersion!=null&&glVersion.startsWith("OpenGL ES 3");event("gl_version="+glVersion);program=link(VERTEX,PostProcess.quality(rgbaInput?RgbaCapture.sampler2D(FRAGMENT):FRAGMENT));
             int[] bits=new int[4];GLES20.glGetIntegerv(GLES20.GL_RED_BITS,bits,0);GLES20.glGetIntegerv(GLES20.GL_GREEN_BITS,bits,1);GLES20.glGetIntegerv(GLES20.GL_BLUE_BITS,bits,2);GLES20.glGetIntegerv(GLES20.GL_ALPHA_BITS,bits,3);event("egl rgba="+java.util.Arrays.toString(bits)+" renderer="+GLES20.glGetString(GLES20.GL_RENDERER));
-            imageUniform=uniform("image");position=GLES20.glGetAttribLocation(program,"aPos");uv=GLES20.glGetAttribLocation(program,"aUV");transform=uniform("uMatrix");cropUniform=uniform("uCrop");quality=uniform("uQuality");sat=uniform("uSat");step=uniform("uStep");
+            imageUniform=uniform("image");position=GLES20.glGetAttribLocation(program,"aPos");uv=GLES20.glGetAttribLocation(program,"aUV");transform=uniform("uMatrix");cropUniform=uniform("uCrop");quality=uniform("uQuality");sat=uniform("uSat");step=uniform("uStep");post=uniform("uPost");
             int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);tex=ids[0];int target=sourceTarget();GLES20.glBindTexture(target,tex);
             GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
             GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
@@ -107,7 +107,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         gpuDiagnostics.beginFrame(log!=null&&es3);
         try{
             long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false,sourceUpdated=false;long oldTimestamp=lastTimestamp;
-            int requested=FrameGeneration.mode(prefs);if(requested==0)generationFault=false;
+            int grade=PostProcess.normalize(prefs.getInt(PostProcess.KEY,0));int requested=FrameGeneration.mode(prefs);if(requested==0)generationFault=false;
             int mode=generationFault||generationPaused?0:requested;boolean fsr=AIRenderScale.enabled(prefs);
             if(fsr!=fsrActive){
                 if(fsr)upscaler.diagnostics(gpuDiagnostics);else upscaler.release();
@@ -244,7 +244,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long t=System.nanoTime();interpolation.estimate();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
                     }
                     GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());
-                    long renderStart=System.nanoTime();interpolation.render(shownPhase,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs),r.left,outH-r.bottom,r.width(),r.height(),fsr?upscaler:null);if(fsr)reportUpscaleFailure();
+                    long renderStart=System.nanoTime();interpolation.render(shownPhase,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs),grade,r.left,outH-r.bottom,r.width(),r.height(),fsr?upscaler:null);if(fsr)reportUpscaleFailure();
                     long submitted=System.nanoTime();maxRenderSubmit=Math.max(maxRenderSubmit,submitted-renderStart);
                     if(scheduled){
                         if(lastPresentSubmit!=0)maxPresentSubmitGap=Math.max(maxPresentSubmitGap,submitted-lastPresentSubmit);lastPresentSubmit=submitted;
@@ -274,11 +274,11 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             
             if(sourceId!=lastOriginal){lastOriginal=sourceId;markOutput(now,mode,cap);originalSlots++;}
             int directTexture=inputTexture();boolean retainedSource=!sourceUpdated&&lastDirectSourceId==sourceId&&lastDirectTexture==directTexture;lastDirectSourceId=sourceId;lastDirectTexture=directTexture;
-            if(fsr&&upscaler.render(directTexture,sourceTarget(),sourceWidth,sourceHeight,matrix,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs),r.left,outH-r.bottom,r.width(),r.height(),retainedSource)){finishDraw(now);report();return;}if(fsr)reportUpscaleFailure();
+            if(fsr&&upscaler.render(directTexture,sourceTarget(),sourceWidth,sourceHeight,matrix,cropTransform,ImageQuality.amount(prefs),ImageQuality.saturation(prefs),grade,r.left,outH-r.bottom,r.width(),r.height(),retainedSource)){finishDraw(now);report();return;}if(fsr)reportUpscaleFailure();
             GLES20.glViewport(r.left,outH-r.bottom,r.width(),r.height());GLES20.glUseProgram(program);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(sourceTarget(),directTexture);GLES20.glUniform1i(imageUniform,0);
             GLES20.glUniformMatrix4fv(transform,1,false,matrix,0);GLES20.glUniformMatrix4fv(cropUniform,1,false,cropTransform,0);GLES20.glUniform2f(step,1f/sourceWidth,1f/sourceHeight);
-            GLES20.glUniform1f(quality,ImageQuality.amount(prefs));GLES20.glUniform1f(sat,ImageQuality.saturation(prefs));
+            GLES20.glUniform1f(quality,ImageQuality.amount(prefs));GLES20.glUniform1f(sat,ImageQuality.saturation(prefs));GLES20.glUniform1f(post,grade);
             quad.position(0);GLES20.glEnableVertexAttribArray(position);GLES20.glVertexAttribPointer(position,2,GLES20.GL_FLOAT,false,16,quad);
             quad.position(2);GLES20.glEnableVertexAttribArray(uv);GLES20.glVertexAttribPointer(uv,2,GLES20.GL_FLOAT,false,16,quad);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);GLES20.glDisableVertexAttribArray(position);GLES20.glDisableVertexAttribArray(uv);finishDraw(now);report();

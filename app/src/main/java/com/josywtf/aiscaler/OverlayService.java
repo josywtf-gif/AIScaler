@@ -22,7 +22,7 @@ public final class OverlayService extends Service {
     static boolean playerBack(){OverlayService s=instance;if(s==null||!s.running||s.destroyed)return false;
         if(s.expanded)s.collapse();else s.show(true);return !s.destroyed&&s.running;
     }
-    private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
+    private int selectedTab;private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
     private IEngineSession engine;private boolean activating;private final java.util.concurrent.ExecutorService taskWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Shizuku.UserServiceArgs args; private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable timeout=()->fail("Нет ответа службы Shizuku");
@@ -108,27 +108,43 @@ public final class OverlayService extends Service {
             window=hit;
         }else{
             FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)collapse();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
-            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(0xff000000);scroll.setClickable(true);scroll.setOnClickListener(v->{});
-            LinearLayout content=Ui.col(this);Ui.pad(content,12);content.setClickable(true);scroll.addView(content);
-            content.setOnApplyWindowInsetsListener((v,insets)->{int pad=Ui.dp(this,12);android.view.DisplayCutout cutout=insets.getDisplayCutout();
-                v.setPadding(pad+(left&&cutout!=null?cutout.getSafeInsetLeft():0),pad+(cutout==null?0:cutout.getSafeInsetTop()),pad+(!left&&cutout!=null?cutout.getSafeInsetRight():0),pad+(cutout==null?0:cutout.getSafeInsetBottom()));return insets;});
-            LinearLayout title=Ui.row(this);
-            title.addView(Ui.heading(this,"AIScaler",20),new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout panel=Ui.row(this);panel.setGravity(Gravity.TOP);panel.setBackgroundColor(0xff000000);panel.setClickable(true);
+            panel.setOnApplyWindowInsetsListener((v,insets)->{android.view.DisplayCutout cutout=insets.getDisplayCutout();
+                v.setPadding(left&&cutout!=null?cutout.getSafeInsetLeft():0,cutout==null?0:cutout.getSafeInsetTop(),!left&&cutout!=null?cutout.getSafeInsetRight():0,cutout==null?0:cutout.getSafeInsetBottom());return insets;});
+            LinearLayout rail=Ui.col(this);rail.setBackgroundColor(0xff101820);panel.addView(rail,new LinearLayout.LayoutParams(Ui.dp(this,48),-1));
+            LinearLayout body=Ui.col(this);body.setBackgroundColor(0xff101820);Ui.pad(body,10);panel.addView(body,new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",18),new LinearLayout.LayoutParams(0,-2,1));
             boolean active=GamePlayerActivity.isActive();
             TextView launch=Ui.button(this,active?"Прекратить":"Перехватить",!active,()->{
-                if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}
-                startProcessing();
+                if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}startProcessing();
             });
-            if(active)Ui.styleDanger(launch);
-            launch.setTextSize(13);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,10),Ui.dp(this,7),Ui.dp(this,10),Ui.dp(this,7));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);content.addView(title);
-            Ui.space(content,6);Ui.line(content);
-            Ui.space(content,6);TextView qualityTitle=Ui.heading(this,"НАСТРОЙКИ КАЧЕСТВА",11);qualityTitle.setTextColor(Ui.MUTED);content.addView(qualityTitle);
-            Ui.upscaling(content);Ui.filters(content);Ui.generation(content);Ui.line(content);
-            Ui.stretch(content);Ui.switchSetting(content,"Статистика FPS","fpsHud");
-            int panelW=Math.min(Ui.dp(this,320),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
-            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-1,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));scrim.addView(scroll,position);window=scrim;sheet=scroll;
+            launch.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),Ui.bg(this,active?0xff803333:0xff303640,0),null));
+            launch.setTextColor(Ui.TEXT);launch.setTextSize(12);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);body.addView(title);
+            Ui.space(body,6);Ui.line(body);Ui.space(body,6);
+            TextView heading=Ui.heading(this,"",15);body.addView(heading);Ui.space(body,8);
+            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            LinearLayout content=Ui.col(this);scroll.addView(content);
+            String[] labels={"Качество и изображение","Шейдеры","Производительность"};
+            int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_sort_by_size};
+            ImageView[] tabs=new ImageView[labels.length];
+            Runnable select=()->{
+                for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:0xff929ea6);tabs[i].setBackgroundColor(on?0xff303640:0xff101820);}
+                heading.setText(labels[selectedTab]);content.removeAllViews();scroll.scrollTo(0,0);
+                // Build detached so preference observers register on attachment, including tab switches.
+                LinearLayout page=Ui.col(this);
+                if(selectedTab==0){Ui.upscaling(page);Ui.filters(page);Ui.stretch(page);}
+                else if(selectedTab==1){Ui.postProcessing(page);}
+                else{Ui.generation(page);Ui.switchSetting(page,"Статистика FPS","fpsHud");}
+                content.addView(page,new LinearLayout.LayoutParams(-1,-2));
+            };
+            for(int i=0;i<tabs.length;i++){final int id=i;ImageView tab=new ImageView(this);tabs[i]=tab;tab.setImageResource(icons[i]);tab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);Ui.pad(tab,12);
+                tab.setContentDescription(labels[i]);tab.setFocusable(true);tab.setOnClickListener(v->{selectedTab=id;select.run();});rail.addView(tab,new LinearLayout.LayoutParams(-1,Ui.dp(this,54)));}
+            select.run();
+            TextView back=Ui.heading(this,"‹  Назад",13);back.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);back.setMinHeight(Ui.dp(this,36));back.setOnClickListener(v->collapse());back.setFocusable(true);body.addView(back);
+            int panelW=Math.min(Ui.dp(this,360),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
+            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-1,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));scrim.addView(panel,position);window=scrim;sheet=panel;
         }
-        try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,320):Ui.dp(this,320)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
+        try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,360):Ui.dp(this,360)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(running)show(expanded);}
     @Override public void onDestroy(){destroyed=true;if(instance==this)instance=null;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;PanelTileService.refresh(this);handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}

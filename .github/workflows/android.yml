@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938, fix/static-frame-0939, fix/unified-quality-0940]
+    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938, fix/static-frame-0939, fix/unified-quality-0940, fix/decky-post-fg-0943]
   workflow_dispatch:
 permissions:
   contents: write
@@ -62,7 +62,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl1 libgles2 libgl1-mesa-dri
-          javac -cp /tmp/fg-test -d /tmp/fg-test tests/FrameShaderDump.java
+          javac -cp /tmp/fg-test -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/PostProcess.java app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java tests/FrameShaderDump.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.FrameShaderDump /tmp/fg-shaders
           python3 tests/frame_shader_test.py /tmp/fg-shaders
       - name: Test spatial quality policy
@@ -98,7 +98,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Reuse HardwareBuffer imports and capture resources, avoid redundant display work and Shizuku calls, and streamline FSR 1.0 and border detection. All four 720p profiles and frame generation are preserved."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Reduce fast-motion interpolation artifacts, add Decky-style tabs and five optional color grades. Preserve capture geometry and FSR profiles."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

@@ -93,6 +93,21 @@ final class Ui {
         l.addView(row);SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))sync.run();};
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
     }
+    // Single selection, applied immediately without rebuilding the render pipeline.
+    static void postProcessing(LinearLayout parent){
+        Context c=parent.getContext();SharedPreferences p=prefs(c);
+        TextView[] rows=new TextView[PostProcess.NAMES.length];
+        Runnable sync=()->{int selected=PostProcess.normalize(p.getInt(PostProcess.KEY,0));
+            for(int i=0;i<rows.length;i++)if(rows[i]!=null){boolean on=i==selected;
+                rows[i].setText((on?"●  ":"○  ")+PostProcess.NAMES[i]);
+                rows[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,on?0xff344354:0xff20252d,0),null));
+                rows[i].setSelected(on);}};
+        for(int i=0;i<rows.length;i++){final int id=i;TextView t=heading(c,PostProcess.NAMES[i],15);rows[i]=t;
+            t.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));t.setMinHeight(dp(c,44));t.setGravity(Gravity.CENTER_VERTICAL);t.setFocusable(true);
+            t.setContentDescription(PostProcess.NAMES[i]+". "+PostProcess.DETAILS[i]);t.setOnClickListener(v->p.edit().putInt(PostProcess.KEY,id).apply());
+            parent.addView(t,new LinearLayout.LayoutParams(-1,-2));space(parent,4);}
+        observe(parent,p,sync,PostProcess.KEY);
+    }
     static void generation(LinearLayout l){
         switchSetting(l,"Генерация кадров","frameMode");
     }
@@ -202,5 +217,5 @@ final class Ui {
         next.setOnClickListener(v->save.accept(index.getAsInt()+1));
         observe(detail,p,sync,AIRenderScale.ENABLED,AIRenderScale.MODE);
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).putBoolean(ImageQuality.QUALITY_ENABLED,false).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).putBoolean(ImageQuality.QUALITY_ENABLED,false).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

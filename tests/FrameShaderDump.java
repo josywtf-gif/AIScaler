@@ -4,6 +4,9 @@ public final class FrameShaderDump {
         java.nio.file.Path dir=java.nio.file.Path.of(args[0]);java.nio.file.Files.createDirectories(dir);
         for(String name:new String[]{"LUMA","PYRAMID","CAMERA","MOTION","MID","REFINE","SYNTH"})
             java.nio.file.Files.writeString(dir.resolve(name+".frag"),(String)AIFrameGen.class.getDeclaredField(name).get(null));
+        java.nio.file.Files.writeString(dir.resolve("POST.frag"),"precision highp float;varying vec2 vUV;uniform sampler2D image;"+PostProcess.GLSL+"void main(){gl_FragColor=vec4(postGrade(texture2D(image,vUV).rgb),1.);}");
+        java.nio.file.Files.writeString(dir.resolve("POST_EASU.frag"),PostProcess.easu(AIUpscaleConfig.EASU).replace("#extension GL_OES_EGL_image_external : require","").replace("samplerExternalOES","sampler2D"));
+        java.nio.file.Files.writeString(dir.resolve("POST_RCAS.frag"),PostProcess.rcas(AIUpscaleConfig.RCAS));
         java.nio.file.Files.writeString(dir.resolve("IDENTITY.frag"),FrameIdentity.FRAGMENT);
         java.nio.file.Files.writeString(dir.resolve("PACKED_CROP.frag"),ContentCropPolicy.PACKED_FRAGMENT.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
     }

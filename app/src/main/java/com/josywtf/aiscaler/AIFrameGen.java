@@ -85,7 +85,7 @@ final class AIFrameGen {
     static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase;"+FLOW_COMMON+
         // Bilinear flow is useful within a coherent surface but invalid across
         // motion discontinuities. Compare against the actual nearest vector.
-        "vec3 field(sampler2D tex,vec2 p){vec2 n=max(uFieldSize,vec2(1.));vec2 q=(floor(clamp(p,vec2(0.),vec2(.999999))*n)+.5)/n;vec3 a=texture2D(tex,q).rgb,b=texture2D(tex,p).rgb;float same=1.-smoothstep(.45,1.5,length(decode(a)-decode(b)));return mix(a,b,same);}"+
+        "vec3 field(sampler2D tex,vec2 p){vec2 n=max(uFieldSize,vec2(1.));vec2 q=(floor(clamp(p,vec2(0.),vec2(.999999))*n)+.5)/n;vec3 a=texture2D(tex,q).rgb,b=texture2D(tex,p).rgb;float same=1.-smoothstep(.45,1.5,length(decode(a)-decode(b)));vec3 v=mix(a,b,same);v.b*=mix(1.,.20+.80*same,smoothstep(3.,9.,length(decode(a))));return v;}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
@@ -107,6 +107,8 @@ final class AIFrameGen {
         "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
+        // Search-limit vectors are clipped hypotheses, not reliable motion.
+        "float limitA=1.-smoothstep(24.,29.,max(abs(df.x),abs(df.y))),limitB=1.-smoothstep(24.,29.,max(abs(dg.x),abs(dg.y)));confA*=limitA;confB*=limitB;"+
         "float zero=diff(baseA,baseB),pairErr=diff(ca,cb);"+
         "float zeroA=diff(ca,texture2D(b,pa).rgb),zeroB=diff(cb,texture2D(a,pb).rgb);"+
         "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zero,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zero,eb));"+
@@ -127,7 +129,9 @@ final class AIFrameGen {
         "float preferA=smoothstep(-.12,.12,confA-confB+(1.-2.*t)*.08);"+
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
-        "vec3 base=mix(baseA,baseB,t),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
+        "float fast=smoothstep(4.,10.,max(length(df),length(dg)));"+
+        // In fast unreliable regions use one temporal source rather than double edges.
+        "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,fast),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+
         "float confidence=max(confA,confB);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
