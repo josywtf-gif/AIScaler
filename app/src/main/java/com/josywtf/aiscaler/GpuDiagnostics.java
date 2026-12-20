@@ -3,7 +3,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import android.opengl.EGL14;
 final class GpuDiagnostics {
-    private static final String[] STAGES={"copy","luma","motion","refine","synth","output","probe"};
+    private static final String[] STAGES={"copy","luma","motion","refine","synth","output","probe","easu","rcas","quality_probe"};
     private static final class Query {final int id,stage;Query(int id,int stage){this.id=id;this.stage=stage;}}
     private final ArrayDeque<Query> queries=new ArrayDeque<>();
     private static final class Present {final long id;final int kind;Present(long id,int kind){this.id=id;this.kind=kind;}}
@@ -21,7 +21,7 @@ final class GpuDiagnostics {
         enabled=logging;
         if(!logging){if(!queries.isEmpty()||!presents.isEmpty()){for(Query q:queries)GpuNative.deleteTimer(q.id);queries.clear();presents.clear();}return;}
         if(!checked){timer=GpuNative.timerSupported();present=GpuNative.presentSupported();checked=true;}
-        sampled=timer&&++frame%32==0;
+        sampled=timer&&++frame%31==0;
         for(int i=0,n=queries.size();i<n;i++){
             Query q=queries.removeFirst();long ns=GpuNative.pollTimer(q.id);
             if(ns==-1){queries.addLast(q);continue;}

@@ -127,6 +127,12 @@ ta,tb=texture(w,h,a),texture(w,h,b)
 # Clipped search vectors must not create displaced strips.
 clipped=synth(constant_flow(30,255),constant_flow(-30,255),.5)
 assert err(clipped,b)<.1,"search-limit vectors should fall back to one source"
+# High-contrast disocclusion with untrusted flow must not become a gray double edge.
+dark=bytes((15,15,15,255))*w*h;light=bytes((235,235,235,255))*w*h
+ta,tb=texture(w,h,dark),texture(w,h,light)
+untrusted=synth(constant_flow(0,0),constant_flow(0,0),.5)
+assert err(untrusted,light)<1.,"untrusted high-contrast fallback"
+ta,tb=texture(w,h,a),texture(w,h,b)
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
 lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
@@ -214,6 +220,19 @@ for dw,dh in ((72,48),(108,72),(120,72)):
     levels=[detail_energy(render(texels,72,48,dw,dh,q=i)[0::4],dw,dh) for i in range(6)]
     print("FSR detail energy",dw,dh,levels)
     assert all(a<b for a,b in zip(levels[1:],levels[2:])) and levels[-1]>levels[0]*1.05,"RCAS stops should increase detail"
+# The live quality diagnostic must compile and report real RCAS changes.
+quality_probe=program((path/"QUALITY_PROBE.frag").read_text())
+def quality_metrics(data,sw,sh,strength,generated=0):
+    return read(draw(quality_probe,32,18,{"image":texture(sw,sh,data)},(1/sw,1/sh),
+        matrices={"uMatrix":ident,"uCrop":ident},extra={"uOutputStep":(1/sw,1/sh)},
+        floats={"uQuality":strength,"uGenerated":generated}),32,18)
+flat=quality_metrics(color,18,12,1.)
+assert max(flat[0::4])<=1 and not any(flat[1::4]),"flat image quality diagnostics"
+neutral=quality_metrics(texels,72,48,0.)
+assert not any(neutral[0::4]) and not any(neutral[1::4]),"disabled RCAS diagnostics"
+enhanced=quality_metrics(texels,72,48,1.)
+generated=quality_metrics(texels,72,48,1.,1.)
+assert sum(enhanced[0::4])>0 and sum(generated[0::4])<=sum(enhanced[0::4]),"generated RCAS limiter diagnostics"
 # EASU vs bilinear on independently supersampled edges.
 def halfplane(w,h,slope,offset):
     n=8

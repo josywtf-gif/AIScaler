@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938, fix/static-frame-0939, fix/unified-quality-0940, fix/decky-post-fg-0943, fix/cadence-fsr-exclusive-0944, fix/super-resolution-0948]
+    branches: [main, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938, fix/static-frame-0939, fix/unified-quality-0940, fix/decky-post-fg-0943, fix/cadence-fsr-exclusive-0944, fix/super-resolution-0948, fix/texture-heat-0950]
   workflow_dispatch:
 permissions:
   contents: write
@@ -98,7 +98,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Super Resolution: AMD FSR 1.0 EASU + RCAS, one Quality slider 0–5, native output, fixed 720p capture and frame generation."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Adaptive frame fallback, bounded FSR EASU reconstruction, native output, safe static-frame reuse, and separate SR/FG diagnostics."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

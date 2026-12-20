@@ -83,7 +83,7 @@ final class AsyncRgbaUpload {
                         if(free.fence==0)throw new IllegalStateException("upload fence failed");
                         GLES20.glFlush();poll=submitted=true;
                     }
-                }else poll=true;
+                } // READY/ACTIVE slots are freed by acquire(), which wakes the worker.
             }
             if(poll)retry(submitted,!writingPending&&!source.hasReady());
         }catch(RuntimeException|LinkageError e){fail(e);}
