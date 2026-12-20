@@ -122,7 +122,7 @@ final class Ui {
         Switch toggle=saturation?switchSetting(parent,title,enabled):null;
         LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
         if(!saturation)parent.addView(text(c,title,16,TEXT));
-        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:0);bar.setMax(5);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        SeekBar bar=new SeekBar(c);bar.setMin(1);bar.setMax(5);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);
         TextView value=heading(c,"",14);value.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         row.addView(bar,new LinearLayout.LayoutParams(0,-1,1));
@@ -174,5 +174,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void reset(Context c){prefs(c).edit().remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",1).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

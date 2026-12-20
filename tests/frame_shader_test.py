@@ -176,23 +176,15 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     print(label,"MAE",e,"blend",ref)
     assert e<ref,label+" failed to improve reference blend"
 
-# Exercise actual EASU -> RCAS render targets with the same crop and output
-# uniforms as SuperResolution. Quality 0 performs only the ordinary output draw.
-easu=program((path/"EASU.frag").read_text())
+# Single-pass source detail filter, actual GLES shader.
 output=program((path/"OUTPUT.frag").read_text())
 post=program((path/"POST.frag").read_text())
 ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
-def render(pixels,sw=18,sh=12,dw=27,dh=18,q=0,sat=1,grade=0,crop=ident,matrix=ident,only_easu=False):
+def render(pixels,sw=18,sh=12,dw=27,dh=18,q=0,sat=1,grade=0,crop=ident,matrix=ident):
     source=texture(sw,sh,pixels)
-    if only_easu or q and dw>=sw*crop[0] and dh>=sh*crop[5] and (dw>sw*crop[0] or dh>sh*crop[5]):
-        source=draw(easu,dw,dh,{"image":source},(1/sw,1/sh),matrices={"uMatrix":matrix,"uCrop":crop},nearest=True)
-        if only_easu:return read(source,dw,dh)
-        sw,sh=dw,dh
-        crop=matrix=ident
-    strength=2**(-.5*(5-q)) if q else 0
     return read(draw(output,dw,dh,{"image":source},(1/sw,1/sh),
-        matrices={"uMatrix":matrix,"uCrop":crop},extra={"uOutputStep":(crop[0]/dw,crop[5]/dh)},
-        floats={"uQuality":strength,"uSat":sat,"uPost":grade}),dw,dh)
+        matrices={"uMatrix":matrix,"uCrop":crop},
+        floats={"uQuality":q*.2,"uSat":sat,"uPost":grade}),dw,dh)
 color=bytes((74,128,180,255))*18*12
 grades=set()
 for preset in range(6):
@@ -204,54 +196,25 @@ for preset in range(6):
 assert len(grades)==5,"presets must be distinct"
 for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255),(255,0,128,255)]:
     for q in (0,1,3,5):
-        assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,q=q),bytes(rgb)*27*18))<=1,"flat field or invalid RCAS denominator"
-# EASU must dering within the source neighborhood; RCAS may legitimately
-# extend local extrema to restore contrast, but is bounded by the RGB range.
+        assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,q=q),bytes(rgb)*27*18))<=1,"flat field or invalid detail filter"
+# High-contrast edges keep bilinear smoothing and never overshoot.
 for diagonal in (False,True):
     edge=bytes(v for y in range(12) for x in range(18) for v in ((32,32,32,255) if x<(y+3 if diagonal else 9) else (224,224,224,255)))
     for dw,dh in ((27,18),(36,24),(40,18)):
-        result=render(edge,dw=dw,dh=dh,only_easu=True)
-        assert min(result[0::4])>=31 and max(result[0::4])<=225,"EASU deringing"
-        assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
-        if not diagonal:assert result[4*3]==32 and result[4*(dw-3)]==224,"edge orientation"
-# RCAS levels change the actual frame, at native size and after EASU.
+        for q in (1,5):
+            result=render(edge,dw=dw,dh=dh,q=q)
+            assert min(result[0::4])>=31 and max(result[0::4])<=225,"local deringing"
+            assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
+            if not diagonal:assert result[4*3]==32 and result[4*(dw-3)]==224,"edge orientation"
+# Each level changes moderate detail and increases its deviation from neutral.
 texels=bytes(v for y in range(48) for x in range(72)
-    for v in (lambda a:(a,a,a,255))(round(126+13*math.sin(x*.63)+9*math.cos(y*.79))))
-def detail_energy(values,dw,dh):
-    return sum(abs(values[y*dw+x]-values[y*dw+x-1]) for y in range(2,dh-2) for x in range(2,dw-2))
-for dw,dh in ((72,48),(108,72),(120,72)):
-    levels=[detail_energy(render(texels,72,48,dw,dh,q=i)[0::4],dw,dh) for i in range(6)]
-    print("FSR detail energy",dw,dh,levels)
-    assert all(a<b for a,b in zip(levels[1:],levels[2:])) and levels[-1]>levels[0]*1.05,"RCAS stops should increase detail"
-# The live quality diagnostic must compile and report real RCAS changes.
-quality_probe=program((path/"QUALITY_PROBE.frag").read_text())
-def quality_metrics(data,sw,sh,strength,generated=0):
-    return read(draw(quality_probe,32,18,{"image":texture(sw,sh,data)},(1/sw,1/sh),
-        matrices={"uMatrix":ident,"uCrop":ident},extra={"uOutputStep":(1/sw,1/sh)},
-        floats={"uQuality":strength,"uGenerated":generated}),32,18)
-flat=quality_metrics(color,18,12,1.)
-assert max(flat[0::4])<=1 and not any(flat[1::4]),"flat image quality diagnostics"
-neutral=quality_metrics(texels,72,48,0.)
-assert not any(neutral[0::4]) and not any(neutral[1::4]),"disabled RCAS diagnostics"
-enhanced=quality_metrics(texels,72,48,1.)
-generated=quality_metrics(texels,72,48,1.,1.)
-assert sum(enhanced[0::4])>0 and sum(generated[0::4])<=sum(enhanced[0::4]),"generated RCAS limiter diagnostics"
-# EASU vs bilinear on independently supersampled edges.
-def halfplane(w,h,slope,offset):
-    n=8
-    return bytes(v for y in range(h) for x in range(w)
-        for gray in [round(32+192*sum((x+(i+.5)/n)/w >= slope*(y+(j+.5)/n)/h+offset for i in range(n) for j in range(n))/(n*n))]
-        for v in (gray,gray,gray,255))
-def image_error(data,reference):
-    return sum(abs(a-b) for a,b in zip(data[0::4],reference[0::4]))
-easu_error=bilinear_error=0
-for slope,offset in ((.3,.13),(.6,.3),(1,.5),(-1,.5),(1.5,.13)):
-    src=halfplane(72,48,slope,offset);truth=halfplane(108,72,slope,offset)
-    base=image_error(render(src,72,48,108,72),truth)
-    reconstructed=image_error(render(src,72,48,108,72,only_easu=True),truth)
-    print("EASU edge",slope,offset,reconstructed,base)
-    easu_error+=reconstructed;bilinear_error+=base
-assert easu_error<bilinear_error,"EASU must improve aggregate edge reconstruction over bilinear"
+    for v in (lambda a:(a,a,a,255))(round(126+25*math.sin(x*.88)+16*math.cos(y*.79))))
+for dw,dh in ((72,48),(108,72)):
+    neutral=render(texels,72,48,dw,dh)
+    levels=[render(texels,72,48,dw,dh,q=i) for i in range(1,6)]
+    assert len(set(levels))==5,"all five levels distinct"
+    distances=[sum(abs(a-b) for a,b in zip(neutral,level)) for level in levels]
+    assert all(a<b for a,b in zip(distances,distances[1:])),"detail strength increases"
 # Exact 1:1 passthrough, independent color, crop and producer orientation.
 source=bytes(v for y in range(12) for x in range(18) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,255))
 assert render(source,dw=18,dh=12)==source,"native neutral passthrough"
@@ -272,30 +235,7 @@ for sat in (1.,1.2):
         actual=read(draw(bypass,27,18,{"image":texture(18,12,color)},(1/18,1/12),matrices={"uMatrix":ident,"uCrop":ident},floats={"uSat":sat,"uPost":grade}),27,18)
         expected=render(color,q=0,sat=sat,grade=grade)
         assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
-print("Two-pass FSR EASU/RCAS, stops, color and crop regressions passed")
-sgsr=program((path/"SGSR.frag").read_text())
-sgsr_probe=program((path/"SGSR_PROBE.frag").read_text())
-def gsr_render(pixels,sw=18,sh=12,dw=27,dh=18,q=1.,sat=1.,grade=0.,generated=0.,crop=ident,matrix=ident,pid=sgsr):
-    return read(draw(pid,dw,dh,{"image":texture(sw,sh,pixels)},(1/sw,1/sh),
-        matrices={"uMatrix":matrix,"uCrop":crop},
-        floats={"uQuality":q,"uSat":sat,"uPost":grade,"uGenerated":generated}),dw,dh)
-for rgb in [(0,0,0,255),(255,255,255,255),(74,128,180,255)]:
-    flat=bytes(rgb)*18*12
-    assert max(abs(a-b) for a,b in zip(gsr_render(flat),bytes(rgb)*27*18))<=1,"SGSR flat field"
-assert gsr_render(color,sat=1.2)!=gsr_render(color),"SGSR saturation"
-detail=bytes(v for y in range(12) for x in range(18) for v in (80+(x%3)*36,80+(x%3)*36,80+(x%3)*36,255))
-assert gsr_render(detail,q=0.)!=gsr_render(detail,q=1.),"SGSR reconstructs detail"
-assert gsr_render(detail,q=.25)!=gsr_render(detail,q=1.),"SGSR quality slider"
-gsr_levels=[gsr_render(detail,q=2**(-.5*(5-i))) for i in range(1,6)]
-assert len(set(gsr_levels))==5,"all five SGSR levels must differ"
-gsr_neutral=gsr_render(detail,q=0.)
-gsr_full=gsr_levels[-1]
-gsr_generated=gsr_render(detail,q=1.,generated=1.)
-assert sum(abs(a-b) for a,b in zip(gsr_full,gsr_neutral))>sum(abs(a-b) for a,b in zip(gsr_levels[0],gsr_neutral)),"maximum quality has stronger effect"
-assert sum(abs(a-b) for a,b in zip(gsr_generated,gsr_neutral))<=sum(abs(a-b) for a,b in zip(gsr_full,gsr_neutral)),"generated detail protected"
-assert not any(gsr_render(detail,q=0.,pid=sgsr_probe)[0::4]),"SGSR probe bypass"
-assert sum(gsr_render(detail,pid=sgsr_probe)[0::4])>0,"SGSR probe measures reconstruction"
-print("SGSR shader, flat fields, quality, saturation and diagnostic passed")
+print("Single-pass adaptive detail, color, crop and orientation regressions passed")
 
 # The runtime only skips a pair when the full RGB grid is equal. Check the
 # production comparison shader including a single one-code-value RGB change.

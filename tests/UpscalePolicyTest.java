@@ -3,7 +3,7 @@ public final class UpscalePolicyTest {
     public static void main(String[] args){
         if(UpscaleGeometry.SOURCE_RESOLUTION!=720)throw new AssertionError("fixed 720p capture");
         for(int[] output:new int[][]{{1280,720},{1920,1080},{2400,1080},{1080,2400},{720,1280}}){
-            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1]),output))throw new AssertionError("native output geometry");
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1]),output[0]>=output[1]?new int[]{1280,720}:new int[]{720,1280}))throw new AssertionError("fixed 720p output geometry");
             int[] expected=output[0]>=output[1]?new int[]{1280,720,240}:new int[]{720,1280,240};
             if(!java.util.Arrays.equals(UpscaleGeometry.size(output[0],output[1],240),expected))throw new AssertionError("fixed capture independent of output");
             if(UpscaleGeometry.size(output[0],output[1],60)[2]!=72)throw new AssertionError("minimum DPI");
@@ -29,6 +29,6 @@ public final class UpscalePolicyTest {
         if(ContentCropPolicy.singleBottomInset(new int[]{-1,0,92,0},h))throw new AssertionError("ambiguous side");
         if(ContentCropPolicy.singleBottomInset(new int[]{0,0,92,20},h))throw new AssertionError("ambiguous top");
         if(ContentCropPolicy.edge(java.nio.ByteBuffer.allocate(w*h),w,h,false,false)!=-1)throw new AssertionError("black frame");
-        System.out.println("720p / native geometry and inset regressions passed");
+        System.out.println("720p capture / output geometry and inset regressions passed");
     }
 }
