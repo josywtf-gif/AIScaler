@@ -29,7 +29,7 @@ final class SessionLog {
     private volatile boolean closed;
     private BufferedWriter writer;
     private Uri uri;
-    private long nextThermalSample;private String thermalValues="";
+    private long nextThermalSample,nextFlush;private String thermalValues="";
     SessionLog(Context context){
         app=context.getApplicationContext();
         submit(()->open());
@@ -52,7 +52,7 @@ final class SessionLog {
     }
     private void write(String line){
         if(writer==null)return;
-        try{writer.write(line);writer.newLine();writer.flush();}catch(IOException e){Log.e(TAG,"Log write failed",e);closeWriter();}
+        try{writer.write(line);writer.newLine();long now=SystemClock.elapsedRealtime();if(now>=nextFlush){writer.flush();nextFlush=now+5000;}}catch(IOException e){Log.e(TAG,"Log write failed",e);closeWriter();}
     }
     private void closeWriter(){if(writer!=null){try{writer.close();}catch(IOException ignored){}writer=null;}}
     void event(String line){if(!closed){long t=SystemClock.elapsedRealtime()-start;submit(()->write(t+"ms EVENT "+line));}}

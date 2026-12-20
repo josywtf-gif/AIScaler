@@ -65,9 +65,11 @@ final class RgbaCapture implements AutoCloseable {
     void allocateTexture(int tex){
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,width,height,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+        String version=GLES20.glGetString(GLES20.GL_VERSION);
+        boolean es3=version!=null&&version.startsWith("OpenGL ES 3");
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,es3?android.opengl.GLES30.GL_RGBA8:GLES20.GL_RGBA,width,height,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
         check("allocation");
-        String ext=GLES20.glGetString(GLES20.GL_EXTENSIONS);String version=GLES20.glGetString(GLES20.GL_VERSION);rowLengthSupported=(version!=null&&version.startsWith("OpenGL ES 3"))||(ext!=null&&(" "+ext+" ").contains(" GL_EXT_unpack_subimage "));
+        String ext=GLES20.glGetString(GLES20.GL_EXTENSIONS);rowLengthSupported=(version!=null&&version.startsWith("OpenGL ES 3"))||(ext!=null&&(" "+ext+" ").contains(" GL_EXT_unpack_subimage "));
     }
     long uploadLatest(int tex,float[] transform){return uploadLatest(tex,transform,null);}
     long uploadLatest(int tex,float[] transform,Image[] retained){

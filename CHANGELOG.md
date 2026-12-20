@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.67
+- Keep main Settings limited to panel side/position, diagnostic log and updates; graphics, shader and statistics controls remain in the side panel. Preserve conditional error reporting. Statistics HUD uses a 40% opaque black background.
+- Passive TXT diagnostics: remove live GPU timers, EGL present polling, diagnostic draw fences and repeated frame-hold events; buffer disk writes and only query CPU/GPU sensors requested by the HUD. Preserve ownership fences and frame counters.
+- Use explicit RGBA8 upload storage on ES3, highp Blend samplers and explicit final-output GL state. Add odd-width RGB blend regression. These hardening changes require on-device validation; the source of intermittent stripes is not yet proven.
+
 ## 0.9.66
 - Unified flat black/graphite Steam Deck-inspired main app, side panel, selectors, switches, sliders, shader list and update button. Keep compact handle-anchored panel geometry; remove the panel Back button (outside tap and system Back still close it).
 - Share image, shader and performance settings between the main app and overlay. Rename FPS statistics to Statistics; independently select 13 metrics, hide configuration rows when disabled.

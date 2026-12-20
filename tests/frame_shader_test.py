@@ -78,6 +78,13 @@ def read(t,w,h):
     buf=(C.c_ubyte*(w*h*4))();g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,buf);return bytes(buf)
 path=pathlib.Path(sys.argv[1])
 programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")}
+# Exercise the active Blend path at the odd capture width used by the device.
+odd_w,odd_h=1303,17
+first=bytes(v for y in range(odd_h) for x in range(odd_w) for v in ((x*13+y*71)%256,(x*7+y*41)%256,(x*3+y*17)%256,255))
+second=bytes(v for y in range(odd_h) for x in range(odd_w) for v in ((x*19+y*11)%256,(x*5+y*83)%256,(x*23+y*3)%256,255))
+for phase in (0.,.5,1.):
+    actual=read(draw(programs["SIMPLE_SYNTH"],odd_w,odd_h,{"a":texture(odd_w,odd_h,first),"b":texture(odd_w,odd_h,second)},(1/odd_w,1/odd_h),phase),odd_w,odd_h)
+    assert all(abs(actual[i]-round(first[i]*(1-phase)+second[i]*phase))<=1 for i in range(len(actual)) if i%4!=3),"odd-width RGB blend regression"
 w,h=128,96; lw,lh=w//4,h//4;step=(1/lw,1/lh)
 # Four bilinear taps must preserve the aligned 16-tap box within rounding.
 pyramid_input=texture(lw,lh,bytes(v for y in range(lh) for x in range(lw) for v in (lambda a:(a,a,a,255))((x*37+y*53+x*y*3)%256)))
