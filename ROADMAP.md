@@ -4,6 +4,8 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.67: validate passive diagnostics, explicit RGBA8 and highp Blend on device. Compare FG on/off, log on/off, both resolutions and proprietary/Turnip game drivers; verify no stripes, stable cadence and no extra capture stalls.
+
 - [x] 0.9.59: fix false crop/zoom and isolate FG textures.
 - [x] 0.9.60: remove exact-frame identity GPU queries from Blend and avoid allocating its scratch target.
 - [ ] Reproduce horizontal stripes/blocks with identical game scene, settings and driver; compare FG off/on, RGBA synchronous/async, quality off/on, logging off/on.

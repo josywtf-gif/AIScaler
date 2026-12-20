@@ -47,9 +47,6 @@ public final class MainActivity extends Activity {
         heroHeader.addView(heroLabels,new LinearLayout.LayoutParams(0,-2,1));hero.addView(heroHeader);Ui.space(hero,22);
         start=Ui.button(this,"Запустить AIScaler",true,this::toggle);hero.addView(start);Ui.space(hero,12);
         TextView hint=Ui.text(this,"Откройте игру и включите обработку свайпом от боковой ручки.",13,Ui.MUTED);hint.setGravity(Gravity.CENTER);hero.addView(hint);
-        Ui.section(settingsPage,"Качество и изображение");LinearLayout image=Ui.card(settingsPage,16);Ui.captureResolution(image);Ui.filters(image);Ui.stretch(image);Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Шейдеры");Ui.postProcessing(Ui.card(settingsPage,16));Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Производительность");LinearLayout performance=Ui.card(settingsPage,16);Ui.generation(performance);Ui.statistics(performance);Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Боковая панель");LinearLayout position=Ui.card(settingsPage,16);
         position.addView(Ui.heading(this,"Сторона экрана",15));Ui.space(position,10);
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
