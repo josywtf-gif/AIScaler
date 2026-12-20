@@ -1,16 +1,11 @@
 package com.josywtf.aiscaler;
 import android.content.SharedPreferences;
 
-// Size the virtual display before Android draws the game. Never downsample a captured frame.
+// Size the virtual display before Android draws the game, not after capture.
 final class AIRenderScale {
-    static final String ENABLED="fsrEnabled", MODE="fsrScale";
-    static final int[] MODES=AIUpscaleConfig.MODES;
-    static final String[] LABELS=AIUpscaleConfig.LABELS;
+    static final String ENABLED="upscaleEnabled";
     static boolean enabled(SharedPreferences p){return p.getBoolean(ENABLED,false);}
-    static int mode(SharedPreferences p){return AIUpscaleConfig.normalize(p.getInt(MODE,AIUpscaleConfig.DEFAULT_MODE));}
-    static double ratio(int mode){return AIUpscaleConfig.ratio(mode);}
     static int[] size(int width,int height,int density,SharedPreferences p,boolean direct){
-        width=Math.max(1,width);height=Math.max(1,height);
-        return AIUpscaleConfig.size(width,height,density,enabled(p)&&!direct,mode(p));
+        return UpscaleGeometry.size(width,height,density,enabled(p)&&!direct);
     }
 }

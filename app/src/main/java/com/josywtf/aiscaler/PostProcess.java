@@ -17,12 +17,4 @@ final class PostProcess {
         "else if(uPost<3.5){outColor=mix(g,c,.72)+vec3(.16*(y-.5)*mid);}"+
         "else if(uPost<4.5){outColor=mix(g,c,.93)+mid*mix(vec3(-.018,.012,.023),vec3(.028,.008,-.020),smoothstep(.2,.8,y));}"+
         "else{outColor=g+vec3(.10*(y-.5)*mid);}return clamp(outColor,0.,1.);}";
-    static String inject(String source){return source.replace("void main(){",GLSL+"void main(){");}
-    static String quality(String source){
-        return inject(source).replace("vec4(c,1.)","vec4(postGrade(c),1.)")
-            .replace("vec4(enhance(c,c,p,uStep,uQuality,uSat),1.)","vec4(postGrade(enhance(c,c,p,uStep,uQuality,uSat)),1.)");
-    }
-    static String easu(String source){return inject(source).replace("vec4(clamp(col/max(total,1e-6),lo,hi),1.)","vec4(postGrade(clamp(col/max(total,1e-6),lo,hi)),1.)");}
-    static String rcas(String source){return inject(source).replace("vec4(clamp(result,0.,1.),1.)","vec4(postGrade(clamp(result,0.,1.)),1.)")
-        .replace("vec4(clamp(mix(vec3(gray),result,uSat),0.,1.),1.)","vec4(postGrade(clamp(mix(vec3(gray),result,uSat),0.,1.)),1.)");}
 }
