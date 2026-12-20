@@ -25,7 +25,7 @@ final class ContentCrop {
     private int confirmations;
     ContentCrop(){quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);}
     void reset(){discardReadback();java.util.Arrays.fill(current,0);java.util.Arrays.fill(candidate,0);confirmations=0;}
-    boolean confirming(){return confirmations==1;}
+    boolean confirming(){return confirmations>0;}
     private RectF rect(){return new RectF(current[0]/(float)W,current[3]/(float)H,1f-current[1]/(float)W,1f-current[2]/(float)H);}
     private void init(boolean rgbaInput){
         if(program!=0)return;
@@ -80,16 +80,13 @@ final class ContentCrop {
             scan(pixels);
             }
             if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Crop readback");
-            // A stable centered inset can have a top-aligned picture and a larger
-            // bottom margin. Also allow a large, unambiguous bottom-only inset.
-            boolean inset=ContentCropPolicy.centeredInset(found,W,H)||ContentCropPolicy.singleBottomInset(found,H);
-            if(found[2]<0||found[3]<0||(!inset&&Math.abs(found[2]-found[3])>2)){found[2]=current[2];found[3]=current[3];}
-            for(int i=0;i<4;i++)if(found[i]<0)found[i]=current[i];
-            if(found[0]+found[1]>W/2||found[2]+found[3]>H/2){confirmations=0;return rect();}
+            // Validate one complete measurement; never mix a dark scene's
+            // new side margins with the previous frame's top/bottom crop.
+            if(!ContentCropPolicy.validCrop(found,W,H)){confirmations=0;return rect();}
             if(java.util.Arrays.equals(found,current)){confirmations=0;return rect();}
             boolean same=true;for(int i=0;i<4;i++)if(Math.abs(found[i]-candidate[i])>1)same=false;
             if(!same||confirmations==0){System.arraycopy(found,0,candidate,0,4);confirmations=1;}
-            else if(++confirmations>=2){System.arraycopy(found,0,current,0,4);confirmations=0;}
+            else if(++confirmations>=3){System.arraycopy(found,0,current,0,4);confirmations=0;}
         }catch(RuntimeException e){failed=true;reset();}
         finally{if(es3)GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
         return rect();

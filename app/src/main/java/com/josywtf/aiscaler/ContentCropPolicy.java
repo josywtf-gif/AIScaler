@@ -18,7 +18,16 @@ final class ContentCropPolicy {
         // A uniformly scaled, centered image can be top-aligned. The total
         // horizontal and vertical margins then occupy the same image fraction.
         boolean proportional=Math.abs((left+right)*height-(bottom+top)*width)<=4*width;
-        return proportional||(left>=width/16&&right>=width/16);
+        return proportional;
+    }
+    static boolean validCrop(int[] bars,int width,int height){
+        for(int bar:bars)if(bar<0)return false;
+        int left=bars[0],right=bars[1],bottom=bars[2],top=bars[3];
+        if(left+right>width/2||bottom+top>height/2)return false;
+        if(singleBottomInset(bars,height)||centeredInset(bars,width,height))return true;
+        // Ordinary letterbox or pillarbox: only one axis has substantial bars.
+        return (left<=2&&right<=2&&Math.abs(bottom-top)<=2)
+            ||(bottom<=2&&top<=2&&Math.abs(left-right)<=2);
     }
     static int edge(java.nio.ByteBuffer pixels,int W,int H,boolean vertical,boolean reverse){
         int length=vertical?W:H,cross=vertical?H:W,limit=!vertical&&!reverse?length*45/100:length/3;

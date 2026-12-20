@@ -18,6 +18,14 @@ public final class UpscalePolicyTest {
         if(ContentCropPolicy.centeredInset(new int[]{30,30,3,0},512,256))throw new AssertionError("unrelated asymmetric bars");
         if(ContentCropPolicy.centeredInset(new int[]{30,30,-1,0},512,256))throw new AssertionError("ambiguous dark scene");
         if(ContentCropPolicy.centeredInset(new int[]{0,30,30,0},512,256))throw new AssertionError("one-sided margin");
+        // 0.9.58 log: a dark scene proposed 19% side margins while retaining
+        // the earlier 4.7% vertical margins. Reject the incoherent crop.
+        if(ContentCropPolicy.validCrop(new int[]{98,98,12,12},512,256))throw new AssertionError("false zoom in dark scene");
+        if(!ContentCropPolicy.validCrop(new int[]{22,22,12,12},512,256))throw new AssertionError("proportional inset");
+        if(ContentCropPolicy.validCrop(new int[]{98,98,-1,12},512,256))throw new AssertionError("mixed stale crop");
+        if(!ContentCropPolicy.validCrop(new int[]{0,0,0,0},512,256))throw new AssertionError("restore full frame");
+        if(!ContentCropPolicy.validCrop(new int[]{30,30,30,0},512,256))throw new AssertionError("top-aligned inset");
+        if(!ContentCropPolicy.validCrop(new int[]{0,0,30,30},512,256))throw new AssertionError("letterbox");
         // Regression: top-aligned full-width image, 36% black bottom padding.
         int w=512,h=256,bottom=92;
         java.nio.ByteBuffer probe=java.nio.ByteBuffer.allocate(w*h);
