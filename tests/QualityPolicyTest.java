@@ -12,7 +12,9 @@ public final class QualityPolicyTest {
         require(s.split("qualitySample\\(",-1).length-1==4,"four neighbors plus one center sample");
         require(s.contains("1.-edge")&&s.contains(".12*q*edge"),"edge protection and smoothing");
         require(s.contains("result=clamp(base+delta,lo-margin,hi+margin)"),"bounded per-channel detail");
-        require(AIQuality.OUTPUT.contains("postGrade(enhance(c,p,uStep,uQuality,uSat))"),"one output shader");
+        require(AIQuality.OUTPUT.contains("if(uUpscale>.5)")&&AIQuality.OUTPUT.contains("c=reconstruct(p,uStep,uQuality)")&&AIQuality.OUTPUT.contains("c=enhance(qualitySample(p),p,uStep,uQuality,uSat)")&&AIQuality.OUTPUT.contains("postGrade(c)"),"independent paths and one color output");
+        require(AIQuality.UPSCALE.split("qualitySample\\(",-1).length-1==4,"four-tap reconstruction with or without Quality");
+        require(AIQuality.UPSCALE.contains("(a-b-c+d)*direction")&&AIQuality.UPSCALE.contains("lo-margin,hi+margin"),"bounded directional interpolation");
         require(s.contains("min(range*.45,vec3(.045))*q*gate"),"texture-only headroom is bounded");
         System.out.println("QualityPolicyTest passed (shader policy and math, not GPU rendering)");
     }

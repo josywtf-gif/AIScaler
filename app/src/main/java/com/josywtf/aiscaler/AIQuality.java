@@ -1,6 +1,6 @@
 package com.josywtf.aiscaler;
 
-/** Bilinear resampling, bounded adaptive texture detail and color in one draw. */
+/** Edge-directed resampling, bounded adaptive texture detail and color in one draw. */
 final class AIQuality {
     private AIQuality(){}
     static final int MIN=0,MAX=5;
@@ -38,6 +38,39 @@ final class AIQuality {
             return clamp(mix(vec3(lum(result)),result,sat),0.,1.);
         }
         """;
+    // Four source texels reconstruct a subpixel triangle along the most coherent
+    // diagonal. On ambiguous textures use continuous, contrast-adaptive weights.
+    static final String UPSCALE="""
+        mediump float max3(mediump vec3 v){return max(v.r,max(v.g,v.b));}
+        mediump vec3 reconstruct(vec2 p,vec2 px,mediump float q){
+            vec2 grid=p/px-.5,f=fract(grid),o=(floor(grid)+.5)*px;
+            mediump vec3 a=qualitySample(o),b=qualitySample(o+vec2(px.x,0.));
+            mediump vec3 c=qualitySample(o+vec2(0.,px.y)),d=qualitySample(o+px);
+            mediump vec3 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
+            mediump float contrast=max3(hi-lo);
+            mediump float mainDiag=max3(abs(a-d)),otherDiag=max3(abs(b-c));
+            mediump float diagonal=otherDiag-mainDiag;
+            mediump float direction=smoothstep(.025,.20,abs(diagonal));
+            // Change the subpixel weights in texture areas without ringing.
+            mediump vec2 bend=f*(1.-f)*(2.*f-1.)*(.30+.70*q);
+            mediump vec3 top=mix(a,b,f.x+bend.x*(1.-smoothstep(.16,.54,max3(abs(a-b)))));
+            mediump vec3 bottom=mix(c,d,f.x+bend.x*(1.-smoothstep(.16,.54,max3(abs(c-d)))));
+            mediump vec3 base=mix(top,bottom,f.y+bend.y*(1.-smoothstep(.16,.54,max3(abs(top-bottom)))));
+            // Triangular interpolation cancels the bilinear saddle along coherent edges.
+            mediump float plus=min(f.x*(1.-f.y),f.y*(1.-f.x));
+            mediump float minus=min(f.x*f.y,(1.-f.x)*(1.-f.y));
+            base+=(a-b-c+d)*direction*(diagonal>0.?plus:-minus);
+            // Bounded texture contrast recovery, tapered to zero on cell boundaries.
+            mediump float window=4.*min(f.x*(1.-f.x),f.y*(1.-f.y));
+            mediump float gate=smoothstep(.003,.018,contrast)*(1.-smoothstep(.16,.42,contrast))*(1.-direction);
+            // Headroom only for alternating texture, never on a monotonic edge.
+            mediump float texture=1.-smoothstep(.25,.80,max(mainDiag,otherDiag)/max(contrast,.001));
+            mediump vec3 margin=min((hi-lo)*.20,vec3(.025))*q*gate*window*texture;
+            mediump float gain=.30+q*(3.5-2.35*min(1.,contrast*13.));
+            mediump vec3 delta=(base-.25*(a+b+c+d))*gain*gate*window;
+            return clamp(base+delta,lo-margin,hi+margin);
+        }
+        """;
     static final String OUTPUT="""
         #extension GL_OES_EGL_image_external : require
         precision highp float;
@@ -45,18 +78,25 @@ final class AIQuality {
         uniform highp samplerExternalOES image;
         uniform mat4 uMatrix,uCrop;
         uniform vec2 uStep;
-        uniform float uQuality,uSat;
+        uniform float uQuality,uSat,uUpscale;
         vec3 qualitySample(vec2 p){
             // Do not sample black padding around a cropped game or outside the producer crop.
             vec2 lo=uCrop[3].xy+.5*uStep;
             vec2 hi=uCrop[3].xy+vec2(uCrop[0].x,uCrop[1].y)-.5*uStep;
             return texture2D(image,(uMatrix*vec4(clamp(p,lo,max(lo,hi)),0.,1.)).xy).rgb;
         }
-        """+SHADER+PostProcess.GLSL+"""
+        """+SHADER+UPSCALE+PostProcess.GLSL+"""
         void main(){
             vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;
-            vec3 c=qualitySample(p);
-            gl_FragColor=vec4(postGrade(enhance(c,p,uStep,uQuality,uSat)),1.);
+            vec3 c;
+            if(uUpscale>.5){
+                c=reconstruct(p,uStep,uQuality);
+                if(uSat!=1.)c=mix(vec3(lum(c)),c,uSat);
+                c=clamp(c,0.,1.);
+            }else{
+                c=enhance(qualitySample(p),p,uStep,uQuality,uSat);
+            }
+            gl_FragColor=vec4(postGrade(c),1.);
         }
         """;
 }
