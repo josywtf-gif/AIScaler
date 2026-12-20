@@ -156,8 +156,8 @@ final class LiteInterpolator {
             boolean es3=version!=null&&version.startsWith("OpenGL ES 3");
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){
-                // Blend uses the isolated original ring, synthesis and identity scratch.
-                if((simple&&i>=N&&i<SYNTH)||(i==IDENTITY&&!es3))continue;
+                // Blend uses only the isolated original ring and synthesis target.
+                if((simple&&i>=N&&i<SYNTH)||(i==IDENTITY&&(simple||!es3)))continue;
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
@@ -176,8 +176,8 @@ final class LiteInterpolator {
                 if(status!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Pair FG framebuffer "+i);
             }
             check("init");
-            // Optional ES3 optimization; shader failure cannot disable frame generation.
-            if(es3)try{identityProgram=new Program(FrameIdentity.FRAGMENT);check("identity init");}
+            // Optional motion-path optimization; Blend must not issue identity queries.
+            if(es3&&!simple)try{identityProgram=new Program(FrameIdentity.FRAGMENT);check("identity init");}
             catch(RuntimeException|LinkageError failure){disableIdentity();}
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
@@ -203,7 +203,7 @@ final class LiteInterpolator {
             check("capture copy");ringCopies++;
             if(rgbaInput)integrity.capture(external,matrix,textures[next]);
             current=next;stamps[current]=timestamp;rawStamps[current]=rawTimestamp;lumaStamps[current]=Long.MIN_VALUE;frames=Math.min(N,frames+1);
-            if(checkIdentity&&previous>=0)submitIdentity(previous,current);
+            if(!simple&&checkIdentity&&previous>=0)submitIdentity(previous,current);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     // Return the currently visible source to the uploader before destroying the ring.
@@ -295,7 +295,7 @@ final class LiteInterpolator {
     boolean shownGenerated(){return shownGenerated;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=" fg_storage=isolated_rgba8 ring_copies="+ringCopies+" ring_texture_exchanges="+ringExchanges+" hold_texture_exchanges="+holdExchanges+" identity_status="+(identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;ringCopies=ringExchanges=holdExchanges=identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=" fg_storage=isolated_rgba8 ring_copies="+ringCopies+" ring_texture_exchanges="+ringExchanges+" hold_texture_exchanges="+holdExchanges+" identity_status="+(simple?"disabled_blend":identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;ringCopies=ringExchanges=holdExchanges=identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;

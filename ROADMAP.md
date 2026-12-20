@@ -1,0 +1,41 @@
+# Roadmap / План развития
+
+Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno devices and compatible Qualcomm proprietary and Mesa Turnip game drivers. This is a compatibility target, not a claim that every device/driver has been tested. Turnip is a Vulkan driver; AIScaler currently presents through Android GLES/EGL. Test the game driver separately from the AIScaler GLES renderer.
+
+## P0 — Correctness before features
+
+- [x] 0.9.59: fix false crop/zoom and isolate FG textures.
+- [x] 0.9.60: remove exact-frame identity GPU queries from Blend and avoid allocating its scratch target.
+- [ ] Reproduce horizontal stripes/blocks with identical game scene, settings and driver; compare FG off/on, RGBA synchronous/async, quality off/on, logging off/on.
+- [ ] Verify whether the artifacts disappear in 0.9.60. If not, isolate the first corrupt stage (producer, shared upload, ring, Blend, final output) and correct its ownership/state; do not mask it with additional detectors or frame-replacement heuristics.
+- [ ] Verify startup, pause/resume, rotation and display replacement without unexpected zoom, stale frames or incorrect geometry.
+- [ ] Keep existing supported capture fallbacks and capability-based GLES/EGL checks; avoid assumptions about a particular GPU or driver version.
+
+## P1 — Compatibility matrix
+
+All entries are planned until recorded as verified with device, Android version, driver version, AIScaler build and reproducible test results.
+
+| Representative Snapdragon family | GPU family | Qualcomm stock game driver | Compatible Turnip game driver |
+|---|---|---|---|
+| Snapdragon 845 / 855 / 865 / 870 | Adreno 6xx | Pending | Pending, where supported |
+| Snapdragon 888 / 8 Gen 1 | Adreno 660 / 730 | Pending | Pending, where supported |
+| Snapdragon 8 Gen 2 / 8 Gen 3 | Adreno 740 / 750 | Pending | Pending, where supported |
+| Snapdragon 8 Elite and newer | Adreno 8xx and newer | Pending | Pending, where supported |
+| Other supported Snapdragon models | Device-specific Adreno | Pending | Pending, where supported |
+
+Scope: Android versions and hardware meeting app requirements (currently API 29+). Unsupported driver/device combinations are not certified. Extend the matrix for mid-range/older compatible hardware as devices become available.
+
+### Acceptance criteria
+
+- No horizontal stripes, block corruption, crashes or unexpected zoom in controlled tests with FG on/off.
+- Preserve 720p capture, crop behavior and quality/color controls.
+- Stable 30-to-60 cadence when source, display and GPU can sustain it; safe behavior at variable FPS and during capture gaps.
+- No new GPU passes, waits or memory allocation without measured justification; compare sustained FPS, frame intervals, power and thermal behavior against previous build.
+- Test fast camera turns, static scenes, UI/text, loading screens, pause/resume and both orientations.
+
+## P2 — Efficiency and maintenance
+
+- [ ] Remove redundant work only after profiling; prefer minimal corrections to extra buffering and workaround layers.
+- [ ] Keep software GLES shader, cadence, capture and geometry regression tests passing.
+- [ ] Record real-device results in the roadmap or linked issues; update [CHANGELOG.md](CHANGELOG.md) for every version and publish only after CI passes.
+- [ ] Prioritize compatibility and visual correctness over new features.

@@ -1,0 +1,50 @@
+# Changelog / История изменений
+
+Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
+
+## 0.9.60
+- Blend: disable exact-frame identity GPU queries and their full-size scratch allocation. The motion path retains its existing behavior.
+- Preserve RGBA Async, fixed 720p, existing crop, quality/color settings and the 60 FPS target. No new rendering passes, synchronization waits or artifact masking.
+- Add roadmap and release history. Device verification of stripe/block artifacts is still required.
+
+## 0.9.59 / build-153 — 2026-12-20
+- Reject incoherent content crop measurements and confirm only fresh frames; isolate identity queries from live synthesis and hold textures. Fixed 720p, quality and 60 FPS target retained.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-153)
+
+## 0.9.58 / build-151 — 2026-12-20
+- Fixed midpoint blend; compatible single-context RGBA default with optional capture backends; reduced unused GPU resources, staging fences and bounded cadence jitter. Fixed 720p, quality and 60 FPS target retained.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-151)
+
+## 0.9.57 / build-150 — 2026-12-20
+- Default single-context RGBA capture; optional shared CPU upload and hardware import; alternate midpoint blend and sparse texture integrity diagnostics. Fixed 720p, quality and 60 FPS target retained.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-150)
+
+## 0.9.56 / build-149 — 2026-12-20
+- Isolated RGBA8 frame-generation textures, GPU-only ring copy, texture feedback guards, safer motion fallback and preparation fencing. Fixed 720p capture and quality levels unchanged.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-149)
+
+## 0.9.55 / build-147 — 2026-12-20
+- Fixed 720p capture and presentation, single-pass adaptive detail levels 1–5, coherent render settings, simplified preparation deadline, preserved hardware-buffer synchronization.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-147)
+
+## 0.9.54 / build-146 — 2026-12-20
+- 720p capture, bounded SGSR1 with stronger integrated adaptive sharpening, conservative 30-to-60 midpoint generation, motion-only preparation and thermal protection.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-146)
+
+## 0.9.53 / build-144 — 2026-12-20
+- Fixed 720p capture, single-pass SGSR1 upscaling and sharpening with FSR fallback, bounded 900p processing, thermal reduction and improved prepared-frame reuse.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-144)
+
+## 0.9.52 / build-141 — 2026-12-20
+- Selectable 540/600/720p capture, 900p reconstruction and sharpening, native output, safer motion fallback and deadline-aware preparation.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-141)
+
+## 0.9.51 / build-138 — 2026-12-20
+- Single-copy hardware capture, native output, 60 FPS cadence, adaptive identity and GPU-aware preparation, unchanged EASU/RCAS quality.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-138)
+
+## 0.9.50 / build-135 — 2026-12-20
+- Adaptive frame fallback, bounded FSR EASU reconstruction, native output, safe static-frame reuse, and separate SR/FG diagnostics.
+- [Release](https://github.com/josywtf-gif/AIScaler/releases/tag/build-135)
+
+Earlier historical notes remain in [README.md](README.md).

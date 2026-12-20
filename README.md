@@ -1,3 +1,9 @@
+# Project status
+
+- [Roadmap / Compatibility matrix](ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+- [APK releases](https://github.com/josywtf-gif/AIScaler/releases)
+
 ## 0.9.53 — SGSR1 and motion stability
 - Fixed 1280×720 capture (720×1280 portrait), including existing installations with a previously saved resolution. Native fullscreen output remains unchanged.
 - Single-pass SGSR1 edge-directed reconstruction and sharpening (Qualcomm BSD-3-Clause reference, explicit GLES/OES taps) at the existing 900p pixel budget. FSR remains the compatibility fallback. The Quality slider controls reconstruction strength; saturation and postprocessing remain independent.
