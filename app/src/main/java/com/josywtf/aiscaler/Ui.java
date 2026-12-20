@@ -80,10 +80,10 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.QUALITY_ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);java.util.function.BooleanSupplier blocked=()->ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);java.util.function.BooleanSupplier blocked=()->ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
         Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
         toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
-        observe(toggle,p,sync,key,AIRenderScale.ENABLED,ImageQuality.QUALITY_ENABLED,ImageQuality.SATURATION_ENABLED,PostProcess.KEY);return toggle;
+        observe(toggle,p,sync,key,ImageQuality.SATURATION_ENABLED,PostProcess.KEY);return toggle;
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
@@ -113,15 +113,16 @@ final class Ui {
         switchSetting(l,"Генерация кадров","frameMode");
     }
     static void filters(LinearLayout l){
-        steppedFilter(l,"Качество",ImageQuality.QUALITY_ENABLED,"qualityLevel",false);
+        steppedFilter(l,"Качество",null,"qualityLevel",false);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
     }
-    // Both filters share the same slider width, numeric column and expansion.
+    // Quality has one always-visible 0–5 slider. Saturation keeps its own switch.
     private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
-        Switch toggle=switchSetting(parent,title,enabled);
-        LinearLayout detail=expandable(parent),row=row(c);
-        SeekBar bar=new SeekBar(c);bar.setMin(1);bar.setMax(5);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        Switch toggle=saturation?switchSetting(parent,title,enabled):null;
+        LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
+        if(!saturation)parent.addView(text(c,title,16,TEXT));
+        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:0);bar.setMax(5);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);
         TextView value=heading(c,"",14);value.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         row.addView(bar,new LinearLayout.LayoutParams(0,-1,1));
@@ -129,15 +130,14 @@ final class Ui {
         detail.addView(row,new LinearLayout.LayoutParams(-1,dp(c,40)));
         Runnable sync=()->{int level=saturation?ImageQuality.saturationLevel(p):ImageQuality.qualityLevel(p);
             if(bar.getProgress()!=level)bar.setProgress(level);value.setText(Integer.toString(level));
-            boolean on=saturation?ImageQuality.saturationEnabled(p):ImageQuality.qualityEnabled(p);
-            toggle.setChecked(on);bar.setEnabled(on);reveal(detail,on);
+            if(saturation){boolean on=ImageQuality.saturationEnabled(p);toggle.setChecked(on);bar.setEnabled(on);reveal(detail,on);}
         };
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(Integer.toString(v));if(user&&(saturation?ImageQuality.saturationEnabled(p):ImageQuality.qualityEnabled(p)))p.edit().putInt(key,saturation?AIQuality.saturationPercent(v):v).apply();}
+            public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(Integer.toString(v));if(user&&(!saturation||ImageQuality.saturationEnabled(p)))p.edit().putInt(key,saturation?AIQuality.saturationPercent(v):v).apply();}
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });
-        observe(detail,p,sync,enabled,key,AIRenderScale.ENABLED,PostProcess.KEY);
+        if(saturation)observe(detail,p,sync,enabled,key,PostProcess.KEY);else observe(row,p,sync,key);
     }
     private static LinearLayout expandable(LinearLayout parent){
         LinearLayout detail=col(parent.getContext());detail.setClipChildren(true);detail.setClipToPadding(true);
@@ -174,8 +174,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void upscaling(LinearLayout parent){
-        switchSetting(parent,"Апскейл",AIRenderScale.ENABLED);
-    }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).putBoolean(ImageQuality.QUALITY_ENABLED,false).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

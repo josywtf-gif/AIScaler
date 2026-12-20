@@ -6,11 +6,12 @@ public final class AIScalerApp extends Application {
         android.content.SharedPreferences prefs=Ui.prefs(this);
         if(prefs.contains("rgbaCapture")||prefs.contains("hardwareImport")||prefs.contains("directOutput")||prefs.contains("nativeCapture"))
             prefs.edit().remove("rgbaCapture").remove("hardwareImport").remove("directOutput").remove("nativeCapture").apply();
-        // Preserve the user's enabled/disabled choice, discard obsolete profiles.
-        if(prefs.contains("fsrEnabled")||prefs.contains("fsrScale")){
+        // Preserve the previous quality choice; the obsolete standalone upscale
+        // is not a quality setting and is intentionally not migrated.
+        if(prefs.contains("qualityEnabled")||prefs.contains("upscaleEnabled")||prefs.contains("fsrEnabled")||prefs.contains("fsrScale")){
             android.content.SharedPreferences.Editor edit=prefs.edit();
-            if(!prefs.contains(AIRenderScale.ENABLED))edit.putBoolean(AIRenderScale.ENABLED,prefs.getBoolean("fsrEnabled",false));
-            edit.remove("fsrEnabled").remove("fsrScale").apply();
+            if(prefs.contains("qualityEnabled"))edit.putInt("qualityLevel",prefs.getBoolean("qualityEnabled",false)?ImageQuality.clamp(prefs.getInt("qualityLevel",1),1,5):0);
+            edit.remove("qualityEnabled").remove("upscaleEnabled").remove("fsrEnabled").remove("fsrScale").apply();
         }
         // An active color grade owns saturation; Quality remains independent.
         if(PostProcess.normalize(prefs.getInt(PostProcess.KEY,0))!=0)prefs.edit().putBoolean(ImageQuality.SATURATION_ENABLED,false).apply();

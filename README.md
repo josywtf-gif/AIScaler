@@ -1,3 +1,9 @@
+## 0.9.48 — Super Resolution
+- Replaces the old standalone Upscale and Quality filters with a single Quality slider (0–5). Levels 1–5 use the GameNative RCAS stops (2, 1.5, 1, 0.5, 0); zero bypasses both FSR passes.
+- AMD FSR 1.0 EASU (12 taps) and RCAS (5 taps, optional AMD denoise enabled) adapted from the [MIT GPUOpen reference](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h). No GameNative engine code linked. SDR display-encoded RGB, highp coordinates/weights; color and postprocessing remain in the final draw.
+- A single reusable output-sized RGBA target, lazy allocation, no CPU readback. Native-size capture bypasses EASU. Output follows window size, preserving fit/stretch and crop; virtual display and frame-generation shaders/cadence stay at 720p.
+- Software GLES regressions cover EASU edge accuracy, all RCAS strengths, native bypass, crop, orientation, colors, and existing generation. Actual GPU timing, FPS and thermals require phone testing; two full-resolution passes are more expensive than the previous single-pass filter.
+
 ## 0.9.47 — directional upscale
 - Optional 720p to 1080p edge-directed triangular reconstruction and bounded texture contrast, including with Quality off. Four source samples per output pixel; same pass for independent Quality and color. The 720p filter is unchanged.
 - Geometry, capture, frame synthesis and cadence remain unchanged. GLES tests compare against independently supersampled edges and verify texture levels, flat fields, colors, crop and orientation.

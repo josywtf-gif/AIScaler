@@ -132,7 +132,7 @@ public final class OverlayService extends Service {
                 heading.setText(labels[selectedTab]);content.removeAllViews();scroll.scrollTo(0,0);
                 // Build detached so preference observers register on attachment, including tab switches.
                 LinearLayout page=Ui.col(this);
-                if(selectedTab==0){Ui.upscaling(page);Ui.filters(page);Ui.stretch(page);}
+                if(selectedTab==0){Ui.filters(page);Ui.stretch(page);}
                 else if(selectedTab==1){Ui.postProcessing(page);}
                 else{Ui.generation(page);Ui.switchSetting(page,"Статистика FPS","fpsHud");}
                 content.addView(page,new LinearLayout.LayoutParams(-1,-2));

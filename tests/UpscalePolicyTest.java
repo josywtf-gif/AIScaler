@@ -2,16 +2,12 @@ package com.josywtf.aiscaler;
 public final class UpscalePolicyTest {
     public static void main(String[] args){
         if(UpscaleGeometry.SOURCE_RESOLUTION!=720)throw new AssertionError("fixed 720p capture");
-        for(boolean landscape:new boolean[]{true,false}){
-            int[] nativeSize=UpscaleGeometry.targetSize(landscape,false);
-            int[] scaled=UpscaleGeometry.targetSize(landscape,true);
-            if(!java.util.Arrays.equals(nativeSize,landscape?new int[]{1280,720}:new int[]{720,1280}))throw new AssertionError("720p output");
-            if(!java.util.Arrays.equals(scaled,landscape?new int[]{1920,1080}:new int[]{1080,1920}))throw new AssertionError("1080p output");
-            for(int[] output:new int[][]{nativeSize,scaled}){
-                if(!java.util.Arrays.equals(UpscaleGeometry.size(output[0],output[1],240),landscape?new int[]{1280,720,240}:new int[]{720,1280,240}))throw new AssertionError("capture must not change with upscale");
-            }
-            if(UpscaleGeometry.size(scaled[0],scaled[1],60)[2]!=72)throw new AssertionError("minimum DPI");
-            if(UpscaleGeometry.size(scaled[0],scaled[1],500)[2]!=480)throw new AssertionError("maximum DPI");
+        for(int[] output:new int[][]{{1280,720},{1920,1080},{2400,1080},{1080,2400},{720,1280}}){
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1]),output))throw new AssertionError("native output geometry");
+            int[] expected=output[0]>=output[1]?new int[]{1280,720,240}:new int[]{720,1280,240};
+            if(!java.util.Arrays.equals(UpscaleGeometry.size(output[0],output[1],240),expected))throw new AssertionError("fixed capture independent of output");
+            if(UpscaleGeometry.size(output[0],output[1],60)[2]!=72)throw new AssertionError("minimum DPI");
+            if(UpscaleGeometry.size(output[0],output[1],500)[2]!=480)throw new AssertionError("maximum DPI");
         }
         // Screenshot regressions: about 6% and 12% side bars, with the
         // equally scaled picture aligned to the top of the output.
@@ -31,6 +27,6 @@ public final class UpscalePolicyTest {
         if(ContentCropPolicy.singleBottomInset(new int[]{-1,0,92,0},h))throw new AssertionError("ambiguous side");
         if(ContentCropPolicy.singleBottomInset(new int[]{0,0,92,20},h))throw new AssertionError("ambiguous top");
         if(ContentCropPolicy.edge(java.nio.ByteBuffer.allocate(w*h),w,h,false,false)!=-1)throw new AssertionError("black frame");
-        System.out.println("720p / 1080p geometry and inset regressions passed");
+        System.out.println("720p / native geometry and inset regressions passed");
     }
 }
