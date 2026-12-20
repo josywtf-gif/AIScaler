@@ -2,6 +2,12 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.66
+- Unified flat black/graphite Steam Deck-inspired main app, side panel, selectors, switches, sliders, shader list and update button. Keep compact handle-anchored panel geometry; remove the panel Back button (outside tap and system Back still close it).
+- Share image, shader and performance settings between the main app and overlay. Rename FPS statistics to Statistics; independently select 13 metrics, hide configuration rows when disabled.
+- Transparent color-coded HUD with separate startup/error messages. Show input/output/generated FPS, estimated frame interval, capture size, quality, CPU/GPU data, RAM and battery where available; unsupported sensor readings show a dash.
+- No changes to the graphics pipeline; real-device layout, touch-through and sensor validation required.
+
 ## 0.9.65
 - Use a rotation-independent compact panel height: half the long display edge, capped by the short edge and available safe insets. Landscape no longer halves its already short height. Preserve width, handle anchor, scrolling and all graphics settings.
 

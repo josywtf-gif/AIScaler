@@ -17,14 +17,14 @@ final class LiquidSegments extends LinearLayout {
     private boolean ready;
     LiquidSegments(Context c){
         super(c);setOrientation(HORIZONTAL);setGravity(android.view.Gravity.CENTER_VERTICAL);
-        setBackground(Ui.glass(c,false,36));Ui.pad(this,5);setWillNotDraw(false);
-        drop=Ui.glass(c,true,30);
+        setBackgroundColor(Ui.CARD);Ui.pad(this,2);setWillNotDraw(false);
+        drop=Ui.bg(c,Ui.PRIMARY,0);
     }
     void select(View view,boolean animate){
         if(chosen==view&&ready)return;
         chosen=view;
         if(!isLaidOut()||getWidth()==0){requestLayout();return;}
-        move(animate);
+        move(false);
     }
     private void stop(){if(animator!=null){animator.cancel();animator=null;}}
     private void move(boolean animated){

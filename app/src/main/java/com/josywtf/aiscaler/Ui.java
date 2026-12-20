@@ -9,23 +9,20 @@ import android.view.*;
 import android.widget.*;
 
 final class Ui {
-    static final int BG=0xff101010, CARD=0xff202020, INNER=0xff2a2a2a, ACCENT=0xffffffff, PRIMARY=0xffeeeeee, TEXT=0xfff5f5f5, MUTED=0xffb5b5b5, LINE=0xff414141;
-    static final int ACTIVE_TEXT=0xff171717;
+    static final int BG=0xff101010, CARD=0xff1d1d1d, INNER=0xff303030, ACCENT=0xffe6e6e6, PRIMARY=0xff414141, TEXT=0xfff5f5f5, MUTED=0xffb5b5b5, LINE=0xff414141;
+    static final int ACTIVE_TEXT=TEXT;
     static final PathInterpolator EASE=new PathInterpolator(.2f,.75f,.2f,1f);
     static int dp(Context c,float n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     static GradientDrawable bg(Context c,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;}
     static GradientDrawable outlined(Context c,int color,int radius){GradientDrawable d=bg(c,color,radius);d.setStroke(dp(c,1),LINE);return d;}
-    static GradientDrawable pageBackground(Context c){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4a4a4a,0xff262626,0xff111111});}
-    static GradientDrawable glass(Context c,boolean active,int radius){
-        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,active?new int[]{0xffffffff,PRIMARY}:new int[]{0x994b4b4b,0xaa222222});
-        d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),active?0xffdddddd:0x887f7f7f);return d;
-    }
-    static GradientDrawable panel(Context c){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xf0414141,0xf5232323,0xf0141414});d.setCornerRadius(dp(c,20));d.setStroke(dp(c,1),0xff777777);return d;}
-    static GradientDrawable gradient(Context c,int radius){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff353535,0xff252525,0xff202020});d.setCornerRadius(dp(c,radius));return d;}
+    static GradientDrawable pageBackground(Context c){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{BG,BG});}
+    static GradientDrawable glass(Context c,boolean active,int radius){return bg(c,active?PRIMARY:CARD,0);}
+    static GradientDrawable panel(Context c){return bg(c,BG,0);}
+    static GradientDrawable gradient(Context c,int radius){return bg(c,CARD,0);}
     static LinearLayout col(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     static void pad(View v,int n){int p=dp(v.getContext(),n);v.setPadding(p,p,p,p);}
-    static LinearLayout card(LinearLayout parent,int padding){Context c=parent.getContext();LinearLayout l=col(c);l.setBackground(glass(c,false,26));pad(l,padding);l.setElevation(dp(c,1));parent.addView(l,new LinearLayout.LayoutParams(-1,-2));return l;}
+    static LinearLayout card(LinearLayout parent,int padding){Context c=parent.getContext();LinearLayout l=col(c);l.setBackground(glass(c,false,26));pad(l,padding);l.setElevation(0);parent.addView(l,new LinearLayout.LayoutParams(-1,-2));return l;}
     static TextView text(Context c,String s,int sp,int color){TextView t=new TextView(c);t.setText(s);t.setTextSize(sp);t.setTextColor(color);t.setIncludeFontPadding(false);t.setLineSpacing(dp(c,2),1f);return t;}
     static TextView heading(Context c,String s,int sp){TextView t=text(c,s,sp,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
     static void space(LinearLayout l,int n){View v=new View(l.getContext());l.addView(v,new LinearLayout.LayoutParams(1,dp(l.getContext(),n)));}
@@ -33,14 +30,13 @@ final class Ui {
     static void section(LinearLayout l,String title){TextView t=heading(l.getContext(),title,15);t.setTextColor(MUTED);l.addView(t);space(l,10);}
     static void styleButton(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:TEXT);t.setBackground(new RippleDrawable(ColorStateList.valueOf(selected?0x22000000:0x33ffffff),glass(c,selected,30),null));}
     static void styleDanger(TextView t){
-        Context c=t.getContext();GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffbd4444,0xff8e2525});
-        d.setCornerRadius(dp(c,30));d.setStroke(dp(c,1),0xffd66b6b);
+        Context c=t.getContext();GradientDrawable d=bg(c,0xff803333,0);
         t.setTextColor(0xffffffff);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),d,null));
     }
-    static void styleTab(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:MUTED);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),selected?glass(c,true,26):bg(c,0x00000000,26),bg(c,0xffffffff,26)));t.setSelected(selected);}
+    static void styleTab(TextView t,boolean selected){Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:MUTED);t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),selected?glass(c,true,26):bg(c,0x00000000,0),bg(c,0xffffffff,0)));t.setSelected(selected);}
     static void segmentLabel(TextView t,boolean selected){
         Context c=t.getContext();t.setTextColor(selected?ACTIVE_TEXT:MUTED);
-        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x24ffffff),bg(c,0x00000000,26),bg(c,0xffffffff,26)));t.setSelected(selected);
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x24ffffff),bg(c,0x00000000,0),bg(c,0xffffffff,0)));t.setSelected(selected);
     }
     static void pressMotion(View v){
         StateListAnimator states=new StateListAnimator();
@@ -69,18 +65,18 @@ final class Ui {
         bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);bar.setProgress(ImageQuality.clamp(p.getInt(key,def),min,max));}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});
     }
     private static void styleSlider(Context c,SeekBar bar){
-        GradientDrawable track=bg(c,0xff505255,6);GradientDrawable progress=bg(c,ACCENT,6);
+        GradientDrawable track=bg(c,INNER,2);GradientDrawable progress=bg(c,ACCENT,2);
         LayerDrawable layers=new LayerDrawable(new Drawable[]{track,new ClipDrawable(progress,Gravity.LEFT,ClipDrawable.HORIZONTAL)});
         layers.setId(0,android.R.id.background);layers.setId(1,android.R.id.progress);
         for(int j=0;j<2;j++){layers.setLayerHeight(j,dp(c,6));layers.setLayerGravity(j,Gravity.FILL_HORIZONTAL|Gravity.CENTER_VERTICAL);}
-        bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,0xff252729,16);thumb.setSize(dp(c,20),dp(c,20));thumb.setStroke(dp(c,2),ACCENT);bar.setThumb(thumb);bar.setThumbOffset(dp(c,10));bar.setSplitTrack(false);
+        bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,CARD,3);thumb.setSize(dp(c,20),dp(c,20));thumb.setStroke(dp(c,2),ACCENT);bar.setThumb(thumb);bar.setThumbOffset(dp(c,10));bar.setSplitTrack(false);
     }
     static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран","stretch");}
     static Switch switchSetting(LinearLayout l,String label,String key){
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
-        GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
-        StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);java.util.function.BooleanSupplier blocked=()->ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        GradientDrawable thumb=bg(c,TEXT,3);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
+        StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,0xff747474,4),off=outlined(c,INNER,4);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
         Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
         toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         observe(toggle,p,sync,key,ImageQuality.SATURATION_ENABLED,PostProcess.KEY);return toggle;
@@ -101,7 +97,7 @@ final class Ui {
         Runnable sync=()->{int selected=PostProcess.normalize(p.getInt(PostProcess.KEY,0));
             for(int i=0;i<rows.length;i++)if(rows[i]!=null){boolean on=i==selected;
                 rows[i].setText((on?"●  ":"○  ")+PostProcess.NAMES[i]);
-                rows[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,on?0xff344354:0xff20252d,0),null));
+                rows[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,on?PRIMARY:CARD,0),null));
                 rows[i].setSelected(on);}};
         for(int i=0;i<rows.length;i++){final int id=i;TextView t=heading(c,PostProcess.NAMES[i],15);rows[i]=t;
             t.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));t.setMinHeight(dp(c,44));t.setGravity(Gravity.CENTER_VERTICAL);t.setFocusable(true);
@@ -112,6 +108,13 @@ final class Ui {
     static void generation(LinearLayout l){
         switchSetting(l,"Генерация кадров","frameMode");
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});
+    }
+    static void statistics(LinearLayout l){
+        Context c=l.getContext();SharedPreferences p=prefs(c);
+        switchSetting(l,"Статистика","fpsHud");
+        LinearLayout detail=col(c);l.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<StatsOptions.KEYS.length;i++)switchSetting(detail,StatsOptions.LABELS[i],StatsOptions.KEYS[i]);
+        observe(detail,p,()->detail.setVisibility(p.getBoolean("fpsHud",false)?View.VISIBLE:View.GONE),"fpsHud");
     }
     static void captureResolution(LinearLayout l){
         options(l,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{600,720},new String[]{"600","720"});
@@ -179,5 +182,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void reset(Context c){prefs(c).edit().remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",1).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){SharedPreferences.Editor editor=prefs(c).edit();for(String key:StatsOptions.KEYS)editor.remove(key);editor.remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",1).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }
