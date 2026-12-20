@@ -185,7 +185,7 @@ for preset in range(6):
     final=read(draw(post_rcas,16,12,{"image":src},(1/16,1/12),floats={"uSharp":0,"uSat":1,"uPost":preset}),16,12)
     assert max(abs(a-b) for a,b in zip(out,direct))<=1 and max(abs(a-b) for a,b in zip(out,final))<=1,"postprocessing output paths disagree"
 assert len(grades)==5,"presets must be distinct"
-def upscale(pixels,sharp=0.6):
+def upscale(pixels,sharp=0.45):
     t=texture(16,12,pixels)
     scaled=draw(easu,24,18,{"image":t},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":ident})
     return read(draw(rcas,24,18,{"image":scaled},(1/24,1/18),floats={"uSharp":sharp,"uSat":1}),24,18)
@@ -196,6 +196,11 @@ edge=bytes(channel for y in range(12) for x in range(16) for channel in ((32,32,
 out=upscale(edge,0.)
 assert min(out[0::4])>=31 and max(out[0::4])<=225,"EASU deringing"
 assert out[4*3]==32 and out[4*20]==224,"FSR edge orientation"
+# Diagonal subpixel AA must provide intermediate values without overshoot.
+diagonal=bytes(v for y in range(12) for x in range(16) for v in ((32,32,32,255) if x<=y else (224,224,224,255)))
+soft=upscale(diagonal,0.)
+assert any(48<v<208 for v in soft[0::4]),"FSR diagonal AA"
+assert min(soft[0::4])>=31 and max(soft[0::4])<=225,"FSR AA bounds"
 # A centered inset must not pull black padding into the EASU footprint.
 for inset_w,inset_h,offset_x,offset_y in ((12,8,2,4),(12,10,2,0)):
     pixels=bytes(v for y in range(12) for x in range(16) for v in ((40,120,200,255) if offset_x<=x<offset_x+inset_w and offset_y<=y<offset_y+inset_h else (0,0,0,255)))

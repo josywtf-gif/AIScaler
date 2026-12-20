@@ -11,6 +11,9 @@ public final class AIScalerApp extends Application {
             int scale=AIUpscaleConfig.normalize(oldScale);
             if(oldScale!=scale)prefs.edit().putInt(AIRenderScale.MODE,scale).apply();
         }
+        // Migrate conflicting settings from older builds; FSR and the active grade win.
+        if(AIRenderScale.enabled(prefs))prefs.edit().putBoolean(ImageQuality.QUALITY_ENABLED,false).apply();
+        if(PostProcess.normalize(prefs.getInt(PostProcess.KEY,0))!=0)prefs.edit().putBoolean(ImageQuality.SATURATION_ENABLED,false).apply();
         int oldMode=prefs.getInt("frameMode",0),mode=FrameGeneration.normalize(oldMode);
         if(oldMode!=mode)prefs.edit().putInt("frameMode",mode).apply();
         // Full-screen is the new default; user may switch it off after this one-time migration.

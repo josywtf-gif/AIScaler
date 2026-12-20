@@ -25,7 +25,7 @@ final class AIUpscaleConfig {
     static final int DEFAULT_MODE=50;
     static final int[] MODES={70,60,50,40};
     static final String[] LABELS={"Ультра качество","Качество","Баланс","Производительность"};
-    static final float RCAS_MAX_STRENGTH=1f;
+    static final float RCAS_STRENGTH=.45f;
     static int normalize(int mode){
         switch(mode){case 83:case 75:case 67:case 70:return 70;case 60:case 50:case 40:return mode;default:return DEFAULT_MODE;}
     }
@@ -111,6 +111,9 @@ final class AIUpscaleConfig {
             accum(col,total,vec2(0.,2.)-p,dir,aniso,lob,n);
             accum(col,total,vec2(1.,2.)-p,dir,aniso,lob,o);
             vec3 lo=min(min(f,g),min(j,k)),hi=max(max(f,g),max(j,k));
+            // Subpixel AA from the existing four central taps; no extra texture reads.
+            vec3 aa=mix(mix(f,g,p.x),mix(j,k,p.x),p.y);
+            col=mix(clamp(col/max(total,1e-6),lo,hi),aa,.20+.12*len);total=1.;
             gl_FragColor=vec4(clamp(col/max(total,1e-6),lo,hi),1.);
         }
         """;

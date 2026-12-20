@@ -97,7 +97,7 @@ final class AIUpscaler {
             Pass easu;
             if(oes){if(external==null)external=new Pass(PostProcess.easu(EASU));easu=external;}
             else{if(internal==null)internal=new Pass(PostProcess.easu(RgbaCapture.sampler2D(EASU)));easu=internal;}
-            float strength=Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp));
+            float strength=AIUpscaleConfig.RCAS_STRENGTH; // FSR owns sharpening, independent of Quality.
             // Neutral RCAS is an identity copy. Write moving frames straight to the viewport.
             boolean direct=strength==0f&&saturation==1f&&!held;
             if(direct)invalidate();

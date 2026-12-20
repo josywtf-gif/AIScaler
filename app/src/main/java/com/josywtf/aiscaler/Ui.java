@@ -80,9 +80,10 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.QUALITY_ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);toggle.setOnCheckedChangeListener((b,v)->{toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
-        SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))toggle.setChecked(checked.getAsBoolean());};
-        toggle.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);toggle.setChecked(checked.getAsBoolean());}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});return toggle;
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.QUALITY_ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);java.util.function.BooleanSupplier blocked=()->AIRenderScale.ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.QUALITY_ENABLED.equals(key)?AIRenderScale.enabled(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
+        toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
+        observe(toggle,p,sync,key,AIRenderScale.ENABLED,ImageQuality.QUALITY_ENABLED,ImageQuality.SATURATION_ENABLED,PostProcess.KEY);return toggle;
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
@@ -104,7 +105,7 @@ final class Ui {
                 rows[i].setSelected(on);}};
         for(int i=0;i<rows.length;i++){final int id=i;TextView t=heading(c,PostProcess.NAMES[i],15);rows[i]=t;
             t.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));t.setMinHeight(dp(c,44));t.setGravity(Gravity.CENTER_VERTICAL);t.setFocusable(true);
-            t.setContentDescription(PostProcess.NAMES[i]+". "+PostProcess.DETAILS[i]);t.setOnClickListener(v->p.edit().putInt(PostProcess.KEY,id).apply());
+            t.setContentDescription(PostProcess.NAMES[i]+". "+PostProcess.DETAILS[i]);t.setOnClickListener(v->{int old=PostProcess.normalize(p.getInt(PostProcess.KEY,0));SharedPreferences.Editor edit=p.edit().putInt(PostProcess.KEY,id);if(id!=0){edit.putBoolean(ImageQuality.SATURATION_ENABLED,false);if(old==0)Toast.makeText(c,"Шейдер использует свою цветокоррекцию. Насыщенность отключена.",Toast.LENGTH_LONG).show();}edit.apply();});
             parent.addView(t,new LinearLayout.LayoutParams(-1,-2));space(parent,4);}
         observe(parent,p,sync,PostProcess.KEY);
     }
@@ -129,14 +130,14 @@ final class Ui {
         Runnable sync=()->{int level=saturation?ImageQuality.saturationLevel(p):ImageQuality.qualityLevel(p);
             if(bar.getProgress()!=level)bar.setProgress(level);value.setText(Integer.toString(level));
             boolean on=saturation?ImageQuality.saturationEnabled(p):ImageQuality.qualityEnabled(p);
-            toggle.setChecked(on);reveal(detail,on);
+            toggle.setChecked(on);bar.setEnabled(on);reveal(detail,on);
         };
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(Integer.toString(v));if(user)p.edit().putInt(key,saturation?AIQuality.saturationPercent(v):v).apply();}
+            public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(Integer.toString(v));if(user&&(saturation?ImageQuality.saturationEnabled(p):ImageQuality.qualityEnabled(p)))p.edit().putInt(key,saturation?AIQuality.saturationPercent(v):v).apply();}
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });
-        observe(detail,p,sync,enabled,key);
+        observe(detail,p,sync,enabled,key,AIRenderScale.ENABLED,PostProcess.KEY);
     }
     private static LinearLayout expandable(LinearLayout parent){
         LinearLayout detail=col(parent.getContext());detail.setClipChildren(true);detail.setClipToPadding(true);

@@ -65,7 +65,7 @@ public final class PairCadenceTest {
         require(OriginalCadence.liveDelay(50*MS,SLOT)<=42*MS,"stall cannot inflate delay");
         require(OriginalCadence.liveDelay(50*MS,SLOT,true)==OriginalCadence.liveDelay(50*MS,SLOT),"stalled source must not gain lookahead");
         require(OriginalCadence.liveDelay(SLOT,SLOT,true)==OriginalCadence.liveDelay(SLOT,SLOT),"native rate unchanged");
-        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)==OriginalCadence.liveDelay(2.*SLOT,SLOT)+SLOT/2,"locked midpoint lookahead");
+        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)==Math.min(AIFrameGen.MAX_DELAY,OriginalCadence.liveDelay(2.*SLOT,SLOT)+SLOT),"locked midpoint lookahead");
         require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)<=AIFrameGen.MAX_DELAY,"lookahead bounded");
         long[] stamps={0,33_250_000L,66_500_000L};
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
@@ -82,6 +82,11 @@ public final class PairCadenceTest {
             OriginalCadence.selectUniform(regular,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
             phase(c,i%2==0?0f:.5f,"uniform 30 cadence "+i);
         }
+        OriginalCadence.selectUniform(regular,3,4,3*SLOT+7*SLOT/10,SLOT,2*SLOT,AIFrameGen.MAX_PAIR,true,false,c);
+        phase(c,.5f,"late grid retains unshown midpoint");
+        OriginalCadence.selectUniform(regular,3,4,4*SLOT+7*SLOT/10,SLOT,3*SLOT,AIFrameGen.MAX_PAIR,true,false,c);
+        require(c.time==4*SLOT&&c.phase==0f,"late grid preserves next original");
+        require(OriginalCadence.pairLimit(2.*SLOT,SLOT,true)==AIFrameGen.MAX_PAIR,"locked jitter bounded by raw gap safety limit");
         OriginalCadence.SourceTimeline clock=new OriginalCadence.SourceTimeline();
         long[] stamps=new long[4];
         for(int i=0;i<4;i++)stamps[i]=clock.accept(Math.round(i*4./3.)*SLOT,4.*SLOT/3.,SLOT,true);

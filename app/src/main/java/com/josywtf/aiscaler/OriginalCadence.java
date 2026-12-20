@@ -93,17 +93,17 @@ final class OriginalCadence {
             if(right<0||left<0){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
         }
         // In a locked 2:1 stream, only originals and midpoints are valid
-        // samples of a regular pair. A broader monotonic selection window
-        // absorbs PLL drift without rendering two fractional images per pair.
+        // samples of a regular pair. Prefer the earliest unshown sample within
+        // the jitter window so phase drift cannot skip a valid midpoint.
         if(locked&&!nativeRate){
-            long limit=slot*3/5,distance=Long.MAX_VALUE,chosen=Long.MIN_VALUE;int ca=-1,cb=-1;
+            long limit=slot*3/4,chosen=Long.MAX_VALUE;int ca=-1,cb=-1;
             for(int i=0;i<frames;i++){
                 int a=(oldest+i)%n;long s=stamps[a],d=Math.abs(s-target);
-                if(s>lastTime&&d<=limit&&d<distance){chosen=s;distance=d;ca=cb=a;}
+                if(s>lastTime&&d<=limit&&s<chosen){chosen=s;ca=cb=a;}
                 if(i+1<frames){int b=(a+1)%n;long gap=stamps[b]-s;
                     if(gap>=slot*1.72&&gap<=slot*2.28&&gap<=maxPair){
                         long mid=s+gap/2;d=Math.abs(mid-target);
-                        if(mid>lastTime&&d<=limit&&d<distance){chosen=mid;distance=d;ca=a;cb=b;}
+                        if(mid>lastTime&&d<=limit&&mid<chosen){chosen=mid;ca=a;cb=b;}
                     }
                 }
             }
@@ -149,7 +149,7 @@ final class OriginalCadence {
     // Leave native and unstable cadence untouched; the existing maximum bounds latency.
     static long liveDelay(double period,long slot,boolean locked){
         long base=liveDelay(period,slot);
-        return locked&&doubleRate(period,slot,true)?Math.min(AIFrameGen.MAX_DELAY,base+slot/2):base;
+        return locked&&doubleRate(period,slot,true)?Math.min(AIFrameGen.MAX_DELAY,base+slot):base;
     }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){
@@ -176,7 +176,7 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot,boolean locked){
         // A 30fps producer can deliver 50/16ms intervals while averaging 30fps.
         // Allow one extra VSync of jitter, still capped at the existing 55ms safety bound.
-        return locked||!nativeRate(period,slot)?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
+        return locked?AIFrameGen.MAX_PAIR:!nativeRate(period,slot)?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
     }
     // The display grid is independent from source-phase corrections. Limit the
     // total phase offset, not just the size of one correction.
