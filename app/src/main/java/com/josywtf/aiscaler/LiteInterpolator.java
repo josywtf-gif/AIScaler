@@ -257,20 +257,18 @@ final class LiteInterpolator {
     private boolean samePixels(int a,int b){return FrameIdentity.same(stamps,equalPrevious,stamps[a],stamps[b]);}
     boolean staticPair(){return !heldSelection&&selectedA!=selectedB&&samePixels(selectedA,selectedB);}
     long oldestTimestamp(){return stamps[(current-frames+1+N)%N];}
-    float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean locked,boolean nativeRate,boolean gridAligned){
+    float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean locked,boolean nativeRate){
         pollIdentity();if(frames==0)throw new IllegalStateException("No captured frames");
         if(!scheduled&&shownTexture>=0)return hold();
         selectedTarget=timestamp;
-        OriginalCadence.selectUniform(stamps,current,frames,timestamp,slot,lastTime,maxPair,locked,nativeRate,choice);
-        rejectRawGap(choice,maxPair);
-        if(choice.phase>0f&&(!(simple?OriginalCadence.allowBlendMidpoint(locked,false,rawStamps[choice.b]-rawStamps[choice.a],stamps[choice.b]-stamps[choice.a],slot):OriginalCadence.allowMidpoint(locked,false,rawStamps[choice.b]-rawStamps[choice.a],slot))||Math.abs(choice.phase-.5f)>.001f))choice.original(choice.a,stamps,OriginalCadence.PAIR_GAP);
+        OriginalCadence.selectUniform(stamps,rawStamps,current,frames,timestamp,slot,lastTime,maxPair,locked,nativeRate,choice);
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(scheduled&&choice.reason!=OriginalCadence.NONE){
             skipReasons[choice.reason]++;
             if(choice.reason==OriginalCadence.PAIR_GAP||choice.reason==OriginalCadence.TOO_LATE||choice.reason==OriginalCadence.RING_OVERRUN){
                 skipped++;
-                if(choice.reason==OriginalCadence.PAIR_GAP){int next=(choice.a+1)%N;if(choice.a!=current)rejectGapMax=Math.max(rejectGapMax,stamps[next]-stamps[choice.a]);}
+                if(choice.reason==OriginalCadence.PAIR_GAP){int next=(choice.a+1)%N;if(choice.a!=current)rejectGapMax=Math.max(rejectGapMax,Math.max(stamps[next]-stamps[choice.a],rawStamps[next]-rawStamps[choice.a]));}
             }
         }
         if(choice.time<lastTime&&shownTexture>=0){if(scheduled)holds++;return hold();}
@@ -279,7 +277,6 @@ final class LiteInterpolator {
         if(scheduled){phaseErrorMax=Math.max(phaseErrorMax,Math.abs(choice.time-timestamp));if(choice.phase>0f&&(choice.phase<.1f||choice.phase>.9f))nearEndpoints++;if(Math.abs(choice.phase-.5f)<.001f)midpoints++;}
         return choose(choice.a,choice.b,choice.phase,choice.time);
     }
-    private void rejectRawGap(OriginalCadence.Choice c,long maxPair){if(c.a!=c.b){long gap=rawStamps[c.b]-rawStamps[c.a];if(gap<=0||gap>maxPair){rejectGapMax=Math.max(rejectGapMax,gap);c.original(c.a,stamps,OriginalCadence.PAIR_GAP);}}}
     private float hold(){heldSelection=true;changed=false;return Math.max(0f,lastPhase);}
     private float choose(int a,int b,float phase,long time){
         heldSelection=false;selectedA=a;selectedB=b;selectedPhase=phase;selectedTime=time;
@@ -306,13 +303,13 @@ final class LiteInterpolator {
         target(MID,mw,mh,mid);bind(mid,"a",0,textures[N+a]);bind(mid,"b",1,textures[N+b]);bind(mid,"seed",2,textures[raw]);bind(mid,"camera",3,textures[CAMERA]);GLES20.glUniform2f(mid.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(mid.u("uPatch"),2*flowStepX,2*flowStepY);GLES20.glUniform2f(mid.u("uSeedStep"),1f/cw,1f/ch);draw(mid);
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[MID]);GLES20.glUniform2f(refine.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(refine.u("uPixel"),flowScale/w,flowScale/h);GLES20.glUniform2f(refine.u("uSeedStep"),1f/mw,1f/mh);draw(refine);
     }
-    boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate,boolean gridAligned){
+    boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
         if(simple||nativeRate||!locked)return false;
         if(frames<2){precomputeNoPair++;prepTooFew++;return false;}
-        OriginalCadence.selectUniform(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);rejectRawGap(nextChoice,maxPair);
+        OriginalCadence.selectUniform(stamps,rawStamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return false;}
         if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return false;}
-        if(nextChoice.phase<=0||nextChoice.a==nextChoice.b||Math.abs(nextChoice.phase-.5f)>.001f||!OriginalCadence.allowMidpoint(locked,false,rawStamps[nextChoice.b]-rawStamps[nextChoice.a],slot)){precomputeNoPair++;prepOriginal++;return false;}
+        if(nextChoice.phase<=0){precomputeNoPair++;prepOriginal++;return false;}
         pollIdentity();if(samePixels(nextChoice.a,nextChoice.b))return false;
         // Prepare only reusable motion; synthesize the chosen midpoint once on demand.
         if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;return false;}

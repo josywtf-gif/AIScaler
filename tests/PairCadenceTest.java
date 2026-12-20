@@ -15,39 +15,43 @@ public final class PairCadenceTest {
                 if(stamp>captureUntil)break;
                 cur=(cur+1)%ring.length;ring[cur]=stamp;n=Math.min(n+1,ring.length);src++;
             }
-            OriginalCadence.select(ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(1e9/rate,SLOT),c);
-            require(c.time>=last,"monotonic "+rate);
-            if(c.time==last)repeat++;
-            else if(c.phase>0){
+            boolean locked=rate==30;
+            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(1e9/rate,SLOT,locked),locked,!locked,c);
+            if(c.time<=last){repeat++;continue;}
+            if(c.phase>0){
                 synth++;long a=ring[c.a],b=ring[c.b];
                 require(a<target&&target<b,"bracket "+rate);
-                require(Math.abs(a+(b-a)*(double)c.phase-target)<100,"exact synthesis timestamp "+rate);
-            }else{real++;require(Math.abs(c.time-target)<=SLOT/24,"original near grid "+rate);}
+                require(c.phase==.5f&&c.time==a+(b-a)/2,"discrete runtime midpoint "+rate);
+            }else{real++;require(Math.abs(c.time-target)<=SLOT*3/5,"original near grid "+rate);}
             last=c.time;
         }
-        require(repeat==0,"no repeats at "+rate);
+        if(rate!=45)require(repeat==0,"no repeats at "+rate);
         if(rate==30)require(real==300&&synth==300,"30->60 exact alternation");
-        if(rate==45)require(real==150&&synth==450,"45->60 exact 4:3 resampling");
+        if(rate==45)require(real==450&&synth==0&&repeat==150,"45 FPS stays on originals outside 2:1");
         if(rate==60)require(real==600&&synth==0,"native 60");
-        System.out.println(rate+" -> 60 real="+real+" synth="+synth+" repeats="+repeat+" jitter="+jitter);
+        System.out.println(rate+" FPS on 60 Hz real="+real+" synth="+synth+" repeats="+repeat+" jitter="+jitter);
     }
     static void runLongClock(long sourceStep){
         long[] ring=new long[AIFrameGen.RING];OriginalCadence.Choice c=new OriginalCadence.Choice();
-        long delay=OriginalCadence.delay(sourceStep,SLOT),anchor=0,offset=0,last=Long.MIN_VALUE,src=0;int cur=-1,n=0,rebases=0,synth=0;
+        long delay=OriginalCadence.liveDelay(sourceStep,SLOT,true),last=Long.MIN_VALUE,src=0;
+        int cur=-1,n=0,holds=0,synth=0;
         for(int k=0;k<36_000;k++){
-            long grid=delay+k*SLOT;boolean fresh=false;
-            while(src*sourceStep<=grid){cur=(cur+1)%ring.length;ring[cur]=src++*sourceStep;n=Math.min(n+1,ring.length);fresh=true;}
-            long target=grid-anchor-delay+offset,bounded=OriginalCadence.liveTarget(target,ring[cur],delay,SLOT,fresh);
-            if(bounded!=target){anchor=grid-delay-bounded;offset=0;target=bounded;rebases++;}
-            OriginalCadence.select(ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(sourceStep,SLOT,true),true,c);
+            long target=k*SLOT;
+            while(src*sourceStep<=target+delay){cur=(cur+1)%ring.length;ring[cur]=src++*sourceStep;n=Math.min(n+1,ring.length);}
+            target=OriginalCadence.uniformTarget(target,ring[(cur-n+1+ring.length)%ring.length],ring[cur],delay,SLOT);
+            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(sourceStep,SLOT,true),true,false,c);
             require(c.reason!=OriginalCadence.RING_OVERRUN,"no long-run ring overrun");
-            require(c.time>=last,"no long-run rewind");
+            // LiteInterpolator holds the last displayed texture on an underrun.
+            if(c.time<=last){
+                require(c.reason==OriginalCadence.UNDERRUN&&c.phase==0f,"no repeated synthesis or backwards selection");
+                holds++;continue;
+            }
             if(c.phase>0)synth++;
-            long correction=c.reason==OriginalCadence.NONE?OriginalCadence.phaseCorrection(c.time-target,SLOT):0;
-            offset=OriginalCadence.phaseOffset(offset,correction,SLOT);last=c.time;
+            last=c.time;
         }
-        require(synth>12000,"long-run generation survives clock drift");
-        System.out.println("10min source period="+sourceStep+" synth="+synth+" rebases="+rebases);
+        long expected=Math.min(36_000L,Math.round(36_000.0*SLOT*2/sourceStep));
+        require(Math.abs(36_000-holds-expected)<=2&&synth>17500,"long-run cadence follows available samples");
+        System.out.println("10min source period="+sourceStep+" synth="+synth+" holds="+holds);
     }
     static void clockRegression(){
         OriginalCadence.Clock clock=new OriginalCadence.Clock();clock.reset(5*MS);
@@ -73,21 +77,35 @@ public final class PairCadenceTest {
             require(OriginalCadence.liveDelay(22_222_222.,slot,true)==OriginalCadence.liveDelay(22_222_222.,slot),"45 fps unchanged");
         }
         require(OriginalCadence.liveDelay(40*MS,20*MS,true)==OriginalCadence.liveDelay(40*MS,20*MS),"50 Hz unchanged");
-        require(OriginalCadence.allowMidpoint(true,false,2*SLOT,SLOT),"stable midpoint allowed");
-        require(!OriginalCadence.allowMidpoint(false,false,2*SLOT,SLOT),"unlocked midpoint rejected");
-        require(!OriginalCadence.allowMidpoint(true,true,2*SLOT,SLOT),"thermal midpoint rejected");
-        require(!OriginalCadence.allowMidpoint(true,false,3*SLOT,SLOT),"long raw gap rejected");
-        require(OriginalCadence.allowBlendMidpoint(true,false,SLOT,2*SLOT,SLOT),"blend short producer jitter");
-        require(OriginalCadence.allowBlendMidpoint(true,false,3*SLOT,2*SLOT,SLOT),"blend long producer jitter");
-        require(!OriginalCadence.allowBlendMidpoint(true,false,3*SLOT,3*SLOT,SLOT),"blend rejects unnormalized gap");
-        require(!OriginalCadence.allowBlendMidpoint(true,false,4*SLOT,2*SLOT,SLOT),"blend rejects missing source");
-        require(!OriginalCadence.allowBlendMidpoint(false,false,2*SLOT,2*SLOT,SLOT),"blend requires lock");
-        require(!OriginalCadence.allowBlendMidpoint(true,true,2*SLOT,2*SLOT,SLOT),"blend thermal guard");
+        long[] regular={0,2*SLOT},raw={0,2*SLOT};
+        OriginalCadence.Choice next=new OriginalCadence.Choice();
+        for(long gap:new long[]{SLOT,2*SLOT,3*SLOT,50*MS}){
+            raw[1]=gap;
+            OriginalCadence.selectUniform(regular,raw,1,2,SLOT,SLOT,0,AIFrameGen.MAX_PAIR,true,false,next);
+            phase(next,.5f,"normalized pair "+gap);
+        }
+        for(long gap:new long[]{-1,0,8*MS,55*MS,67*MS,149*MS,249*MS}){
+            raw[1]=gap;
+            OriginalCadence.selectUniform(regular,raw,1,2,SLOT,SLOT,0,AIFrameGen.MAX_PAIR,true,false,next);
+            require(next.a==next.b&&next.reason==OriginalCadence.PAIR_GAP,"unsafe raw gap "+gap);
+        }
+        raw[1]=3*SLOT;
+        OriginalCadence.selectUniform(raw,raw,1,2,SLOT,SLOT,0,AIFrameGen.MAX_PAIR,true,false,next);
+        require(next.a==next.b,"reject unnormalized long pair");
+        for(boolean locked:new boolean[]{false,true}){
+            OriginalCadence.selectUniform(regular,regular,1,2,SLOT,SLOT,0,AIFrameGen.MAX_PAIR,locked,true,next);
+            require(next.a==next.b&&next.reason==OriginalCadence.NATIVE_RATE,"warmup or thermal bypass");
+        }
+        lock.reset();
+        for(int n=1;n<6;n++)require(!lock.update(2.*SLOT,SLOT,n),"no premature lock");
+        require(lock.update(2.*SLOT,SLOT,6),"stable recovery at six intervals");
+        lock.reset();
+        for(int n=1;n<=12;n++)require(!lock.update(n%3==0?1.5*SLOT:2.*SLOT,SLOT,n),"unstable recovery");
         require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)<=AIFrameGen.MAX_DELAY,"lookahead bounded");
         long[] stamps={0,33_250_000L,66_500_000L};
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
         for(long target=34*MS;target<66*MS;target+=MS){
-            OriginalCadence.select(stamps,2,3,target,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,choice);
+            OriginalCadence.selectUniform(stamps,stamps,2,3,target,SLOT,33_250_000L,AIFrameGen.MAX_PAIR,true,false,choice);
             require(choice.phase==0f||choice.phase==.5f,"single midpoint for regular locked pair");
         }
         System.out.println("Clock regression passed");
@@ -96,12 +114,12 @@ public final class PairCadenceTest {
         OriginalCadence.Choice c=new OriginalCadence.Choice();
         long[] regular={0,2*SLOT,4*SLOT,6*SLOT};
         for(int i=0;i<=6;i++){
-            OriginalCadence.selectUniform(regular,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
+            OriginalCadence.selectUniform(regular,regular,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
             phase(c,i%2==0?0f:.5f,"uniform 30 cadence "+i);
         }
-        OriginalCadence.selectUniform(regular,3,4,3*SLOT+7*SLOT/10,SLOT,2*SLOT,AIFrameGen.MAX_PAIR,true,false,c);
+        OriginalCadence.selectUniform(regular,regular,3,4,3*SLOT+7*SLOT/10,SLOT,2*SLOT,AIFrameGen.MAX_PAIR,true,false,c);
         phase(c,.5f,"late grid retains unshown midpoint");
-        OriginalCadence.selectUniform(regular,3,4,4*SLOT+7*SLOT/10,SLOT,3*SLOT,AIFrameGen.MAX_PAIR,true,false,c);
+        OriginalCadence.selectUniform(regular,regular,3,4,4*SLOT+7*SLOT/10,SLOT,3*SLOT,AIFrameGen.MAX_PAIR,true,false,c);
         require(c.time==4*SLOT&&c.phase==0f,"late grid preserves next original");
         require(OriginalCadence.pairLimit(2.*SLOT,SLOT,true)==AIFrameGen.MAX_PAIR,"locked jitter bounded by raw gap safety limit");
         OriginalCadence.SourceTimeline clock=new OriginalCadence.SourceTimeline();
@@ -109,16 +127,16 @@ public final class PairCadenceTest {
         for(int i=0;i<4;i++)stamps[i]=clock.accept(Math.round(i*4./3.)*SLOT,4.*SLOT/3.,SLOT,true);
         require(Math.abs(stamps[1]-4*SLOT/3)<SLOT/80,"45 capture quantization normalized");
         for(int i=1;i<4;i++){
-            OriginalCadence.selectUniform(stamps,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,false,false,c);
-            require(Math.abs(c.phase-(1f-i*.25f))<.03f,"45 uniform phase "+i);
+            OriginalCadence.selectUniform(stamps,stamps,3,4,i*SLOT,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,false,false,c);
+            require(c.phase==0f&&c.a==c.b,"unlocked 45 FPS cannot prepare motion "+i);
         }
         require(OriginalCadence.uniformTarget(50*MS,0,100*MS,41*MS,SLOT)==50*MS,"do not chase producer jitter");
         require(clock.accept(200*MS,4.*SLOT/3.,SLOT,true)==200*MS,"real capture stall not concealed");
         long[] gap={0,80*MS,113*MS};
-        OriginalCadence.selectUniform(gap,2,3,40*MS,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
+        OriginalCadence.selectUniform(gap,gap,2,3,40*MS,SLOT,Long.MIN_VALUE,AIFrameGen.MAX_PAIR,true,false,c);
         require(c.reason==OriginalCadence.PAIR_GAP&&c.a==c.b,"no interpolation across real stall");
         long[] nativeStamps={0,SLOT,2*SLOT,3*SLOT};
-        OriginalCadence.selectUniform(nativeStamps,3,4,3*SLOT+SLOT/3,SLOT,2*SLOT,AIFrameGen.MAX_PAIR,true,true,c);
+        OriginalCadence.selectUniform(nativeStamps,nativeStamps,3,4,3*SLOT+SLOT/3,SLOT,2*SLOT,AIFrameGen.MAX_PAIR,true,true,c);
         require(c.a==3&&c.b==3&&c.reason==OriginalCadence.NATIVE_RATE,"native fresh latest bypasses stale 30 lock");
         OriginalCadence.SourceTimeline transition=new OriginalCadence.SourceTimeline();
         transition.accept(0,2.*SLOT,SLOT,true);transition.accept(SLOT,2.*SLOT,SLOT,true);
@@ -132,7 +150,7 @@ public final class PairCadenceTest {
         for(int k=0;k<600;k++){
             long target=k*SLOT+5*MS;
             while(src*2*SLOT<=target+41*MS){cur=(cur+1)%ring.length;ring[cur]=src++*2*SLOT;n=Math.min(n+1,ring.length);}
-            OriginalCadence.selectUniform(ring,cur,n,target,SLOT,last,AIFrameGen.MAX_PAIR,true,false,c);
+            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,AIFrameGen.MAX_PAIR,true,false,c);
             require(c.time>last,"locked drift no repeat "+k);
             require(c.phase==0f||c.phase==.5f,"locked drift no fractional phase");
             if(c.phase==0f)original++;else synth++;last=c.time;
