@@ -67,23 +67,32 @@ final class TaskTransfer {
         String result=command("/system/bin/cmd","activity","start-activity","--user",Integer.toString(task.user),"--display",Integer.toString(display),"--windowingMode","1","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",launcher);
         if(result.contains("Error:")||result.contains("Exception"))throw new IOException("Android отклонил запуск игры: "+result.trim());
         for(int i=0;i<30;i++){
-            String stackState=stacks();
-            String activities=command("/system/bin/dumpsys","activity","activities");
-            if(launchConfirmed(stackState,activities,task,display))return;
+            int child=uniqueChild(stacks(),task,display);
+            if(child>=0&&resumed(command("/system/bin/dumpsys","activity","activities"),task,child))return;
             Thread.sleep(200);
         }
         throw new IllegalStateException("Android не подтвердил активное окно игры только на виртуальном дисплее");
     }
     // A task record alone is not evidence that the game is actually resumed there.
     static boolean launchConfirmed(String stackState,String activities,Task task,int display){
-        if(display<=0)return false;
-        List<Task> tasks=parse(stackState);
-        for(Task t:tasks)if(t.user==task.user&&t.pkg.equals(task.pkg)&&t.display==0)return false;
+        int child=uniqueChild(stackState,task,display);
+        return child>=0&&resumed(activities,task,child);
+    }
+    private static int uniqueChild(String stacks,Task task,int display){
+        if(display<=0)return -1;
+        int child=-1;
+        for(Task t:parse(stacks))if(t.user==task.user&&t.pkg.equals(task.pkg)){
+            if(t.display!=display||child>=0)return -1;
+            child=t.child;
+        }
+        return child;
+    }
+    private static boolean resumed(String activities,Task task,int expectedChild){
         Matcher top=TOP.matcher(activities);
         while(top.find()){
             int user=Integer.parseInt(top.group(1)),child=Integer.parseInt(top.group(4));
             if(user!=task.user||!task.pkg.equals(top.group(2)))continue;
-            for(Task t:tasks)if(t.display==display&&t.child==child&&t.user==user&&t.pkg.equals(task.pkg))return true;
+            if(child==expectedChild)return true;
         }
         return false;
     }

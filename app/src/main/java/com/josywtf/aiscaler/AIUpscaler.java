@@ -39,7 +39,7 @@ final class AIUpscaler {
     private final float[] identity=new float[16];
     private Pass external,internal,rcas,blit;
     private int tex,fbo,w,h,passes,cacheTex,cacheFbo,easuPasses,rcasPasses,cacheHits;
-    private boolean easuValid,finalValid,cacheUnavailable;
+    private boolean easuValid,finalValid,cacheUnavailable,repeated;
     private int cachedSw,cachedSh,cachedTarget;
     private boolean cachedHasMatrix;
     private final float[] cachedCrop=new float[16],cachedMatrix=new float[16];
@@ -68,7 +68,7 @@ final class AIUpscaler {
         if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("FSR framebuffer");
         w=width;h=height;
     }
-    void invalidate(){easuValid=finalValid=false;}
+    void invalidate(){easuValid=finalValid=repeated=false;}
     private void freeCache(){
         if(cacheFbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{cacheFbo},0);
         if(cacheTex!=0)GLES20.glDeleteTextures(1,new int[]{cacheTex},0);
@@ -97,8 +97,14 @@ final class AIUpscaler {
             Pass easu;
             if(oes){if(external==null)external=new Pass(EASU);easu=external;}
             else{if(internal==null)internal=new Pass(RgbaCapture.sampler2D(EASU));easu=internal;}
-            if(rcas==null)rcas=new Pass(RCAS);
-            allocate(width,height);
+            float strength=Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp));
+            // Neutral RCAS is an identity copy. Write moving frames straight to the viewport.
+            boolean direct=strength==0f&&saturation==1f&&!held;
+            if(direct)invalidate();
+            else{
+                if(rcas==null)rcas=new Pass(RCAS);
+                allocate(width,height);
+            }
             // The caller guarantees identical RGB content or a retained source.
             // Ring texture IDs alone are not identities. Transform changes always invalidate reuse.
             boolean reuse=held&&easuValid&&cachedSw==sw&&cachedSh==sh&&cachedTarget==target
@@ -106,7 +112,8 @@ final class AIUpscaler {
                 &&(matrix==null||java.util.Arrays.equals(cachedMatrix,matrix));
             if(!reuse){
                 finalValid=false;
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo);GLES20.glViewport(0,0,width,height);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,direct?0:fbo);
+                GLES20.glViewport(direct?x:0,direct?y:0,width,height);
                 GLES20.glUseProgram(easu.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
                 GLES20.glUniform1i(easu.image,0);GLES20.glUniformMatrix4fv(easu.matrix,1,false,matrix==null?identity:matrix,0);
                 GLES20.glUniformMatrix4fv(easu.crop,1,false,crop,0);
@@ -116,18 +123,24 @@ final class AIUpscaler {
                 if(!oes&&matrix!=null){gridW=Math.max(1,Math.round(sw*Math.abs(matrix[0])));gridH=Math.max(1,Math.round(sh*Math.abs(matrix[5])));}
                 GLES20.glUniform2f(easu.size,gridW,gridH);
                 int query=diagnostics==null?0:diagnostics.beginPass(7);try{draw(easu);}finally{if(query!=0)diagnostics.endPass();}
-                easuPasses++;easuValid=true;cachedSw=sw;cachedSh=sh;cachedTarget=target;cachedHasMatrix=matrix!=null;System.arraycopy(crop,0,cachedCrop,0,16);if(matrix!=null)System.arraycopy(matrix,0,cachedMatrix,0,16);
+                easuPasses++;
+                if(direct){
+                    int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("FSR GL "+error);
+                    passes++;maxSubmit=Math.max(maxSubmit,System.nanoTime()-start);return true;
+                }
+                easuValid=true;cachedSw=sw;cachedSh=sh;cachedTarget=target;cachedHasMatrix=matrix!=null;System.arraycopy(crop,0,cachedCrop,0,16);if(matrix!=null)System.arraycopy(matrix,0,cachedMatrix,0,16);
             }
-            float strength=Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp));
+            // Isolated holds reuse EASU but avoid an extra full-frame cache write + blit.
+            boolean cacheFinal=reuse&&repeated&&strength>0f;
+            repeated=held;
             // An optional cache must never disable the working FSR pipeline.
-            if(held&&!cacheUnavailable&&cacheTex==0){
+            if(cacheFinal&&!cacheUnavailable&&cacheTex==0){
                 try{allocateCache();}
                 catch(RuntimeException e){freeCache();cacheUnavailable=true;GLES20.glGetError();}
             }
-            held=held&&!cacheUnavailable;
+            held=cacheFinal&&!cacheUnavailable;
             if(!held||!finalValid||cachedSharp!=strength||cachedSat!=saturation){
-                // Moving frames retain the original two-pass path. Allocate a
-                // final image only on the first repeated presentation.
+                // Only consecutive identical presentations need the final image.
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,held?cacheFbo:0);
                 GLES20.glViewport(held?0:x,held?0:y,width,height);
                 GLES20.glUseProgram(rcas.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex);

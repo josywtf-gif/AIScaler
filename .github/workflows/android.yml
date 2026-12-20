@@ -98,7 +98,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Unified animated quality overlay, five matching saturation and quality levels, neutral filter bypasses, earlier nonblocking identity checks and lighter diagnostic sampling. Motion shaders and 720p FSR profiles unchanged."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Reuse HardwareBuffer imports and capture resources, avoid redundant display work and Shizuku calls, and streamline FSR 1.0 and border detection. All four 720p profiles and frame generation are preserved."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

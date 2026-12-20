@@ -15,13 +15,13 @@ final class ContentCrop {
     private static final String V="attribute vec2 p;attribute vec2 uv;varying vec2 vUV;void main(){gl_Position=vec4(p,0.,1.);vUV=uv;}";
     private static final String F=ContentCropPolicy.PACKED_FRAGMENT;
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private final ByteBuffer pixels=ByteBuffer.allocateDirect(BYTES);
+    private ByteBuffer pixels; // Only ES2 needs a separate CPU readback buffer.
     private final int[] fbo={0},texture={0};
     private int program;private boolean failed;
     private int packBuffer;private long readFence;
     boolean pending(){return readFence!=0;}
     private void discardReadback(){if(readFence!=0){GLES30.glDeleteSync(readFence);readFence=0;}if(packBuffer!=0){GLES30.glDeleteBuffers(1,new int[]{packBuffer},0);packBuffer=0;}}
-    private final int[] current={0,0,0,0},candidate={0,0,0,0};
+    private final int[] found=new int[4],current={0,0,0,0},candidate={0,0,0,0};
     private int confirmations;
     ContentCrop(){quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);}
     void reset(){discardReadback();java.util.Arrays.fill(current,0);java.util.Arrays.fill(candidate,0);confirmations=0;}
@@ -51,7 +51,7 @@ final class ContentCrop {
                 GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,packBuffer);
                 java.nio.Buffer mapped=GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER,0,BYTES,GLES30.GL_MAP_READ_BIT);
                 if(!(mapped instanceof ByteBuffer))throw new IllegalStateException("Crop map");
-                try{pixels.clear();pixels.put((ByteBuffer)mapped);pixels.flip();}
+                try{scan((ByteBuffer)mapped);}
                 finally{if(!GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER))throw new IllegalStateException("Crop unmap");}
             }else{
             init(rgbaInput);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,PACK_W,H);GLES20.glUseProgram(program);
@@ -73,10 +73,11 @@ final class ContentCrop {
                 if(readFence==0||GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Crop asynchronous readback");
                 GLES20.glFlush();return rect();
             }
+            if(pixels==null)pixels=ByteBuffer.allocateDirect(BYTES);
             pixels.position(0);GLES20.glReadPixels(0,0,PACK_W,H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels);
+            scan(pixels);
             }
             if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Crop readback");
-            int[] found={edge(true,false),edge(true,true),edge(false,false),edge(false,true)};
             // A stable centered inset can have a top-aligned picture and a larger
             // bottom margin. Only accept that asymmetry with strong bilateral bars.
             boolean inset=ContentCropPolicy.centeredInset(found,W,H);
@@ -91,30 +92,33 @@ final class ContentCrop {
         finally{if(es3)GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
         return rect();
     }
-    private int edge(boolean vertical,boolean reverse){
+    private void scan(ByteBuffer data){
+        found[0]=edge(data,true,false);found[1]=edge(data,true,true);
+        found[2]=edge(data,false,false);found[3]=edge(data,false,true);
+    }
+    private int edge(ByteBuffer pixels,boolean vertical,boolean reverse){
         int length=vertical?W:H,cross=vertical?H:W,limit=length/3;
+        int total=cross-2*(cross/8),allowedLight=total*4/100,requiredBright=(total*15+99)/100;
         int n=0;
-        for(;n<=limit;n++){
+        border: for(;n<=limit;n++){
             int coord=reverse?length-1-n:n;
-            int dark=0,total=0;
+            int light=0;
             for(int i=cross/8;i<cross-cross/8;i++){
                 int x=vertical?coord:i,y=vertical?i:coord,k=y*W+x;
                 int value=pixels.get(k)&255;
-                if(value<=8)dark++;total++;
+                if(value>8&&++light>allowedLight)break border;
             }
-            if(dark*100<total*96)break;
         }
         if(n>limit)return -1;
         // A resampled boundary can contain several intermediate dark pixels.
         // Look a few columns inside the picture rather than testing only the edge.
         for(int d=0;d<6&&n+d<length;d++){
-            int coord=reverse?length-1-n-d:n+d,bright=0,total=0;
+            int coord=reverse?length-1-n-d:n+d,bright=0;
             for(int i=cross/8;i<cross-cross/8;i++){
                 int x=vertical?coord:i,y=vertical?i:coord,k=y*W+x;
                 int value=pixels.get(k)&255;
-                if(value>=14)bright++;total++;
+                if(value>=14&&++bright>=requiredBright)return n>=2?Math.min(limit,n+1):0;
             }
-            if(bright*100>=total*15)return n>=2?Math.min(limit,n+1):0;
         }
         return -1;
     }
