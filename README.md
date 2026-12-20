@@ -1,3 +1,8 @@
+## 0.9.45 — lightweight upscale
+- Optional 960×540 (or portrait equivalent) virtual display, fixed 1280×720 output. Hardware bilinear scaling and adaptive detail, saturation and color grade share one presentation draw. No dedicated spatial render targets.
+- Independent Quality Off/1–5, stronger bounded detail with contour protection; one source sample with Quality off, five with it on. Frame synthesis and fullscreen behavior unchanged. Existing enabled FSR setting migrates to the new upscale switch.
+- Software GLES regressions cover quality levels, crop, orientation, flat fields and edge bounds. Real-device image quality, timing and thermals require measurement.
+
 ## 0.9.20 — GPU import and frame pacing
 - RGBA asynchronous path attempts HardwareBuffer/EGLImage GPU blit on API 33+; no CPU pixel upload on success. Keeps Image acquired through GPU completion. CPU RGBA fallback on unsupported devices. This is GPU-copy, not a fully copy-free end-to-end pipeline.
 - Preserve ready source order within a bounded age and drain at most two per render without changing the five-frame playout ring or nominal delay. Recover immediately after a capture discontinuity.

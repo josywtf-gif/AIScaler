@@ -62,20 +62,20 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl1 libgles2 libgl1-mesa-dri
-          javac -cp /tmp/fg-test -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/PostProcess.java app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java tests/FrameShaderDump.java
+          javac -cp /tmp/fg-test -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/PostProcess.java app/src/main/java/com/josywtf/aiscaler/AIQuality.java tests/FrameShaderDump.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.FrameShaderDump /tmp/fg-shaders
           python3 tests/frame_shader_test.py /tmp/fg-shaders
       - name: Test spatial quality policy
         run: |
-          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIQuality.java tests/QualityPolicyTest.java
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIQuality.java app/src/main/java/com/josywtf/aiscaler/PostProcess.java tests/QualityPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.QualityPolicyTest
       - name: Test virtual-display launch policy
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/TaskTransfer.java tests/TaskTransferPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
-      - name: Test FSR profile geometry
+      - name: Test 540p / 720p geometry
         run: |
-          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/UpscaleGeometry.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.UpscalePolicyTest
       - run: gradle :app:assembleDebug --build-cache --parallel -PbuildNumber=${{ github.run_number }}
       - run: |
@@ -98,7 +98,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Improve 30-to-60 cadence under capture jitter, add bounded FSR antialiasing and independent sharpening, and prevent conflicting image filters."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Replace FSR with lightweight 540p to 720p upscale, single-pass adaptive detail and color, independent Quality controls; preserve frame generation."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

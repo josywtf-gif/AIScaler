@@ -108,7 +108,7 @@ ta,tb=texture(w,h,low_a),texture(w,h,low_b)
 low_blend=bytes(round((x+y)/2) for x,y in zip(low_a,low_b))
 assert err(synth(fwd,bwd,.5),low_truth)<err(low_blend,low_truth),"low contrast motion"
 # Two source-pixel displacement is only 0.5 in the quarter-resolution flow.
-# Keep the known-motion warp useful at low FSR input resolution.
+# Keep the known-motion warp useful at low input resolution.
 small_a,small_b,small_truth=image(0),image(2),image(1)
 ta,tb=texture(w,h,small_a),texture(w,h,small_b)
 small_blend=bytes(round((x+y)/2) for x,y in zip(small_a,small_b))
@@ -162,63 +162,58 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     print(label,"MAE",e,"blend",ref)
     assert e<ref,label+" failed to improve reference blend"
 
-# Compile the production spatial upscaler and validate its flat-field and edge behavior.
-import re
-fsr_source=(pathlib.Path(__file__).resolve().parents[1]/"app/src/main/java/com/josywtf/aiscaler/AIUpscaleConfig.java").read_text()
-def fsr_shader(name):
-    body=re.search(r'String '+name+r'="""(.*?)"""',fsr_source,re.S).group(1)
-    return body.replace("#extension GL_OES_EGL_image_external : require","").replace("samplerExternalOES","sampler2D")
-easu,rcas=program(fsr_shader("EASU")),program(fsr_shader("RCAS"))
-ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
-# Production color grades must be neutral when disabled and remain distinct,
-# pointwise, bounded and consistent through both FSR output routes.
+# Exercise the exact shared production presentation shader, including the 4:3 upscale.
+output=program((path/"OUTPUT.frag").read_text())
 post=program((path/"POST.frag").read_text())
-post_easu=program((path/"POST_EASU.frag").read_text())
-post_rcas=program((path/"POST_RCAS.frag").read_text())
-color=bytes((74,128,180,255))*16*12
-src=texture(16,12,color);grades=set()
+ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+def render(pixels,sw=18,sh=12,dw=24,dh=16,q=0,sat=1,grade=0,crop=ident,matrix=ident,step=None):
+    return read(draw(output,dw,dh,{"image":texture(sw,sh,pixels)},step or (1/sw,1/sh),
+        matrices={"uMatrix":matrix,"uCrop":crop},floats={"uQuality":q,"uSat":sat,"uPost":grade}),dw,dh)
+color=bytes((74,128,180,255))*18*12
+grades=set()
 for preset in range(6):
-    out=read(draw(post,16,12,{"image":src},(0,0),floats={"uPost":preset}),16,12)
-    if preset==0:assert out==color,"disabled grade is not identity"
-    else:grades.add(out[:3])
-    direct=read(draw(post_easu,16,12,{"image":src},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":ident},floats={"uPost":preset}),16,12)
-    final=read(draw(post_rcas,16,12,{"image":src},(1/16,1/12),floats={"uSharp":0,"uSat":1,"uPost":preset}),16,12)
-    assert max(abs(a-b) for a,b in zip(out,direct))<=1 and max(abs(a-b) for a,b in zip(out,final))<=1,"postprocessing output paths disagree"
+    expected=read(draw(post,24,16,{"image":texture(18,12,color)},(0,0),floats={"uPost":preset}),24,16)
+    if preset==0:assert expected==bytes((74,128,180,255))*24*16,"disabled grade is not identity"
+    else:grades.add(expected[:3])
+    for q in (0,1):
+        assert max(abs(a-b) for a,b in zip(expected,render(color,q=q,grade=preset)))<=1,"postprocessing output differs"
 assert len(grades)==5,"presets must be distinct"
-def upscale(pixels,sharp=0.45):
-    t=texture(16,12,pixels)
-    scaled=draw(easu,24,18,{"image":t},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":ident})
-    return read(draw(rcas,24,18,{"image":scaled},(1/24,1/18),floats={"uSharp":sharp,"uSat":1}),24,18)
-for color in [(0,0,0,255),(255,255,255,255),(40,120,200,255)]:
-    out=upscale(bytes(color)*16*12)
-    assert max(abs(a-b) for a,b in zip(out,bytes(color)*24*18))<=1,"FSR constant color"
-edge=bytes(channel for y in range(12) for x in range(16) for channel in ((32,32,32,255) if x<8 else (224,224,224,255)))
-out=upscale(edge,0.)
-assert min(out[0::4])>=31 and max(out[0::4])<=225,"EASU deringing"
-assert out[4*3]==32 and out[4*20]==224,"FSR edge orientation"
-# Diagonal subpixel AA must provide intermediate values without overshoot.
-diagonal=bytes(v for y in range(12) for x in range(16) for v in ((32,32,32,255) if x<=y else (224,224,224,255)))
-soft=upscale(diagonal,0.)
-assert any(48<v<208 for v in soft[0::4]),"FSR diagonal AA"
-assert min(soft[0::4])>=31 and max(soft[0::4])<=225,"FSR AA bounds"
-# A centered inset must not pull black padding into the EASU footprint.
-for inset_w,inset_h,offset_x,offset_y in ((12,8,2,4),(12,10,2,0)):
-    pixels=bytes(v for y in range(12) for x in range(16) for v in ((40,120,200,255) if offset_x<=x<offset_x+inset_w and offset_y<=y<offset_y+inset_h else (0,0,0,255)))
-    crop=[inset_w/16,0,0,0,0,inset_h/12,0,0,0,0,1,0,offset_x/16,offset_y/12,0,1]
-    src=texture(16,12,pixels)
-    scaled=draw(easu,24,18,{"image":src},(0,0),extra={"uSize":(16,12)},matrices={"uMatrix":ident,"uCrop":crop})
-    assert max(abs(a-b) for a,b in zip(read(scaled,24,18),bytes((40,120,200,255))*24*18))<=1,"FSR cropped picture edges"
-# A retained, fully processed image must be copied without further sharpening,
-# color changes or subpixel shifts, including the 1080p long axis.
-blit=program(fsr_shader("BLIT"))
-for bw,bh in ((24,18),(1920,2),(2,1080)):
-    pixels=bytes(v for y in range(bh) for x in range(bw) for v in ((x*37+y*13)%256,(x*17+y*41)%256,(x*7+y*23)%256,255))
-    src=texture(bw,bh,pixels)
-    g("BindTexture",None,U,U)(0x0DE1,src)
-    for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
-    assert read(draw(blit,bw,bh,{"image":src},(0,0)),bw,bh)==pixels,"FSR cache must preserve every pixel"
-print("FSR EASU + RCAS + repeat cache shader regression passed")
-
+for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255)]:
+    for q in (0,.2,1):
+        assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,q=q),bytes(rgb)*24*16))<=1,"flat field"
+for diagonal in (False,True):
+    edge=bytes(v for y in range(12) for x in range(18) for v in ((32,32,32,255) if x<(y+3 if diagonal else 9) else (224,224,224,255)))
+    for q in (0,.2,.6,1):
+        result=render(edge,q=q)
+        assert min(result[0::4])>=31 and max(result[0::4])<=225,"no edge overshoot"
+        assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
+        if not diagonal:assert result[4*3]==32 and result[4*20]==224,"edge orientation"
+# Quality levels must actually increase detail instead of just reporting new settings.
+texels=bytes(v for y in range(48) for x in range(72)
+    for v in (lambda a:(a,a,a,255))(round(126+13*math.sin(x*.63)+9*math.cos(y*.79))))
+for dw,dh in ((72,48),(96,64)):
+    levels=[render(texels,72,48,dw,dh,q=i/5)[0::4] for i in range(6)]
+    def detail_energy(values):
+        return sum(abs(values[y*dw+x]-values[y*dw+x-1]) for y in range(2,dh-2) for x in range(2,dw-2))
+    energies=[detail_energy(a) for a in levels]
+    print("Quality detail energy",dw,dh,energies)
+    assert all(a<b for a,b in zip(energies,energies[1:])) and energies[-1]>energies[0]*1.05,"quality should increase detail at every level"
+# Native passthrough and independent saturation; preserve the full RGBA image at neutral settings.
+source=bytes(v for y in range(12) for x in range(18) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,255))
+assert render(source,dw=18,dh=12)==source,"native neutral passthrough"
+assert render(color,sat=1.2)!=render(color),"saturation independent of quality"
+# Crop both centrally and at a bottom edge; do not bleed the padding into the filter.
+for iw,ih,ox,oy in ((12,8,2,4),(12,10,2,0)):
+    pixels=bytes(v for y in range(12) for x in range(18) for v in ((40,120,200,255) if ox<=x<ox+iw and oy<=y<oy+ih else (0,0,0,255)))
+    crop=[iw/18,0,0,0,0,ih/12,0,0,0,0,1,0,ox/18,oy/12,0,1]
+    for q in (0,1):
+        assert max(abs(a-b) for a,b in zip(render(pixels,q=q,crop=crop),bytes((40,120,200,255))*24*16))<=1,"cropped edges"
+# Direct producer transform (vertical flip) must equal a normalized ring texture.
+flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,1,0,1]
+flipped=b"".join(source[y*18*4:(y+1)*18*4] for y in reversed(range(12)))
+for q in (0,.6,1):
+    assert max(abs(a-b) for a,b in zip(render(source,q=q,matrix=flip),render(flipped,q=q)))<=1,"direct/ring orientation mismatch"
+print("Single-pass spatial upscale, detail, color and crop regressions passed")
 
 # The runtime only skips a pair when the full RGB grid is equal. Check the
 # production comparison shader including a single one-code-value RGB change.

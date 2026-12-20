@@ -80,7 +80,7 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,0xfff5f5f5,20);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff94979a,0xff56595d}),off=outlined(c,0xff282a2d,20);on.setCornerRadius(dp(c,20));on.setStroke(dp(c,1),0xff9a9da0);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.QUALITY_ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);java.util.function.BooleanSupplier blocked=()->AIRenderScale.ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.QUALITY_ENABLED.equals(key)?AIRenderScale.enabled(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.QUALITY_ENABLED.equals(key)?ImageQuality.qualityEnabled(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def);java.util.function.BooleanSupplier blocked=()->ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
         Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
         toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         observe(toggle,p,sync,key,AIRenderScale.ENABLED,ImageQuality.QUALITY_ENABLED,ImageQuality.SATURATION_ENABLED,PostProcess.KEY);return toggle;
@@ -175,48 +175,7 @@ final class Ui {
         });refresh.run();
     }
     static void upscaling(LinearLayout parent){
-        Context c=parent.getContext();SharedPreferences p=prefs(c);
-        Switch toggle=switchSetting(parent,"FSR",AIRenderScale.ENABLED);
-        LinearLayout detail=expandable(parent),control=row(c);control.setClipChildren(true);
-        detail.addView(control,new LinearLayout.LayoutParams(-1,dp(c,40)));
-        TextView previous=heading(c,"‹",24),selected=heading(c,"",14),next=heading(c,"›",24);
-        for(TextView arrow:new TextView[]{previous,next}){
-            arrow.setGravity(Gravity.CENTER);arrow.setFocusable(true);
-            arrow.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,bg(c,0xffffffff,20)));
-            pressMotion(arrow);
-        }
-        previous.setContentDescription("Предыдущий режим FSR");next.setContentDescription("Следующий режим FSR");
-        selected.setGravity(Gravity.CENTER);selected.setMaxLines(2);
-        selected.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        selected.setPadding(dp(c,2),0,dp(c,2),0);
-        control.addView(previous,new LinearLayout.LayoutParams(dp(c,36),-1));
-        control.addView(selected,new LinearLayout.LayoutParams(0,-1,1));
-        control.addView(next,new LinearLayout.LayoutParams(dp(c,36),-1));
-        java.util.function.IntSupplier index=()->{
-            int mode=AIRenderScale.mode(p);
-            for(int i=0;i<AIRenderScale.MODES.length;i++)if(AIRenderScale.MODES[i]==mode)return i;
-            return 0;
-        };
-        java.util.function.IntConsumer save=i->{if(i>=0&&i<AIRenderScale.MODES.length)p.edit().putInt(AIRenderScale.MODE,AIRenderScale.MODES[i]).apply();};
-        int[] displayed={-1};
-        Runnable sync=()->{
-            int i=index.getAsInt(),old=displayed[0];boolean on=AIRenderScale.enabled(p);
-            String value=AIRenderScale.LABELS[i];
-            if(old!=i){
-                selected.animate().cancel();selected.setText(value);
-                boolean animate=old>=0&&on&&detail.isSelected()&&selected.isLaidOut()&&ValueAnimator.areAnimatorsEnabled();
-                selected.setTranslationX(animate?dp(c,i>old?14:-14):0f);selected.setAlpha(animate?.2f:1f);
-                if(animate)selected.animate().translationX(0f).alpha(1f).setDuration(150).setInterpolator(EASE).start();
-                displayed[0]=i;
-            }
-            previous.setEnabled(i>0);previous.setAlpha(i>0?1f:.3f);
-            next.setEnabled(i<AIRenderScale.MODES.length-1);next.setAlpha(i<AIRenderScale.MODES.length-1?1f:.3f);
-            if(android.os.Build.VERSION.SDK_INT>=30)control.setStateDescription(value);
-            toggle.setChecked(on);reveal(detail,on);
-        };
-        previous.setOnClickListener(v->save.accept(index.getAsInt()-1));
-        next.setOnClickListener(v->save.accept(index.getAsInt()+1));
-        observe(detail,p,sync,AIRenderScale.ENABLED,AIRenderScale.MODE);
+        switchSetting(parent,"Апскейл",AIRenderScale.ENABLED);
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).remove(AIRenderScale.MODE).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).putBoolean(ImageQuality.QUALITY_ENABLED,false).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean(AIRenderScale.ENABLED,false).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).putBoolean(ImageQuality.QUALITY_ENABLED,false).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

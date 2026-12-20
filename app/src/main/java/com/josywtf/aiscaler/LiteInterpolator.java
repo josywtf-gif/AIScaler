@@ -12,9 +12,7 @@ final class LiteInterpolator {
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String COPY="#extension GL_OES_EGL_image_external : require\nprecision highp float;varying vec2 vUV;uniform highp samplerExternalOES image;uniform mat4 uMatrix;void main(){gl_FragColor=vec4(texture2D(image,(uMatrix*vec4(vUV,0.,1.)).xy).rgb,1.);}";
     private static final String HOLD_COPY="precision highp float;varying vec2 vUV;uniform highp sampler2D image;void main(){gl_FragColor=texture2D(image,vUV);}";
-    private static final String OUTPUT="precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform mat4 uMatrix;uniform vec2 uStep;uniform float uQuality,uSat;"+
-        "vec3 qualitySample(vec2 p){return texture2D(image,p).rgb;}"+ImageQuality.SHADER+
-        "void main(){vec2 p=(uMatrix*vec4(vUV,0.,1.)).xy;vec3 c=qualitySample(p);if(uQuality<=0.&&abs(uSat-1.)<.0001){gl_FragColor=vec4(c,1.);return;}gl_FragColor=vec4(enhance(c,c,p,uStep,uQuality,uSat),1.);}";
+    private static final String OUTPUT=RgbaCapture.sampler2D(AIQuality.OUTPUT);
     private final int[] textures=new int[TOTAL],fbos=new int[TOTAL];
     private final long[] stamps=new long[N],rawStamps=new long[N],lumaStamps=new long[N];
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -29,7 +27,6 @@ final class LiteInterpolator {
     private Program identityProgram;private boolean identityFailed;private int identityCooldown,identityChecks,identityMatches,staticPairs;
     private final int[] identityQueries=new int[N],identityResult=new int[1];
     private final long[] identityPrevious=new long[N],equalPrevious=new long[N];
-    private long lastOutputStamp=FrameIdentity.UNKNOWN;
     private final OriginalCadence.Choice nextChoice=new OriginalCadence.Choice();private int precomputed;
     private int skipped,dropped,flowBuilds,flowHits,synthBuilds,synthHits,lumaBuilds,holds,nearEndpoints,midpoints;private long rejectGapMax,phaseErrorMax;private int eagerFlows,flowLate,precomputeNoPair,precomputeCached,duplicateHolds,prepTooFew,prepOriginal,prepPast;private final int[] prepReasons=new int[6];private long selectedTarget;private long phaseMin=Long.MAX_VALUE,phaseMax;private final int[] skipReasons=new int[6];
     private final OriginalCadence.Choice choice=new OriginalCadence.Choice();
@@ -154,7 +151,8 @@ final class LiteInterpolator {
         reset();
         try{
             copy=new Program(rgbaInput?RgbaCapture.sampler2D(COPY):COPY);luma=new Program(AIFrameGen.LUMA);pyramid=new Program(AIFrameGen.PYRAMID);camera=new Program(AIFrameGen.CAMERA);motion=new Program(AIFrameGen.MOTION);mid=new Program(AIFrameGen.MID);
-            refine=new Program(AIFrameGen.REFINE);synth=new Program(AIFrameGen.SYNTH);output=new Program(PostProcess.quality(OUTPUT));holdCopy=new Program(HOLD_COPY);
+            refine=new Program(AIFrameGen.REFINE);synth=new Program(AIFrameGen.SYNTH);output=new Program(OUTPUT);
+            GLES20.glUseProgram(output.id);GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,new float[]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1},0);holdCopy=new Program(HOLD_COPY);
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);
@@ -179,7 +177,7 @@ final class LiteInterpolator {
         }catch(RuntimeException e){release();throw e;}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private static int div(int x,int d){return Math.max(1,(x+d-1)/d);}
-    void reset(){clearPrepared();clearIdentity();lastOutputStamp=FrameIdentity.UNKNOWN;probeSerial+=2;prevSerial=-1;prevStep=-1;current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;java.util.Arrays.fill(cacheA,Long.MIN_VALUE);java.util.Arrays.fill(cacheB,Long.MIN_VALUE);flowSlot=replaceFlow=0;skipped=dropped=0;java.util.Arrays.fill(skipReasons,0);changed=heldSelection=false;lastGap=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
+    void reset(){clearPrepared();clearIdentity();probeSerial+=2;prevSerial=-1;prevStep=-1;current=-1;frames=0;shownTexture=-1;lastTime=lastA=lastB=flowA=flowB=synthA=synthB=Long.MIN_VALUE;lastPhase=synthPhase=-1f;java.util.Arrays.fill(cacheA,Long.MIN_VALUE);java.util.Arrays.fill(cacheB,Long.MIN_VALUE);flowSlot=replaceFlow=0;skipped=dropped=0;java.util.Arrays.fill(skipReasons,0);changed=heldSelection=false;lastGap=0;java.util.Arrays.fill(lumaStamps,Long.MIN_VALUE);}
     void capture(int external,float[] matrix,long timestamp,long rawTimestamp,boolean checkIdentity){
         pollIdentity();int previous=current;
         int next=(current+1)%N;discardIdentity(next);
@@ -338,7 +336,7 @@ final class LiteInterpolator {
             cacheA[i]=stamps[a];cacheB[i]=stamps[b];useFlow(i);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
-    void render(float phase,float[] crop,float q,float s,int grade,int x,int y,int width,int height,AIUpscaler fsr){
+    void render(float phase,float[] crop,float q,float s,int grade,int x,int y,int width,int height){
         int tex=heldSelection?shownTexture:textures[selectedA];
         boolean identical=phase>0f&&staticPair();if(identical)staticPairs++;
         boolean synthetic=!heldSelection&&phase>0f&&selectedA!=selectedB&&!identical&&pairGap()>0&&pairGap()<=AIFrameGen.MAX_PAIR;
@@ -355,12 +353,8 @@ final class LiteInterpolator {
             tex=textures[SYNTH];}
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,width,height);
-        long outputStamp=heldSelection?lastOutputStamp:synthetic?FrameIdentity.UNKNOWN:stamps[selectedA];
-        boolean sameContent=heldSelection||FrameIdentity.same(stamps,equalPrevious,lastOutputStamp,outputStamp);
-        lastOutputStamp=outputStamp;
-        if(fsr!=null&&fsr.render(tex,GLES20.GL_TEXTURE_2D,w,h,null,crop,q,s,grade,x,y,width,height,sameContent)){shownTexture=tex;return;}
         GLES20.glUseProgram(output.id);bind(output,"image",0,tex);
-        GLES20.glUniformMatrix4fv(output.u("uMatrix"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),1f/w,1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);GLES20.glUniform1f(output.u("uPost"),grade);
+        GLES20.glUniformMatrix4fv(output.u("uCrop"),1,false,crop,0);GLES20.glUniform2f(output.u("uStep"),1f/w,1f/h);GLES20.glUniform1f(output.u("uQuality"),q);GLES20.glUniform1f(output.u("uSat"),s);GLES20.glUniform1f(output.u("uPost"),grade);
         draw(output);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);shownTexture=tex;
     }
     private void target(int i,int w,int h,Program p){
