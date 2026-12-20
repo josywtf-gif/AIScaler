@@ -1,3 +1,8 @@
+## 0.9.47 — directional upscale
+- Optional 720p to 1080p edge-directed triangular reconstruction and bounded texture contrast, including with Quality off. Four source samples per output pixel; same pass for independent Quality and color. The 720p filter is unchanged.
+- Geometry, capture, frame synthesis and cadence remain unchanged. GLES tests compare against independently supersampled edges and verify texture levels, flat fields, colors, crop and orientation.
+- Compared to 0.9.46 with Quality enabled, the upscale uses one fewer texture sample per output pixel; with Quality off it uses four instead of one. Real-device GPU time, frame rate and thermals require measurement.
+
 ## 0.9.46 — 720p to 1080p presentation
 - Keep the virtual display, DPI and frame generation at 720p. Upscale switches only the final 16:9 (or 9:16) output buffer between 720p and 1080p.
 - Preserve one presentation draw (one bilinear sample with Quality off, five with it on); bounded adaptive texture sharpening no longer loses all detail at local extrema or saturated channels. Fullscreen and color controls remain independent.

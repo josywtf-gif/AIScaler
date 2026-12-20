@@ -166,29 +166,32 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
 output=program((path/"OUTPUT.frag").read_text())
 post=program((path/"POST.frag").read_text())
 ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
-def render(pixels,sw=18,sh=12,dw=24,dh=16,q=0,sat=1,grade=0,crop=ident,matrix=ident,step=None):
+def render(pixels,sw=18,sh=12,dw=24,dh=16,q=0,sat=1,grade=0,crop=ident,matrix=ident,step=None,upscale=False):
     return read(draw(output,dw,dh,{"image":texture(sw,sh,pixels)},step or (1/sw,1/sh),
-        matrices={"uMatrix":matrix,"uCrop":crop},floats={"uQuality":q,"uSat":sat,"uPost":grade}),dw,dh)
+        matrices={"uMatrix":matrix,"uCrop":crop},floats={"uQuality":q,"uSat":sat,"uPost":grade,"uUpscale":float(upscale)}),dw,dh)
 color=bytes((74,128,180,255))*18*12
 grades=set()
 for preset in range(6):
     expected=read(draw(post,24,16,{"image":texture(18,12,color)},(0,0),floats={"uPost":preset}),24,16)
     if preset==0:assert expected==bytes((74,128,180,255))*24*16,"disabled grade is not identity"
     else:grades.add(expected[:3])
-    for q in (0,1):
-        assert max(abs(a-b) for a,b in zip(expected,render(color,q=q,grade=preset)))<=1,"postprocessing output differs"
+    for upscale in (False,True):
+        for q in (0,1):
+            assert max(abs(a-b) for a,b in zip(expected,render(color,q=q,grade=preset,upscale=upscale)))<=1,"postprocessing output differs"
 assert len(grades)==5,"presets must be distinct"
 for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255)]:
-    for q in (0,.2,1):
-        assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,q=q),bytes(rgb)*24*16))<=1,"flat field"
+    for upscale in (False,True):
+        for q in (0,.2,1):
+            assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,q=q,upscale=upscale),bytes(rgb)*24*16))<=1,"flat field"
 for diagonal in (False,True):
     edge=bytes(v for y in range(12) for x in range(18) for v in ((32,32,32,255) if x<(y+3 if diagonal else 9) else (224,224,224,255)))
     for dw,dh in ((24,16),(27,18)):
-        for q in (0,.2,.6,1):
-            result=render(edge,dw=dw,dh=dh,q=q)
-            assert min(result[0::4])>=31 and max(result[0::4])<=225,"no edge overshoot"
-            assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
-            if not diagonal:assert result[4*3]==32 and result[4*20]==224,"edge orientation"
+        for upscale in (False,True):
+            for q in (0,.2,.6,1):
+                result=render(edge,dw=dw,dh=dh,q=q,upscale=upscale)
+                assert min(result[0::4])>=31 and max(result[0::4])<=225,"no edge overshoot"
+                assert any(48<v<208 for v in result[0::4]),"subpixel edge remains smooth"
+                if not diagonal:assert result[4*3]==32 and result[4*20]==224,"edge orientation"
 # Quality levels must actually increase detail instead of just reporting new settings.
 texels=bytes(v for y in range(48) for x in range(72)
     for v in (lambda a:(a,a,a,255))(round(126+13*math.sin(x*.63)+9*math.cos(y*.79))))
@@ -199,6 +202,9 @@ for dw,dh in ((72,48),(108,72)):
     energies=[detail_energy(a,dw,dh) for a in levels]
     print("Quality detail energy",dw,dh,energies)
     assert all(a<b for a,b in zip(energies,energies[1:])) and energies[-1]>energies[0]*1.12,"quality should increase detail at every level"
+levels=[detail_energy(render(texels,72,48,108,72,q=i/5,upscale=True)[0::4],108,72) for i in range(6)]
+print("Reconstructed smooth texture energy",levels)
+assert all(a<b for a,b in zip(levels,levels[1:])) and levels[-1]>levels[0]*1.08,"quality must improve subtle texture without oversharpening"
 # Regression: local extrema and already saturated channels used to cancel sharpening.
 for texture_color in (False,True):
     texels=bytes(v for y in range(24) for x in range(36)
@@ -208,21 +214,49 @@ for texture_color in (False,True):
         energies=[detail_energy(a,dw,dh) for a in levels]
         print("Texture extrema",texture_color,dw,dh,energies)
         assert all(a<b for a,b in zip(energies,energies[1:])) and energies[-1]>=energies[0]*1.20,"quality must affect local extrema and saturated textures"
+# Compare 3:2 reconstruction with the old bilinear output using independently
+# supersampled straight edges at several slopes and subpixel offsets.
+def halfplane(w,h,slope,offset):
+    n=8
+    return bytes(v for y in range(h) for x in range(w)
+        for gray in [round(32+192*sum((x+(i+.5)/n)/w >= slope*(y+(j+.5)/n)/h+offset for i in range(n) for j in range(n))/(n*n))]
+        for v in (gray,gray,gray,255))
+def image_error(data,reference):
+    return sum(abs(a-b) for a,b in zip(data[0::4],reference[0::4]))
+for slope,offset in ((.3,.13),(.6,.3),(1,.5),(-1,.5),(1.5,.13)):
+    src=halfplane(72,48,slope,offset);truth=halfplane(108,72,slope,offset)
+    old_error=image_error(render(src,72,48,108,72),truth)
+    for q in (0,1):
+        actual=render(src,72,48,108,72,q=q,upscale=True)
+        error=image_error(actual,truth)
+        print("Directional edge",slope,offset,q,error,old_error)
+        assert error<old_error*.85,"reconstruction must improve on bilinear even with Quality off"
+        assert min(actual[0::4])>=31 and max(actual[0::4])<=225,"bounded straight edge"
+# Subtle color texture: Quality works at every level in the reconstructed image.
+texels=bytes(v for y in range(24) for x in range(36) for v in (0,100+20*((x+y)%2),255,255))
+levels=[detail_energy(render(texels,36,24,54,36,q=i/5,upscale=True)[1::4],54,36) for i in range(6)]
+print("Reconstructed texture energy",levels)
+assert levels[0]>detail_energy(render(texels,36,24,54,36)[1::4],54,36)*1.1,"default upscale must improve texture"
+assert all(a<b for a,b in zip(levels,levels[1:])),"independent Quality levels"
+assert levels[-1]>=detail_energy(render(texels,36,24,54,36,q=1)[1::4],54,36),"preserve maximum texture detail"
 # Native passthrough and independent saturation; preserve the full RGBA image at neutral settings.
 source=bytes(v for y in range(12) for x in range(18) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,255))
 assert render(source,dw=18,dh=12)==source,"native neutral passthrough"
-assert render(color,sat=1.2)!=render(color),"saturation independent of quality"
+for upscale in (False,True):
+    assert render(color,sat=1.2,upscale=upscale)!=render(color,upscale=upscale),"saturation independent of quality"
 # Crop both centrally and at a bottom edge; do not bleed the padding into the filter.
 for iw,ih,ox,oy in ((12,8,2,4),(12,10,2,0)):
     pixels=bytes(v for y in range(12) for x in range(18) for v in ((40,120,200,255) if ox<=x<ox+iw and oy<=y<oy+ih else (0,0,0,255)))
     crop=[iw/18,0,0,0,0,ih/12,0,0,0,0,1,0,ox/18,oy/12,0,1]
-    for q in (0,1):
-        assert max(abs(a-b) for a,b in zip(render(pixels,q=q,crop=crop),bytes((40,120,200,255))*24*16))<=1,"cropped edges"
+    for upscale in (False,True):
+        for q in (0,1):
+            assert max(abs(a-b) for a,b in zip(render(pixels,q=q,crop=crop,upscale=upscale),bytes((40,120,200,255))*24*16))<=1,"cropped edges"
 # Direct producer transform (vertical flip) must equal a normalized ring texture.
 flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,1,0,1]
 flipped=b"".join(source[y*18*4:(y+1)*18*4] for y in reversed(range(12)))
-for q in (0,.6,1):
-    assert max(abs(a-b) for a,b in zip(render(source,q=q,matrix=flip),render(flipped,q=q)))<=1,"direct/ring orientation mismatch"
+for upscale in (False,True):
+    for q in (0,.6,1):
+        assert max(abs(a-b) for a,b in zip(render(source,q=q,matrix=flip,upscale=upscale),render(flipped,q=q,upscale=upscale)))<=1,"direct/ring orientation mismatch"
 print("Single-pass spatial upscale, detail, color and crop regressions passed")
 
 # The runtime only skips a pair when the full RGB grid is equal. Check the
