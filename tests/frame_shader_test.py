@@ -263,6 +263,12 @@ flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,1,0,1]
 flipped=b"".join(source[y*18*4:(y+1)*18*4] for y in reversed(range(12)))
 for q in (0,1,3,5):
     assert max(abs(a-b) for a,b in zip(render(source,q=q,matrix=flip),render(flipped,q=q)))<=1,"direct/ring orientation mismatch"
+bypass=program((path/"OUTPUT_BYPASS.frag").read_text())
+for sat in (1.,1.2):
+    for grade in (0,1,5):
+        actual=read(draw(bypass,27,18,{"image":texture(18,12,color)},(1/18,1/12),matrices={"uMatrix":ident,"uCrop":ident},floats={"uSat":sat,"uPost":grade}),27,18)
+        expected=render(color,q=0,sat=sat,grade=grade)
+        assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
 print("Two-pass FSR EASU/RCAS, stops, color and crop regressions passed")
 
 # The runtime only skips a pair when the full RGB grid is equal. Check the

@@ -10,7 +10,7 @@ final class SuperResolution {
     private static final String VERTEX="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     static final float[] IDENTITY={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private Program output2D,outputOes,easu2D,easuOes;
+    private Program output2D,outputOes,easu2D,easuOes,bypass2D,bypassOes;
     private int framebuffer,texture,width,height;
     private boolean failed;private String failureMessage;
     private int cachedInput;private boolean cachedRgba;private int cachedSw,cachedSh;
@@ -94,7 +94,13 @@ final class SuperResolution {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
         GLES20.glViewport(x,y,w,h);
         float ox=reconstructed?px:crop[0]/w,oy=reconstructed?py:crop[5]/h;
-        draw(rgba?output2D:outputOes,target,input,matrix,crop,px,py,ox,oy,strength,sat,grade,generated,strength>0f?8:5,diagnostics);
+        Program output=rgba?output2D:outputOes;
+        if(strength==0f){
+            Program bypass=rgba?bypass2D:bypassOes;
+            if(bypass==null){try{bypass=new Program(rgba?RgbaCapture.sampler2D(AIQuality.OUTPUT_BYPASS):AIQuality.OUTPUT_BYPASS);if(rgba)bypass2D=bypass;else bypassOes=bypass;}catch(RuntimeException failure){bypass=output;if(rgba)bypass2D=output;else bypassOes=output;}}
+            output=bypass;
+        }
+        draw(output,target,input,matrix,crop,px,py,ox,oy,strength,sat,grade,generated,strength>0f?8:5,diagnostics);
         if(strength>0f){rcasPasses++;if(generated)generatedPasses++;}
         if(logging)sampleQuality(input,rgba,matrix,crop,px,py,ox,oy,strength,generated,diagnostics);else if(qualityProbe!=null)releaseQualityProbe();
     }
@@ -102,8 +108,8 @@ final class SuperResolution {
     private void draw(Program p,int target,int input,float[] matrix,float[] crop,float px,float py,float ox,float oy,float strength,float sat,int grade,boolean generated,int stage,GpuDiagnostics diagnostics){
         GLES20.glUseProgram(p.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
         GLES20.glUniform1i(p.image,0);GLES20.glUniformMatrix4fv(p.matrix,1,false,matrix,0);GLES20.glUniformMatrix4fv(p.crop,1,false,crop,0);
-        GLES20.glUniform2f(p.step,px,py);GLES20.glUniform2f(p.outputStep,ox,oy);
-        GLES20.glUniform1f(p.quality,strength);GLES20.glUniform1f(p.sat,sat);GLES20.glUniform1f(p.post,grade);GLES20.glUniform1f(p.generated,generated?1f:0f);
+        if(p.step>=0)GLES20.glUniform2f(p.step,px,py);if(p.outputStep>=0)GLES20.glUniform2f(p.outputStep,ox,oy);
+        if(p.quality>=0)GLES20.glUniform1f(p.quality,strength);if(p.sat>=0)GLES20.glUniform1f(p.sat,sat);if(p.post>=0)GLES20.glUniform1f(p.post,grade);if(p.generated>=0)GLES20.glUniform1f(p.generated,generated?1f:0f);
         quad.position(0);GLES20.glEnableVertexAttribArray(p.pos);GLES20.glVertexAttribPointer(p.pos,2,GLES20.GL_FLOAT,false,16,quad);
         if(p.uv>=0){quad.position(2);GLES20.glEnableVertexAttribArray(p.uv);GLES20.glVertexAttribPointer(p.uv,2,GLES20.GL_FLOAT,false,16,quad);}
         int query=diagnostics.beginPass(stage);
@@ -124,7 +130,7 @@ final class SuperResolution {
                 finally{if(!GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER))throw new IllegalStateException("quality probe unmap");}
             }
             long now=android.os.SystemClock.elapsedRealtime();if(!rgba||strength<=0f||now<nextQualityProbe)return;
-            if(qualityProbe!=null&&generated==qLastGenerated&&now-nextQualityProbe<50)return;
+            if(qualityProbe!=null&&generated==qLastGenerated&&now-nextQualityProbe<150)return;
             nextQualityProbe=now+2000;
             if(qualityProbe==null){
                 qualityProbe=new Program(RgbaCapture.sampler2D(AIQuality.QUALITY_PROBE));
@@ -161,7 +167,7 @@ final class SuperResolution {
     }
     void release(){
         releaseQualityProbe();releaseTarget();
-        for(Program p:new Program[]{output2D,outputOes,easu2D,easuOes})if(p!=null)p.delete();
-        output2D=outputOes=easu2D=easuOes=null;
+        for(Program p:new Program[]{output2D,outputOes,easu2D,easuOes,bypass2D==output2D?null:bypass2D,bypassOes==outputOes?null:bypassOes})if(p!=null)p.delete();
+        output2D=outputOes=easu2D=easuOes=bypass2D=bypassOes=null;
     }
 }

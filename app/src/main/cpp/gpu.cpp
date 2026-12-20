@@ -50,7 +50,7 @@ static bool initImports(){
     glBindTexture(GL_TEXTURE_2D,0);
     return src&&fb[0]&&fb[1]&&glGetError()==GL_NO_ERROR;
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong id,jint target,jint w,jint h){
+extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong id,jint target,jint w,jint h,jboolean flip){
     if(!object||target<=0||w<=0||h<=0)return JNI_FALSE;
     if(display==EGL_NO_DISPLAY&&!initImports())return JNI_FALSE;
     EGLImageKHR image=EGL_NO_IMAGE_KHR;
@@ -75,7 +75,7 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject
         glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,src,0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[1]);glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,(GLuint)target,0);
         ok=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-        if(ok){glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);ok=glGetError()==GL_NO_ERROR;}
+        if(ok){glBlitFramebuffer(0,0,w,h,0,flip?h:0,w,flip?0:h,GL_COLOR_BUFFER_BIT,GL_NEAREST);ok=glGetError()==GL_NO_ERROR;}
     }
     glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);
     if(!ok){glFinish();while(glGetError()!=GL_NO_ERROR){}}

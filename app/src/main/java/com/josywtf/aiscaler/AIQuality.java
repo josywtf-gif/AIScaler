@@ -76,10 +76,11 @@ final class AIQuality {
             vec3 n=sampleSource(base+vec2(0.,2.)*uStep);
             vec3 o=sampleSource(base+vec2(1.,2.)*uStep);
             vec2 dir=vec2(0.);float len=0.;
-            edge(dir,len,(1.-f.x)*(1.-f.y),fsrLuma(b),fsrLuma(e),fsrLuma(m),fsrLuma(g),fsrLuma(j));
-            edge(dir,len,f.x*(1.-f.y),fsrLuma(c),fsrLuma(m),fsrLuma(g),fsrLuma(h),fsrLuma(k));
-            edge(dir,len,(1.-f.x)*f.y,fsrLuma(m),fsrLuma(i),fsrLuma(j),fsrLuma(k),fsrLuma(n));
-            edge(dir,len,f.x*f.y,fsrLuma(g),fsrLuma(j),fsrLuma(k),fsrLuma(l),fsrLuma(o));
+            float lm=fsrLuma(m),lg=fsrLuma(g),lj=fsrLuma(j),lk=fsrLuma(k);
+            edge(dir,len,(1.-f.x)*(1.-f.y),fsrLuma(b),fsrLuma(e),lm,lg,lj);
+            edge(dir,len,f.x*(1.-f.y),fsrLuma(c),lm,lg,fsrLuma(h),lk);
+            edge(dir,len,(1.-f.x)*f.y,lm,fsrLuma(i),lj,lk,fsrLuma(n));
+            edge(dir,len,f.x*f.y,lg,lj,lk,fsrLuma(l),fsrLuma(o));
             float mag=dot(dir,dir);
             dir=mag<1./32768.?vec2(1.,0.):dir*inversesqrt(max(mag,1e-6));
             len*=.5;len*=len;
@@ -137,6 +138,8 @@ final class AIQuality {
             gl_FragColor=vec4(postGrade(clamp(c,0.,1.)),1.);
         }
         """;
+    // Dedicated bypass: no RCAS branch or neighbor texture reads when disabled.
+    static final String OUTPUT_BYPASS=OUTPUT.replace("if(uQuality>0.)c=rcas(c,p);", "");
     // Sparse diagnostic: measure RCAS change and pre-clamp excursions,
     // before color grading. Not a ground-truth quality score.
     static final String QUALITY_PROBE=OUTPUT.substring(0,OUTPUT.lastIndexOf("void main(){"))+"""
