@@ -1,3 +1,10 @@
+## 0.9.53 — SGSR1 and motion stability
+- Fixed 1280×720 capture (720×1280 portrait), including existing installations with a previously saved resolution. Native fullscreen output remains unchanged.
+- Single-pass SGSR1 edge-directed reconstruction and sharpening (Qualcomm BSD-3-Clause reference, explicit GLES/OES taps) at the existing 900p pixel budget. FSR remains the compatibility fallback. The Quality slider controls reconstruction strength; saturation and postprocessing remain independent.
+- Android severe thermal status reduces the SGSR processing budget toward 720p without changing capture or the 60 FPS target; recovery uses hysteresis.
+- More tolerant prepared-frame reuse for small timestamp drift, no wait for pending identity checks, while preserving the existing validated motion shader, cadence and frame history.
+- SGSR shader and geometry regressions added. Actual device quality, frame pacing and temperature require comparative testing.
+
 ## 0.9.48 — Super Resolution
 - Replaces the old standalone Upscale and Quality filters with a single Quality slider (0–5). Levels 1–5 use the GameNative RCAS stops (2, 1.5, 1, 0.5, 0); zero bypasses both FSR passes.
 - AMD FSR 1.0 EASU (12 taps) and RCAS (5 taps, optional AMD denoise enabled) adapted from the [MIT GPUOpen reference](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h). No GameNative engine code linked. SDR display-encoded RGB, highp coordinates/weights; color and postprocessing remain in the final draw.

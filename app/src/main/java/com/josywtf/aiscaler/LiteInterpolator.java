@@ -327,10 +327,7 @@ final class LiteInterpolator {
         if(nextChoice.phase<=0||nextChoice.a==nextChoice.b){precomputeNoPair++;prepOriginal++;return;}
         pollIdentity();if(samePixels(nextChoice.a,nextChoice.b)||!preparedReady())return;
         if(matchesPrepared(nextChoice.a,nextChoice.b,nextChoice.phase))return;
-        // A still-pending exact identity check on a likely static pair may
-        // finish before the presentation deadline. The normal estimate path
-        // still computes flow if identity is unproven when the frame is due.
-        if(identityCooldown==0&&identityQueries[nextChoice.b]!=0&&identityPrevious[nextChoice.b]==stamps[nextChoice.a])return;
+        // Identity is asynchronous; do not starve a due midpoint waiting for an unproven match.
         if(shownTexture==textures[PREPARED])return;
         if(findFlow(nextChoice.a,nextChoice.b)>=0){precomputeCached++;}else{buildFlow(nextChoice.a,nextChoice.b);precomputed++;}
         int cached=findFlow(nextChoice.a,nextChoice.b);if(cached<0)return;
@@ -338,7 +335,7 @@ final class LiteInterpolator {
         try{drawSynthesis(PREPARED,nextChoice.a,nextChoice.b,nextChoice.phase,cached);preparedA=stamps[nextChoice.a];preparedB=stamps[nextChoice.b];preparedPhase=nextChoice.phase;preparedFence=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);GLES20.glFlush();if(preparedFence==0)clearPrepared();}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private void prepareNewest(long slot,long maxPair,boolean gridAligned){int a=(current+N-1)%N;long gap=stamps[current]-stamps[a],rawGap=rawStamps[current]-rawStamps[a];if(rawGap<=0||rawGap>maxPair||gap<=0||gap>maxPair||stamps[current]<=lastTime||findFlow(a,current)>=0||samePixels(a,current))return;buildFlow(a,current);precomputed++;eagerFlows++;}
-    private boolean matchesPrepared(int a,int b,float phase){return preparedA==stamps[a]&&preparedB==stamps[b]&&Float.floatToIntBits(preparedPhase)==Float.floatToIntBits(phase);}
+    private boolean matchesPrepared(int a,int b,float phase){return preparedA==stamps[a]&&preparedB==stamps[b]&&phase>0f&&Math.abs(preparedPhase-phase)<=.015f;}
     private boolean preparedReady(){if(preparedFence==0)return true;int status=android.opengl.GLES30.glClientWaitSync(preparedFence,0,0);return status==android.opengl.GLES30.GL_ALREADY_SIGNALED||status==android.opengl.GLES30.GL_CONDITION_SATISFIED;}
     private void clearPrepared(){if(preparedFence!=0)android.opengl.GLES30.glDeleteSync(preparedFence);preparedFence=0;preparedA=preparedB=Long.MIN_VALUE;preparedPhase=-1f;}
     private void drawSynthesis(int dest,int a,int b,float phase,int flow){synthBuilds++;target(dest,w,h,synth);bind(synth,"a",0,textures[a]);bind(synth,"b",1,textures[b]);bind(synth,"forwardFlow",2,textures[FINE+2*flow]);bind(synth,"backwardFlow",3,textures[FINE+2*flow+1]);GLES20.glUniform1f(synth.u("uPhase"),phase);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);draw(synth);check("prepared synthesis");}

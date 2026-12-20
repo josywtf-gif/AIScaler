@@ -14,6 +14,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private int sourceWidth,sourceHeight;private boolean resizing;
     interface Listener {void surface(Surface surface);void frame(int source,int output,int generated);void generationError(String message);void qualityError(String message);void error(String message);}
     private final GLSurfaceView view;private final SharedPreferences prefs;private final Listener listener;
+    private final android.os.PowerManager power;private long nextThermalPoll,coolSince;private boolean hot;
     private final AtomicBoolean pending=new AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicInteger callbacks=new java.util.concurrent.atomic.AtomicInteger(),coalesced=new java.util.concurrent.atomic.AtomicInteger();
     private int captureEmpty,captureSlow,drawSlow,phaseAdjusts;private long maxRingCopy,maxPhaseAdjust,maxPresentSubmitGap,lastPresentSubmit,maxRenderSubmit,maxInit;private long phaseOffset,maxRebase,maxPlayoutLag;private int targetRebases;private final OriginalCadence.Clock sourceClock=new OriginalCadence.Clock();private final OriginalCadence.CadenceLock cadenceLock=new OriginalCadence.CadenceLock();private long captureArrival,maxClockError,maxCaptureToRender,clockSlewAbs;private int cadenceSwitches,precomputeDeferred,prepCpuBusy,prepDeadline,prepCaptureBusy,prepNewPulse;
@@ -72,7 +73,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         nextDue=Long.MAX_VALUE;nextAllowed=0;
     }
     void displayCap(int cap){displayCap=Math.max(1,cap);}
-    GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;listener=l;rgbaInput=true;}
+    GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;listener=l;rgbaInput=true;power=v.getContext().getSystemService(android.os.PowerManager.class);}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
         try{
             release();resizing=false;valid=false;first=false;generationFault=false;resetTiming();
@@ -287,7 +288,16 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     private void clearOutput(){GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);}
     private void present(int texture,boolean rgba,float[] transform,int level,int grade,android.graphics.Rect r,boolean unchanged,boolean generated){
-        presentation.render(texture,rgba,transform,cropTransform,sourceWidth,sourceHeight,level,ImageQuality.saturation(prefs),grade,r.left,outH-r.bottom,r.width(),r.height(),unchanged,generated,log!=null&&es3,gpuDiagnostics);
+        long now=SystemClock.elapsedRealtime();
+        if(level>0&&power!=null&&now>=nextThermalPoll){
+            nextThermalPoll=now+5000;
+            int state=power.getCurrentThermalStatus();boolean old=hot;
+            if(state>=android.os.PowerManager.THERMAL_STATUS_SEVERE){hot=true;coolSince=0;}
+            else if(state<=android.os.PowerManager.THERMAL_STATUS_LIGHT){if(coolSince==0)coolSince=now;if(now-coolSince>=15000)hot=false;}
+            else coolSince=0;
+            if(old!=hot)event("sr_thermal_reduced="+hot+" android_thermal_status="+state);
+        }
+        presentation.render(texture,rgba,transform,cropTransform,sourceWidth,sourceHeight,level,ImageQuality.saturation(prefs),grade,r.left,outH-r.bottom,r.width(),r.height(),unchanged,generated,log!=null&&es3,hot,gpuDiagnostics);
         String failure=presentation.takeFailure();
         if(failure!=null){event("super_resolution fallback "+failure);listener.qualityError(failure);}
     }

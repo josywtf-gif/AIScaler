@@ -26,6 +26,11 @@ final class AIQuality {
         return (float)Math.min(1.,Math.max(Math.sqrt(budget/Math.max(1.,(double)w*h)),Math.max(sw/w,sh/h)));
     }
 
+    static float sgsrScale(int w,int h,float sw,float sh,boolean hot){
+        if(!hot)return easuScale(w,h,sw,sh);
+        return (float)Math.min(1.,Math.max(Math.sqrt(1280.0*720.0/Math.max(1.,(double)w*h)),Math.max(sw/w,sh/h)));
+    }
+
     private static final String INPUT="""
         #extension GL_OES_EGL_image_external : require
         precision highp float;
@@ -40,6 +45,77 @@ final class AIQuality {
             return texture2D(image,uMatrix[0].xy*q.x+uMatrix[1].xy*q.y+uMatrix[3].xy).rgb;
         }
         float fsrLuma(vec3 c){return .5*(c.r+c.b)+c.g;}
+        """;
+
+
+    // SGSR1 edge-direction filter, adapted from Qualcomm's BSD-3-Clause
+    // sgsr/v1/include/glsl/sgsr1_shader_mobile_edge_direction.frag.
+    // Copyright (c) 2025, Qualcomm Innovation Center, Inc.
+    // See assets/third_party_licenses/snapdragon-gsr.txt.
+    // Explicit center taps replace textureGather for GLES2/OES compatibility.
+    // Crop and producer transforms are applied independently to every tap.
+    private static final String SGSR_CORE=INPUT+"""
+        uniform float uQuality,uSat,uGenerated;
+        float gsrTap(vec2 base,vec2 offset){return sampleSource(base+offset*uStep).g;}
+        vec2 gsrWeight(vec2 d,float c,vec3 data){
+            float ed=d.x*data.z+d.y*data.y;
+            float x=dot(d,d)+ed*ed*(clamp(c*c*data.x,0.,1.)*.7-1.);
+            float a=x-4.,b=x*a-a,w=b*a*a;
+            return vec2(w,w*c);
+        }
+        vec3 gsr(vec2 p){
+            vec3 color=sampleSource(p);
+            if(uQuality<=0.)return color;
+            vec2 pos=p/uStep-.5,pl=fract(pos),base=(floor(pos)+.5)*uStep;
+            float m=gsrTap(base,vec2(0.,0.)),j=gsrTap(base,vec2(0.,1.));
+            float g=gsrTap(base,vec2(1.,0.)),k=gsrTap(base,vec2(1.,1.));
+            float lo=min(min(m,j),min(g,k)),hi=max(max(m,j),max(g,k));
+            if(hi-lo<8./255.)return color;
+            vec4 left=vec4(gsrTap(base,vec2(-1.,1.)),j,m,gsrTap(base,vec2(-1.,0.)));
+            vec4 right=vec4(k,gsrTap(base,vec2(2.,1.)),gsrTap(base,vec2(2.,0.)),g);
+            vec4 ud=vec4(gsrTap(base,vec2(0.,-1.)),gsrTap(base,vec2(1.,-1.)),gsrTap(base,vec2(1.,2.)),gsrTap(base,vec2(0.,2.)));
+            float mean=.25*(m+j+g+k);
+            left-=mean;right-=mean;ud-=mean;
+            float total=dot(abs(left)+abs(right)+abs(ud),vec4(1.));
+            float norm=10.14185/max(total,1e-5);
+            vec2 d=vec2(right.x-left.z+right.w-left.y,right.x-left.z-right.w+left.y);
+            d*=inversesqrt(dot(d,d)+3.075740e-5);
+            vec3 data=vec3(norm*norm,d);
+            vec2 w=gsrWeight(pl+vec2(0.,1.),ud.x,data);
+            w+=gsrWeight(pl+vec2(-1.,1.),ud.y,data);
+            w+=gsrWeight(pl+vec2(-1.,-2.),ud.z,data);
+            w+=gsrWeight(pl+vec2(0.,-2.),ud.w,data);
+            w+=gsrWeight(pl+vec2(1.,-1.),left.x,data);
+            w+=gsrWeight(pl+vec2(0.,-1.),left.y,data);
+            w+=gsrWeight(pl,left.z,data);
+            w+=gsrWeight(pl+vec2(1.,0.),left.w,data);
+            w+=gsrWeight(pl+vec2(-1.,-1.),right.x,data);
+            w+=gsrWeight(pl+vec2(-2.,-1.),right.y,data);
+            w+=gsrWeight(pl+vec2(-2.,0.),right.z,data);
+            w+=gsrWeight(pl+vec2(-1.,0.),right.w,data);
+            if(abs(w.x)<1e-5)return color;
+            float sharp=1.+uQuality*(1.-.45*uGenerated);
+            float delta=clamp(sharp*w.y/w.x,lo-mean,hi-mean)-(color.g-mean);
+            float limit=mix(23.,16.,uGenerated)/255.;
+            return color+clamp(delta,-limit,limit);
+        }
+        """;
+    static final String SGSR=SGSR_CORE+PostProcess.GLSL+"""
+        void main(){
+            vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;
+            vec3 c=gsr(p);
+            if(uSat!=1.)c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,uSat);
+            gl_FragColor=vec4(postGrade(clamp(c,0.,1.)),1.);
+        }
+        """;
+    static final String SGSR_PROBE=SGSR_CORE+"""
+        void main(){
+            vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;
+            vec3 c=sampleSource(p),s=gsr(p),d=abs(s-c);
+            float peak=max(d.r,max(d.g,d.b));
+            float clipped=(min(s.r,min(s.g,s.b))<0.||max(s.r,max(s.g,s.b))>1.)?1.:0.;
+            gl_FragColor=vec4(clamp(peak,0.,1.),clipped,step(.02,peak),1.);
+        }
         """;
 
     // AMD's 12-tap anisotropic Lanczos approximation. Sample actual source

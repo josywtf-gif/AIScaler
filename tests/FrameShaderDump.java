@@ -9,6 +9,8 @@ public final class FrameShaderDump {
         java.nio.file.Files.writeString(dir.resolve("OUTPUT_BYPASS.frag"),AIQuality.OUTPUT_BYPASS.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("EASU.frag"),AIQuality.EASU.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("QUALITY_PROBE.frag"),AIQuality.QUALITY_PROBE.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
+        java.nio.file.Files.writeString(dir.resolve("SGSR.frag"),AIQuality.SGSR.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
+        java.nio.file.Files.writeString(dir.resolve("SGSR_PROBE.frag"),AIQuality.SGSR_PROBE.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("IDENTITY.frag"),FrameIdentity.FRAGMENT);
         java.nio.file.Files.writeString(dir.resolve("PACKED_CROP.frag"),ContentCropPolicy.PACKED_FRAGMENT.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
     }

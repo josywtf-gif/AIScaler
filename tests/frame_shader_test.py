@@ -273,6 +273,22 @@ for sat in (1.,1.2):
         expected=render(color,q=0,sat=sat,grade=grade)
         assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
 print("Two-pass FSR EASU/RCAS, stops, color and crop regressions passed")
+sgsr=program((path/"SGSR.frag").read_text())
+sgsr_probe=program((path/"SGSR_PROBE.frag").read_text())
+def gsr_render(pixels,sw=18,sh=12,dw=27,dh=18,q=1.,sat=1.,grade=0.,generated=0.,crop=ident,matrix=ident,pid=sgsr):
+    return read(draw(pid,dw,dh,{"image":texture(sw,sh,pixels)},(1/sw,1/sh),
+        matrices={"uMatrix":matrix,"uCrop":crop},
+        floats={"uQuality":q,"uSat":sat,"uPost":grade,"uGenerated":generated}),dw,dh)
+for rgb in [(0,0,0,255),(255,255,255,255),(74,128,180,255)]:
+    flat=bytes(rgb)*18*12
+    assert max(abs(a-b) for a,b in zip(gsr_render(flat),bytes(rgb)*27*18))<=1,"SGSR flat field"
+assert gsr_render(color,sat=1.2)!=gsr_render(color),"SGSR saturation"
+detail=bytes(v for y in range(12) for x in range(18) for v in (80+(x%3)*36,80+(x%3)*36,80+(x%3)*36,255))
+assert gsr_render(detail,q=0.)!=gsr_render(detail,q=1.),"SGSR reconstructs detail"
+assert gsr_render(detail,q=.25)!=gsr_render(detail,q=1.),"SGSR quality slider"
+assert not any(gsr_render(detail,q=0.,pid=sgsr_probe)[0::4]),"SGSR probe bypass"
+assert sum(gsr_render(detail,pid=sgsr_probe)[0::4])>0,"SGSR probe measures reconstruction"
+print("SGSR shader, flat fields, quality, saturation and diagnostic passed")
 
 # The runtime only skips a pair when the full RGB grid is equal. Check the
 # production comparison shader including a single one-code-value RGB change.

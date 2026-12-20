@@ -22,6 +22,9 @@ public final class QualityPolicyTest {
         require(AIQuality.easuScale(1920,1080,1280,720)<1f,"1080p bounded");
         require(AIQuality.QUALITY_PROBE.contains("clipped")&&AIQuality.OUTPUT.contains("uGenerated*.45"),"quality diagnostic and synthetic edge protection");
         require(!AIQuality.OUTPUT_BYPASS.contains("c=rcas(c,p)")&&AIQuality.OUTPUT_BYPASS.contains("postGrade(clamp(c,0.,1.))"),"dedicated quality bypass");
+        require(AIQuality.sgsrScale(1600,900,1280,720,false)==1f,"normal SGSR 900p");
+        require(Math.abs(AIQuality.sgsrScale(1600,900,1280,720,true)-.8f)<1e-6,"thermal SGSR 720p");
+        require(AIQuality.SGSR.contains("gsrWeight")&&AIQuality.SGSR.contains("uGenerated"),"SGSR quality and generated limiter");
         System.out.println("QualityPolicyTest passed");
     }
 }
