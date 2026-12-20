@@ -15,13 +15,13 @@ final class GpuDiagnostics {
     private boolean enabled,sampled,timer,present,checked;
     private android.opengl.EGLContext context;private android.opengl.EGLSurface surface;
     void beginFrame(boolean logging){
-        outputKind=0;if(!GpuNative.AVAILABLE)return;
+        outputKind=0;if(!GpuNative.AVAILABLE||!logging&&!enabled&&queries.isEmpty()&&presents.isEmpty())return;
         android.opengl.EGLContext c=EGL14.eglGetCurrentContext();android.opengl.EGLSurface s=EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW);
         if(!c.equals(context)||!s.equals(surface)){reset();context=c;surface=s;}
         enabled=logging;
         if(!logging){if(!queries.isEmpty()||!presents.isEmpty()){for(Query q:queries)GpuNative.deleteTimer(q.id);queries.clear();presents.clear();}return;}
         if(!checked){timer=GpuNative.timerSupported();present=GpuNative.presentSupported();checked=true;}
-        sampled=timer&&++frame%8==0;
+        sampled=timer&&++frame%32==0;
         for(int i=0,n=queries.size();i<n;i++){
             Query q=queries.removeFirst();long ns=GpuNative.pollTimer(q.id);
             if(ns==-1){queries.addLast(q);continue;}

@@ -130,7 +130,7 @@ public final class GamePlayerActivity extends Activity {
     private void refreshThermals(){
         android.content.SharedPreferences p=Ui.prefs(this);
         if(!resumed||!opened||closed||failed||exiting||(!p.getBoolean("fpsHud",false)&&sessionLog==null))return;
-        long now=SystemClock.elapsedRealtime();if(now-lastThermal<(sessionLog!=null?3000:10000)||thermalPending)return;lastThermal=now;
+        long now=SystemClock.elapsedRealtime();if(now-lastThermal<(sessionLog!=null?10000:15000)||thermalPending)return;lastThermal=now;
         Intent batt=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if(batt!=null){batteryTemp=batt.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);int l=batt.getIntExtra(BatteryManager.EXTRA_LEVEL,-1),s=batt.getIntExtra(BatteryManager.EXTRA_SCALE,-1);batteryPct=l>=0&&s>0?Math.round(100f*l/s):-1;}
         final IGameDisplay service=remote;if(service==null||worker.isShutdown()||resizing)return;

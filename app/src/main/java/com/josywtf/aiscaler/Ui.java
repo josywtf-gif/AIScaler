@@ -110,40 +110,45 @@ final class Ui {
     }
     static void upscaling(LinearLayout parent){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
-        LinearLayout section=col(c);parent.addView(section,new LinearLayout.LayoutParams(-1,-2));
-        Switch enabled=switchSetting(section,"Апскейлинг",AIRenderScale.ENABLED);
-        enabled.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        LinearLayout controls=col(c);section.addView(controls,new LinearLayout.LayoutParams(-1,-2));
-        TextView selected=heading(c,"",14);controls.addView(selected);
-        SeekBar bar=new SeekBar(c);bar.setMax(AIRenderScale.MODES.length-1);bar.setKeyProgressIncrement(1);
-        styleSlider(c,bar);bar.setPadding(dp(c,12),0,dp(c,12),0);
-        bar.setContentDescription("Режим апскейлинга");
-        controls.addView(bar,new LinearLayout.LayoutParams(-1,dp(c,44)));
-        java.util.function.IntConsumer label=index->{
-            int target=AIUpscaleConfig.OUTPUT_RESOLUTION;
-            int[] size=AIUpscaleConfig.targetSize(target,true);
-            int[] profile=AIUpscaleConfig.size(size[0],size[1],160,true,AIRenderScale.MODES[index]);
-            String value=AIRenderScale.LABELS[index]+" · "+profile[1]+" → "+target;
-            selected.setText(value);
-            if(android.os.Build.VERSION.SDK_INT>=30)bar.setStateDescription(value);
-        };
-        boolean[] tracking={false};
-        java.util.function.IntConsumer save=index->{
-            int mode=AIRenderScale.MODES[index];
-            if(AIRenderScale.mode(p)!=mode)p.edit().putInt(AIRenderScale.MODE,mode).apply();
-        };
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int index,boolean user){label.accept(index);if(user&&!tracking[0])save.accept(index);}
-            public void onStartTrackingTouch(SeekBar b){tracking[0]=true;}
-            public void onStopTrackingTouch(SeekBar b){tracking[0]=false;save.accept(b.getProgress());}
-        });
-        Runnable sync=()->{
+        LinearLayout row=row(c);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        row.addView(heading(c,"FSR",15));horizontalSpace(row,8);
+        LinearLayout control=row(c);control.setBackground(glass(c,false,24));control.setClipToOutline(true);
+        row.addView(control,new LinearLayout.LayoutParams(0,dp(c,48),1));
+        TextView previous=heading(c,"‹",24),selected=heading(c,"",12),next=heading(c,"›",24);
+        for(TextView arrow:new TextView[]{previous,next}){
+            arrow.setGravity(Gravity.CENTER);arrow.setFocusable(true);
+            arrow.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),null,bg(c,0xffffffff,20)));
+        }
+        previous.setContentDescription("Предыдущий режим FSR");next.setContentDescription("Следующий режим FSR");
+        selected.setGravity(Gravity.CENTER);selected.setMaxLines(2);
+        selected.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        selected.setPadding(dp(c,2),0,dp(c,2),0);
+        control.addView(previous,new LinearLayout.LayoutParams(dp(c,36),-1));
+        control.addView(selected,new LinearLayout.LayoutParams(0,-1,1));
+        control.addView(next,new LinearLayout.LayoutParams(dp(c,36),-1));
+        java.util.function.IntSupplier index=()->{
+            if(!AIRenderScale.enabled(p))return 0;
             int mode=AIRenderScale.mode(p);
-            if(!tracking[0])for(int i=0;i<AIRenderScale.MODES.length;i++)if(AIRenderScale.MODES[i]==mode){bar.setProgress(i);label.accept(i);break;}
-            controls.setVisibility(AIRenderScale.enabled(p)?View.VISIBLE:View.GONE);
+            for(int i=0;i<AIRenderScale.MODES.length;i++)if(AIRenderScale.MODES[i]==mode)return i+1;
+            return 1;
         };
+        java.util.function.IntConsumer save=i->{
+            if(i<0||i>AIRenderScale.MODES.length)return;
+            SharedPreferences.Editor edit=p.edit().putBoolean(AIRenderScale.ENABLED,i!=0);
+            if(i!=0)edit.putInt(AIRenderScale.MODE,AIRenderScale.MODES[i-1]);
+            edit.apply();
+        };
+        Runnable sync=()->{
+            int i=index.getAsInt();String value=i==0?"Выкл":AIRenderScale.LABELS[i-1];
+            selected.setText(value);selected.setTextColor(i==0?MUTED:TEXT);
+            previous.setEnabled(i>0);previous.setAlpha(i>0?1f:.3f);
+            next.setEnabled(i<AIRenderScale.MODES.length);next.setAlpha(i<AIRenderScale.MODES.length?1f:.3f);
+            if(android.os.Build.VERSION.SDK_INT>=30)control.setStateDescription(value);
+        };
+        previous.setOnClickListener(v->save.accept(index.getAsInt()-1));
+        next.setOnClickListener(v->save.accept(index.getAsInt()+1));
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{if(AIRenderScale.ENABLED.equals(key)||AIRenderScale.MODE.equals(key))sync.run();};
-        section.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+        row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}
             public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}
         });

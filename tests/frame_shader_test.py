@@ -49,7 +49,7 @@ def texture(w,h,data=None):
 quad=(F*8)(-1,-1,1,-1,-1,1,1,1)
 fb=U();g("GenFramebuffers",None,I,C.POINTER(U))(1,C.byref(fb))
 g("Disable",None,U)(0x0BD0)
-def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False,matrices=None,floats=None):
+def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False,matrices=None,floats=None,clear=False):
     g("ActiveTexture",None,U)(0x84C0);out=texture(w,h)
     if nearest:
         for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
@@ -57,6 +57,8 @@ def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False,matr
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,out,0)
     assert g("CheckFramebufferStatus",U,U)(0x8D40)==0x8CD5
     g("Viewport",None,I,I,I,I)(0,0,w,h);g("UseProgram",None,U)(pid)
+    if clear:
+        g("ClearColor",None,F,F,F,F)(0,0,0,0);g("Clear",None,U)(0x4000)
     loc=lambda name:g("GetUniformLocation",I,U,C.c_char_p)(pid,name.encode())
     for i,(name,tid) in enumerate(inputs.items()):
         g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,tid);g("Uniform1i",None,I,I)(loc(name),i)
@@ -193,3 +195,47 @@ for bw,bh in ((24,18),(1920,2),(2,1080)):
     for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
     assert read(draw(blit,bw,bh,{"image":src},(0,0)),bw,bh)==pixels,"FSR cache must preserve every pixel"
 print("FSR EASU + RCAS + repeat cache shader regression passed")
+
+
+# The runtime only skips a pair when the full RGB grid is equal. Check the
+# production comparison shader including a single one-code-value RGB change.
+identity=program((path/"IDENTITY.frag").read_text())
+iw,ih=128,96
+original=bytes((17,83,121,255))*(iw*ih)
+modified=bytearray(original);modified[4*(iw*47+63)+2]^=1
+def compare_images(first,second):
+    inputs={"a":texture(iw,ih,first),"b":texture(iw,ih,second)}
+    for tid in inputs.values():
+        g("BindTexture",None,U,U)(0x0DE1,tid)
+        for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2600)
+    return inputs
+same=compare_images(original,original);different=compare_images(original,modified)
+for inputs,expected in ((same,0),(different,1)):
+    mask=read(draw(identity,iw,ih,inputs,(1/iw,1/ih),clear=True),iw,ih)
+    assert sum(mask[i]!=0 for i in range(0,len(mask),4))==expected,"exact RGB identity"
+# Where Mesa exposes GLES3, test the same occlusion query and disabled color
+# writes used in production. Synchronous result retrieval is test-only.
+version=g("GetString",C.c_char_p,U)(0x1F02)
+if version and version.startswith(b"OpenGL ES 3"):
+    q=U();g("GenQueries",None,I,C.POINTER(U))(1,C.byref(q))
+    for inputs,expected in ((same,0),(different,1)):
+        g("ColorMask",None,C.c_ubyte,C.c_ubyte,C.c_ubyte,C.c_ubyte)(0,0,0,0)
+        g("BeginQuery",None,U,U)(0x8C2F,q.value)
+        draw(identity,iw,ih,inputs,(1/iw,1/ih))
+        g("EndQuery",None,U)(0x8C2F)
+        result=U();g("GetQueryObjectuiv",None,U,U,C.POINTER(U))(q.value,0x8866,C.byref(result))
+        g("ColorMask",None,C.c_ubyte,C.c_ubyte,C.c_ubyte,C.c_ubyte)(1,1,1,1)
+        assert bool(result.value)==bool(expected),"identity occlusion query"
+    g("DeleteQueries",None,I,C.POINTER(U))(1,C.byref(q))
+    assert g("GetError",U)()==0
+# Verify packed brightness is lossless at the original 512x256 grid.
+packed=program((path/"PACKED_CROP.frag").read_text())
+cw,ch=512,256
+source=bytearray()
+for y in range(ch):
+    for x in range(cw):
+        source.extend(((x*13+y*7)%256,(x*3+y*19)%256,(x*23+y*5)%256,255))
+matrix=(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)
+packed_bytes=read(draw(packed,cw//4,ch,{"image":texture(cw,ch,source)},(0,0),matrices={"m":matrix}),cw//4,ch)
+assert packed_bytes==bytes(max(source[i:i+3]) for i in range(0,len(source),4)),"packed crop brightness mismatch"
+print("Exact RGB shader and packed border readback passed")
