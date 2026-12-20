@@ -260,12 +260,11 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long budget=Math.max(0,clockDue-prep);
                         // Use the remaining deadline, not total draw time: a completed draw
                         // may still leave a useful window before the next presentation.
-                        if(budget<slotInterval/3){precomputeDeferred++;prepDeadline++;}
+                        if(budget<slotInterval/4){precomputeDeferred++;prepDeadline++;}
                         else if(!gpuReady){precomputeDeferred++;prepGpuBusy++;}
                         else if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;}
-                        else{interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,false,gridAligned);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}
+                        else{boolean submittedPrep=interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,false,gridAligned);trackPreparation(submittedPrep);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}
                     }
-                    if(scheduled&&!nativeRate)trackPreparation(gpuReady);
                     if(scheduled)interpolation.sampleContent(log!=null&&es3,shownPhase);
                     nextAllowed=clockDue;finishDraw(now);report();return;
                 }catch(RuntimeException|LinkageError e){
