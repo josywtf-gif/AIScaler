@@ -138,6 +138,11 @@ public final class PairCadenceTest {
         require(OriginalCadence.recoveryTarget(117*MS,100*MS,150*MS,141*MS)==117*MS,"recovery restores normal timeline");
         lockedRuntimeDrift();
         clockRegression();
+        OriginalCadence.Clock recoveryClock=new OriginalCadence.Clock();
+        recoveryClock.reset(5*MS);
+        require(recoveryClock.restart(245*MS,200*MS,true)==5*MS,"forward gap preserves known clock offset");
+        require(recoveryClock.restart(303*MS,300*MS,true)==3*MS,"forward gap accepts lower measured delay");
+        require(recoveryClock.restart(105*MS,50*MS,false)==55*MS,"new clock epoch uses fresh offset");
         OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();
         for(int i=0;i<12;i++)grid.observe((i+i/3)*SLOT+5*MS,SLOT);
         require(grid.aligned(),"quantized 45 grid detected");

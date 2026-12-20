@@ -13,6 +13,13 @@ final class OriginalCadence {
         private final long[] samples=new long[32]; private int size,index;
         long anchor,error,correction;
         void reset(long initial){size=index=0;anchor=initial;error=correction=0;}
+        // A forward capture gap does not change the producer clock epoch.
+        // Do not turn a late first arrival after a stall into a new clock offset.
+        long restart(long arrival,long pts,boolean sameEpoch){
+            long measured=arrival-pts;
+            reset(sameEpoch?Math.min(anchor,measured):measured);
+            return anchor;
+        }
         long observe(long arrival,long pts,long slot){
             if(slot<=0)return anchor;
             samples[index]=arrival-pts;index=(index+1)%samples.length;size=Math.min(samples.length,size+1);

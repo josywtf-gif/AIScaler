@@ -2,6 +2,12 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.61
+- Use producer geometry and the existing viewport for stretch, rather than inferring crop from dark game pixels. Embedded black padding is retained when the producer itself includes it.
+- Stop periodic content/capture/output pixel readbacks in the live renderer; retain timing, cadence, capture and presentation diagnostics. No new GPU passes, waits, buffers or artifact masking.
+- Preserve the established producer clock offset across forward capture gaps; reset on a new timestamp epoch. Add clock-recovery regression checks.
+- Physical-device verification of periodic artifacts, source stalls and 30-to-60 smoothness remains required.
+
 ## 0.9.60
 - Blend: disable exact-frame identity GPU queries and their full-size scratch allocation. The motion path retains its existing behavior.
 - Preserve RGBA Async, fixed 720p, existing crop, quality/color settings and the 60 FPS target. No new rendering passes, synchronization waits or artifact masking.

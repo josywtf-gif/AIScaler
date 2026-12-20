@@ -102,7 +102,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Simplify Blend: disable exact-frame identity GPU queries and scratch allocation. Preserve RGBA Async, fixed 720p, crop, quality and 60 FPS target."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Stable producer geometry; remove live pixel probes; preserve capture clock across forward gaps. RGBA Async, Blend, fixed 720p, quality and 60 FPS target retained."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

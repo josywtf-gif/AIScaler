@@ -7,7 +7,9 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 - [x] 0.9.59: fix false crop/zoom and isolate FG textures.
 - [x] 0.9.60: remove exact-frame identity GPU queries from Blend and avoid allocating its scratch target.
 - [ ] Reproduce horizontal stripes/blocks with identical game scene, settings and driver; compare FG off/on, RGBA synchronous/async, quality off/on, logging off/on.
-- [ ] Verify whether the artifacts disappear in 0.9.60. If not, isolate the first corrupt stage (producer, shared upload, ring, Blend, final output) and correct its ownership/state; do not mask it with additional detectors or frame-replacement heuristics.
+- [x] 0.9.60 device log: recurrent scale change, intermittent holds and rare stripes remain; two 10-second pixel-probe cycles found in the live renderer.
+- [ ] Verify 0.9.61 with logging on/off: fixed producer geometry, no live pixel readback, preserved clock anchor after forward stalls. Confirm whether stripes disappear; capture gaps themselves may originate upstream.
+- [ ] If corruption persists, isolate the first corrupt stage (producer, shared upload, ring, Blend, final output) in a controlled diagnostic build; do not mask it with additional detectors or frame-replacement heuristics.
 - [ ] Verify startup, pause/resume, rotation and display replacement without unexpected zoom, stale frames or incorrect geometry.
 - [ ] Keep existing supported capture fallbacks and capability-based GLES/EGL checks; avoid assumptions about a particular GPU or driver version.
 
@@ -28,7 +30,7 @@ Scope: Android versions and hardware meeting app requirements (currently API 29+
 ### Acceptance criteria
 
 - No horizontal stripes, block corruption, crashes or unexpected zoom in controlled tests with FG on/off.
-- Preserve 720p capture, crop behavior and quality/color controls.
+- Preserve 720p capture, stable producer geometry, stretch/fit and quality/color controls; no content-dependent zoom.
 - Stable 30-to-60 cadence when source, display and GPU can sustain it; safe behavior at variable FPS and during capture gaps.
 - No new GPU passes, waits or memory allocation without measured justification; compare sustained FPS, frame intervals, power and thermal behavior against previous build.
 - Test fast camera turns, static scenes, UI/text, loading screens, pause/resume and both orientations.
