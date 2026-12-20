@@ -140,16 +140,19 @@ final class OriginalCadence {
         return target;
     }
     static boolean nativeRate(double period,long slot){return period<=slot*1.10;}
+    // Runtime safety policy: only one midpoint for a stable 2:1 stream.
+    static boolean allowMidpoint(boolean locked,boolean hot,long rawGap,long slot){
+        return locked&&!hot&&slot>0&&rawGap>=slot*1.55&&rawGap<=slot*2.45;
+    }
     static long liveDelay(double period,long slot){
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
         return Math.min(delay(budget,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));
     }
-    // Stable 2:1 playback needs a little more lookahead for the next prepared midpoint.
-    // Leave native and unstable cadence untouched; the existing maximum bounds latency.
+    // Motion-only preparation no longer requires an extra output-slot delay.
     static long liveDelay(double period,long slot,boolean locked){
         long base=liveDelay(period,slot);
-        return locked&&doubleRate(period,slot,true)?Math.min(AIFrameGen.MAX_DELAY,base+slot):base;
+        return base; // No full-slot delay for speculative synthesis.
     }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){

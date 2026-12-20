@@ -286,6 +286,13 @@ assert gsr_render(color,sat=1.2)!=gsr_render(color),"SGSR saturation"
 detail=bytes(v for y in range(12) for x in range(18) for v in (80+(x%3)*36,80+(x%3)*36,80+(x%3)*36,255))
 assert gsr_render(detail,q=0.)!=gsr_render(detail,q=1.),"SGSR reconstructs detail"
 assert gsr_render(detail,q=.25)!=gsr_render(detail,q=1.),"SGSR quality slider"
+gsr_levels=[gsr_render(detail,q=2**(-.5*(5-i))) for i in range(1,6)]
+assert len(set(gsr_levels))==5,"all five SGSR levels must differ"
+gsr_neutral=gsr_render(detail,q=0.)
+gsr_full=gsr_levels[-1]
+gsr_generated=gsr_render(detail,q=1.,generated=1.)
+assert sum(abs(a-b) for a,b in zip(gsr_full,gsr_neutral))>sum(abs(a-b) for a,b in zip(gsr_levels[0],gsr_neutral)),"maximum quality has stronger effect"
+assert sum(abs(a-b) for a,b in zip(gsr_generated,gsr_neutral))<=sum(abs(a-b) for a,b in zip(gsr_full,gsr_neutral)),"generated detail protected"
 assert not any(gsr_render(detail,q=0.,pid=sgsr_probe)[0::4]),"SGSR probe bypass"
 assert sum(gsr_render(detail,pid=sgsr_probe)[0::4])>0,"SGSR probe measures reconstruction"
 print("SGSR shader, flat fields, quality, saturation and diagnostic passed")

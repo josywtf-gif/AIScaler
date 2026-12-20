@@ -56,7 +56,8 @@ final class AIQuality {
     // Crop and producer transforms are applied independently to every tap.
     private static final String SGSR_CORE=INPUT+"""
         uniform float uQuality,uSat,uGenerated;
-        float gsrTap(vec2 base,vec2 offset){return sampleSource(base+offset*uStep).g;}
+        float gsrLuma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+        float gsrTap(vec2 base,vec2 offset){return gsrLuma(sampleSource(base+offset*uStep));}
         vec2 gsrWeight(vec2 d,float c,vec3 data){
             float ed=d.x*data.z+d.y*data.y;
             float x=dot(d,d)+ed*ed*(clamp(c*c*data.x,0.,1.)*.7-1.);
@@ -70,7 +71,7 @@ final class AIQuality {
             float m=gsrTap(base,vec2(0.,0.)),j=gsrTap(base,vec2(0.,1.));
             float g=gsrTap(base,vec2(1.,0.)),k=gsrTap(base,vec2(1.,1.));
             float lo=min(min(m,j),min(g,k)),hi=max(max(m,j),max(g,k));
-            if(hi-lo<8./255.)return color;
+            if(hi-lo<4./255.)return color;
             vec4 left=vec4(gsrTap(base,vec2(-1.,1.)),j,m,gsrTap(base,vec2(-1.,0.)));
             vec4 right=vec4(k,gsrTap(base,vec2(2.,1.)),gsrTap(base,vec2(2.,0.)),g);
             vec4 ud=vec4(gsrTap(base,vec2(0.,-1.)),gsrTap(base,vec2(1.,-1.)),gsrTap(base,vec2(1.,2.)),gsrTap(base,vec2(0.,2.)));
@@ -94,10 +95,16 @@ final class AIQuality {
             w+=gsrWeight(pl+vec2(-2.,0.),right.z,data);
             w+=gsrWeight(pl+vec2(-1.,0.),right.w,data);
             if(abs(w.x)<1e-5)return color;
-            float sharp=1.+uQuality*(1.-.45*uGenerated);
-            float delta=clamp(sharp*w.y/w.x,lo-mean,hi-mean)-(color.g-mean);
-            float limit=mix(23.,16.,uGenerated)/255.;
-            return color+clamp(delta,-limit,limit);
+            float y=gsrLuma(color);
+            float reconstructed=clamp(mean+w.y/w.x,lo,hi);
+            // Reuse SGSR's existing taps for bounded adaptive sharpening.
+            float detail=reconstructed-mean;
+            float gain=uQuality*mix(1.05,.25,uGenerated);
+            float boost=gain*detail*smoothstep(4./255.,20./255.,hi-lo);
+            float margin=min((hi-lo)*.12,12./255.)*uQuality*(1.-uGenerated);
+            float enhanced=clamp(reconstructed+boost,lo-margin,hi+margin);
+            float limit=mix(42.,18.,uGenerated)/255.;
+            return color+clamp(mix(y,enhanced,uQuality)-y,-limit,limit);
         }
         """;
     static final String SGSR=SGSR_CORE+PostProcess.GLSL+"""

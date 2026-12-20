@@ -153,7 +153,7 @@ final class SuperResolution {
             if(newProgram&&GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("SGSR direct draw");
         }else{
             boolean newTarget=ensureTarget(ew,eh);
-            boolean reuse=unchanged&&!newTarget&&cachedInput!=0&&cachedRgba==rgba&&cachedSw==sw&&cachedSh==sh&&sharpLevel==level&&sharpGenerated==generated
+            boolean reuse=unchanged&&!newTarget&&cachedInput==input&&cachedRgba==rgba&&cachedSw==sw&&cachedSh==sh&&sharpLevel==level&&sharpGenerated==generated
                     &&java.util.Arrays.equals(cachedMatrix,matrix)&&java.util.Arrays.equals(cachedCrop,crop);
             if(!reuse){
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,framebuffer);GLES20.glViewport(0,0,ew,eh);

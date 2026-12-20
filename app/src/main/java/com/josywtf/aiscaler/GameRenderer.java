@@ -102,6 +102,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         try{
             long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false;
             int grade=PostProcess.normalize(prefs.getInt(PostProcess.KEY,0));int requested=FrameGeneration.mode(prefs);if(requested==0)generationFault=false;
+            updateThermal();
             int mode=generationFault||generationPaused?0:requested;
             int cap=FrameGeneration.cap(mode,displayCap);
             if(mode!=lastMode){
@@ -154,7 +155,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();
             int qualityLevel=ImageQuality.effectiveQuality(prefs);
             // Keep one output pipeline in FG mode even when source FPS meets the cap.
-            // Pair selection bypasses synthesis without switching to a newer live texture.
+            // Pair selection bypasses synthesis outside stable 2:1 cadence without changing capture ownership.
             if(mode>0){
                 try{
                     if(interpolation==null){long init=System.nanoTime();interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput);maxInit=Math.max(maxInit,System.nanoTime()-init);}
@@ -189,7 +190,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                             if(intervalCount>=12)playbackDelay=OriginalCadence.slewDelay(playbackDelay,desiredDelay,slotInterval);
                         }
                         logicalTimestamp=sourceTimeline.accept(lastTimestamp,sourcePeriod,slotInterval,intervalCount>=8);playoutGrid.observe(logicalTimestamp,slotInterval);maxTimelineAdjustment=Math.max(maxTimelineAdjustment,Math.abs(sourceTimeline.adjustment));
-                        long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,logicalTimestamp,lastTimestamp,!(intervalCount>=4&&OriginalCadence.nativeRate(sourcePeriod,slotInterval)),rgbaCapture);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
+                        long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,logicalTimestamp,lastTimestamp,doubleCadence&&!hot,rgbaCapture);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
                     if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
@@ -222,10 +223,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         presentationTarget=target;
                     }else redraws++;
                     // VSync controls presentation, source timing only bounds the phase.
-                    boolean nativeRate=intervalCount>=4&&OriginalCadence.nativeRate(sourcePeriod,slotInterval);
+                    boolean nativeRate=hot||!doubleCadence||OriginalCadence.nativeRate(sourcePeriod,slotInterval);
                     long maxPair=OriginalCadence.pairLimit(sourcePeriod,slotInterval,doubleCadence);
                     boolean gridAligned=!doubleCadence&&!nativeRate&&sourceGrid.aligned();
-                    shownPhase=interpolation.select(target,slotInterval,scheduled,maxPair,doubleCadence,nativeRate,gridAligned);
+                    shownPhase=interpolation.select(target,slotInterval,scheduled,maxPair,doubleCadence&&!hot,nativeRate,gridAligned);
                     if(scheduled){
                         clockDue=fullRate?tick+slotInterval:OriginalCadence.nextDue(clockDue,tick,slotInterval);
                     }
@@ -240,7 +241,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     long submitted=System.nanoTime();maxRenderSubmit=Math.max(maxRenderSubmit,submitted-renderStart);
                     if(scheduled){
                         if(lastPresentSubmit!=0)maxPresentSubmitGap=Math.max(maxPresentSubmitGap,submitted-lastPresentSubmit);lastPresentSubmit=submitted;
-                        displaySlots++;boolean generated=shownPhase>0f&&!interpolation.staticPair();
+                        displaySlots++;boolean generated=interpolation.shownGenerated();
                         if(interpolation.changed()){
                             markOutput(now,mode,cap);if(generated)generatedCount++;else originalSlots++;
                         }else {repeatSlots++;if(log!=null&&repeatSlots==1)event("frame_hold target_us="+target/1000+" latest_us="+logicalTimestamp/1000+" capture_age_us="+(now-captureArrival)/1000+" missed="+lateSlots+" fresh="+fresh);}
@@ -248,7 +249,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         interpolation.presented(shownPhase);
                     }
                     boolean gpuReady=!es3||preparationReady();
-                    if(es3&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
+                    if(es3&&doubleCadence&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
                         long prep=System.nanoTime();
                         long budget=scheduled&&fullRate?OriginalCadence.preparationBudget(tick,prep,slotInterval):Math.max(0,clockDue-prep);
                         // Use the remaining deadline, not total draw time: a completed draw
@@ -287,16 +288,18 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         }
     }
     private void clearOutput(){GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);}
-    private void present(int texture,boolean rgba,float[] transform,int level,int grade,android.graphics.Rect r,boolean unchanged,boolean generated){
+    private void updateThermal(){
         long now=SystemClock.elapsedRealtime();
-        if(level>0&&power!=null&&now>=nextThermalPoll){
+        if(power!=null&&now>=nextThermalPoll){
             nextThermalPoll=now+5000;
             int state=power.getCurrentThermalStatus();boolean old=hot;
-            if(state>=android.os.PowerManager.THERMAL_STATUS_SEVERE){hot=true;coolSince=0;}
+            if(state>=android.os.PowerManager.THERMAL_STATUS_MODERATE){hot=true;coolSince=0;}
             else if(state<=android.os.PowerManager.THERMAL_STATUS_LIGHT){if(coolSince==0)coolSince=now;if(now-coolSince>=15000)hot=false;}
             else coolSince=0;
-            if(old!=hot)event("sr_thermal_reduced="+hot+" android_thermal_status="+state);
+            if(old!=hot)event("thermal_reduced="+hot+" android_thermal_status="+state);
         }
+    }
+    private void present(int texture,boolean rgba,float[] transform,int level,int grade,android.graphics.Rect r,boolean unchanged,boolean generated){
         presentation.render(texture,rgba,transform,cropTransform,sourceWidth,sourceHeight,level,ImageQuality.saturation(prefs),grade,r.left,outH-r.bottom,r.width(),r.height(),unchanged,generated,log!=null&&es3,hot,gpuDiagnostics);
         String failure=presentation.takeFailure();
         if(failure!=null){event("super_resolution fallback "+failure);listener.qualityError(failure);}

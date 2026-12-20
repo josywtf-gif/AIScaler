@@ -65,7 +65,11 @@ public final class PairCadenceTest {
         require(OriginalCadence.liveDelay(50*MS,SLOT)<=42*MS,"stall cannot inflate delay");
         require(OriginalCadence.liveDelay(50*MS,SLOT,true)==OriginalCadence.liveDelay(50*MS,SLOT),"stalled source must not gain lookahead");
         require(OriginalCadence.liveDelay(SLOT,SLOT,true)==OriginalCadence.liveDelay(SLOT,SLOT),"native rate unchanged");
-        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)==Math.min(AIFrameGen.MAX_DELAY,OriginalCadence.liveDelay(2.*SLOT,SLOT)+SLOT),"locked midpoint lookahead");
+        require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)==OriginalCadence.liveDelay(2.*SLOT,SLOT),"no speculative full-slot delay");
+        require(OriginalCadence.allowMidpoint(true,false,2*SLOT,SLOT),"stable midpoint allowed");
+        require(!OriginalCadence.allowMidpoint(false,false,2*SLOT,SLOT),"unlocked midpoint rejected");
+        require(!OriginalCadence.allowMidpoint(true,true,2*SLOT,SLOT),"thermal midpoint rejected");
+        require(!OriginalCadence.allowMidpoint(true,false,3*SLOT,SLOT),"long raw gap rejected");
         require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)<=AIFrameGen.MAX_DELAY,"lookahead bounded");
         long[] stamps={0,33_250_000L,66_500_000L};
         OriginalCadence.Choice choice=new OriginalCadence.Choice();

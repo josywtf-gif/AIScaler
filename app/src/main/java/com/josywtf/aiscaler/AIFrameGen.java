@@ -139,10 +139,12 @@ final class AIFrameGen {
         "float confidence=max(confA,confB),speed=max(length(df),length(dg));"+
         "float missing=(1.-smoothstep(.015,.08,max(f.b,g.b)))*(1.-smoothstep(.10,.45,speed));fast=max(fast,smoothstep(.12,.24,zero)*missing);"+
         // In fast unreliable regions use one temporal source rather than double edges.
-        "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,fast),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
+        "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,max(fast,smoothstep(.04,.12,zero)*(1.-smoothstep(.20,.55,max(confA,confB))))),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+
         // Only strongly inconsistent high-speed warps are damped; keep subpixel reconstruction.
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
+        // Reject inconsistent large displacement at the actual source coordinates.
+        "weight*=1.-smoothstep(5.,14.,speed)*smoothstep(.05,.18,pairErr)*(1.-smoothstep(.45,.80,min(ga,gb)));"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
