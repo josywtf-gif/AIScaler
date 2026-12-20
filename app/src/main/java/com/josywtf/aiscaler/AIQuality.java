@@ -5,6 +5,8 @@ final class AIQuality {
     private AIQuality(){}
     static final int MIN=0,MAX=5;
     static final double SLIDER_CURVE=1.0;
+    static int saturationLevel(int percent){return Math.max(1,Math.min(5,Math.round((percent-100)/5f)));}
+    static int saturationPercent(int level){return 100+5*Math.max(1,Math.min(5,level));}
     private static final String GPU_PARAMETERS=
         "\n#define AQ_EDGE_LOW .012\n"+
         "#define AQ_EDGE_HIGH .09\n"+
@@ -97,5 +99,5 @@ final class AIQuality {
         "float lower=min(down.r,min(down.g,down.b)),upper=min(up.r,min(up.g,up.b));"+
         "vec3 enhanced=sr+vec3(clamp(delta,-lower,upper));"+
         "result=mix(c,enhanced,q);}"+
-        "return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
+        "if(sat==1.)return clamp(result,0.,1.);return clamp(mix(vec3(lum(result)),result,sat),0.,1.);}";
 }

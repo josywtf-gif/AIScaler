@@ -93,7 +93,7 @@ final class LiteInterpolator {
         if(probeFailed||shownTexture<0){prevSerial=-1;prevStep=-1;probeSerial+=2;return;}
         probeSerial++;
         // Contiguous one-second sample bursts preserve adjacent-frame metrics.
-        if((android.os.SystemClock.elapsedRealtime()/1000L)%5L!=0){prevSerial=-1;prevStep=-1;return;}
+        if((android.os.SystemClock.elapsedRealtime()/1000L)%15L!=0){prevSerial=-1;prevStep=-1;return;}
         try{
             if(probeProgram==null)initProbe();
             pollProbe();int i=-1;for(int j=0;j<probeFence.length;j++)if(probeFence[j]==0){i=j;break;}
@@ -320,6 +320,7 @@ final class LiteInterpolator {
     private void clearPrepared(){if(preparedFence!=0)android.opengl.GLES30.glDeleteSync(preparedFence);preparedFence=0;preparedA=preparedB=Long.MIN_VALUE;preparedPhase=-1f;}
     private void drawSynthesis(int dest,int a,int b,float phase,int flow){synthBuilds++;target(dest,w,h,synth);bind(synth,"a",0,textures[a]);bind(synth,"b",1,textures[b]);bind(synth,"forwardFlow",2,textures[FINE+2*flow]);bind(synth,"backwardFlow",3,textures[FINE+2*flow+1]);GLES20.glUniform1f(synth.u("uPhase"),phase);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);draw(synth);check("prepared synthesis");}
     void estimate(){
+        pollIdentity();
         if(heldSelection||selectedA==selectedB||staticPair()||pairGap()<=0||pairGap()>AIFrameGen.MAX_PAIR)return;
         if(matchesPrepared(selectedA,selectedB,selectedPhase))return; // Same GL context: queued writes precede sampling.
         int cached=findFlow(selectedA,selectedB);if(cached>=0){useFlow(cached);flowHits++;return;}
