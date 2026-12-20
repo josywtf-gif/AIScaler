@@ -108,17 +108,17 @@ public final class OverlayService extends Service {
             window=hit;
         }else{
             FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)collapse();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
-            LinearLayout panel=Ui.row(this);panel.setGravity(Gravity.TOP);panel.setBackgroundColor(0xff000000);panel.setClickable(true);
+            LinearLayout panel=Ui.row(this);panel.setGravity(Gravity.TOP);panel.setBackgroundColor(Ui.BG);panel.setClickable(true);
             // Keep the side tabs reachable even on a short landscape display.
-            ScrollView railScroll=new ScrollView(this);railScroll.setVerticalScrollBarEnabled(false);railScroll.setBackgroundColor(0xff101820);
+            ScrollView railScroll=new ScrollView(this);railScroll.setVerticalScrollBarEnabled(false);railScroll.setBackgroundColor(Ui.BG);
             LinearLayout rail=Ui.col(this);railScroll.addView(rail,new ScrollView.LayoutParams(-1,-2));panel.addView(railScroll,new LinearLayout.LayoutParams(Ui.dp(this,48),-1));
-            LinearLayout body=Ui.col(this);body.setBackgroundColor(0xff101820);Ui.pad(body,10);panel.addView(body,new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout body=Ui.col(this);body.setBackgroundColor(Ui.BG);Ui.pad(body,10);panel.addView(body,new LinearLayout.LayoutParams(0,-1,1));
             LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",18),new LinearLayout.LayoutParams(0,-2,1));
             boolean active=GamePlayerActivity.isActive();
             TextView launch=Ui.button(this,active?"Прекратить":"Перехватить",!active,()->{
                 if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}startProcessing();
             });
-            launch.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),Ui.bg(this,active?0xff803333:0xff303640,0),null));
+            launch.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),Ui.bg(this,active?0xff803333:Ui.INNER,0),null));
             launch.setTextColor(Ui.TEXT);launch.setTextSize(12);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);body.addView(title);
             Ui.space(body,6);Ui.line(body);Ui.space(body,6);
             TextView heading=Ui.heading(this,"",15);body.addView(heading);
@@ -128,19 +128,18 @@ public final class OverlayService extends Service {
             int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_sort_by_size};
             ImageView[] tabs=new ImageView[labels.length];
             Runnable select=()->{
-                for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:0xff929ea6);tabs[i].setBackgroundColor(on?0xff303640:0xff101820);}
+                for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:Ui.MUTED);tabs[i].setBackgroundColor(on?Ui.PRIMARY:Ui.BG);}
                 heading.setText(labels[selectedTab]);heading.setVisibility(selectedTab==0?View.GONE:View.VISIBLE);content.removeAllViews();scroll.scrollTo(0,0);
                 // Build detached so preference observers register on attachment, including tab switches.
                 LinearLayout page=Ui.col(this);
                 if(selectedTab==0){Ui.captureResolution(page);Ui.filters(page);Ui.stretch(page);}
                 else if(selectedTab==1){Ui.space(page,8);Ui.postProcessing(page);}
-                else{Ui.space(page,8);Ui.generation(page);Ui.switchSetting(page,"Статистика FPS","fpsHud");}
+                else{Ui.space(page,8);Ui.generation(page);Ui.statistics(page);}
                 content.addView(page,new LinearLayout.LayoutParams(-1,-2));
             };
             for(int i=0;i<tabs.length;i++){final int id=i;ImageView tab=new ImageView(this);tabs[i]=tab;tab.setImageResource(icons[i]);tab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);Ui.pad(tab,12);
                 tab.setContentDescription(labels[i]);tab.setFocusable(true);tab.setOnClickListener(v->{selectedTab=id;select.run();});rail.addView(tab,new LinearLayout.LayoutParams(-1,Ui.dp(this,54)));}
             select.run();
-            TextView back=Ui.heading(this,"‹  Назад",13);back.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);back.setMinHeight(Ui.dp(this,36));back.setOnClickListener(v->collapse());back.setFocusable(true);body.addView(back);
             int panelW=Math.min(Ui.dp(this,360),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
             // Use one rotation-independent target: half the portrait height, limited to the short edge.
             final int panelHeight=Math.max(1,Math.min(Math.max(bounds.width(),bounds.height())/2,Math.min(bounds.width(),bounds.height()))),anchor=handleTop+height/2;

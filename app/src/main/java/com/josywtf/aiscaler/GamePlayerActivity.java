@@ -14,7 +14,7 @@ import java.util.concurrent.*;
 import rikka.shizuku.Shizuku;
 
 public final class GamePlayerActivity extends Activity {
-    private GLSurfaceView gl;private SurfaceView directView;private boolean directOutput;private int directBufferW,directBufferH;private GameRenderer renderer;private SessionLog sessionLog;private TextView hud;private FrameLayout root;
+    private GLSurfaceView gl;private SurfaceView directView;private boolean directOutput;private int directBufferW,directBufferH;private GameRenderer renderer;private SessionLog sessionLog;private TextView hud,statsHud;private FrameLayout root;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private IGameDisplay remote;private Surface inputSurface;private Shizuku.UserServiceArgs args;private String component;
@@ -27,18 +27,18 @@ public final class GamePlayerActivity extends Activity {
         if(a==null||a.closed||!a.opened||a.root==null||a.root.getWidth()<=0||a.root.getHeight()<=0)return null;
         return new int[]{a.sourceWidth,a.sourceHeight,a.outputWidth,a.outputHeight,a.resizing?1:0,a.directOutput?1:0,a.verifiedWidth,a.verifiedHeight,a.verified?1:0};
     }
-    private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps;private boolean seenFrame;
+    private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps,generatedFps;private boolean seenFrame;
     private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
-    private int outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="";private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
+    private int outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="",gpuMetrics="";private long ramUsed=-1,ramTotal=-1;private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
     private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
     private final Runnable backgroundExit=()->{if(stopped&&!closed&&!exiting)requestExit();};
     private final Runnable startWhenStable=()->maybeOpen();
     private MotionEvent lastTouch;
     private final Runnable geometryChanged=()->syncGeometry();
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
-    private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting){refreshThermals();if(seenFrame&&Ui.prefs(GamePlayerActivity.this).getBoolean("fpsHud",false))updateFpsText();}main.postDelayed(this,1000);}};
+    private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=generatedFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting){refreshThermals();if(seenFrame&&Ui.prefs(GamePlayerActivity.this).getBoolean("fpsHud",false))updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if("fpsHud".equals(k)){updateHud();refreshThermals();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k))updateFpsText();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k))updateFpsText();};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -86,7 +86,7 @@ public final class GamePlayerActivity extends Activity {
         gl=new GLSurfaceView(this);gl.getHolder().setFormat(android.graphics.PixelFormat.RGBX_8888);gl.setEGLContextClientVersion(((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getDeviceConfigurationInfo().reqGlEsVersion>=0x30000?3:2);gl.setEGLConfigChooser(8,8,8,0,0,0);gl.setPreserveEGLContextOnPause(true);
         renderer=new GameRenderer(gl,Ui.prefs(this),sourceWidth,sourceHeight,new GameRenderer.Listener(){
             public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else scheduleStart();});}
-            public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;outputFps=output;updateFpsText();updateHud();});}
+            public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;outputFps=output;generatedFps=generated;updateFpsText();updateHud();});}
             public void generationError(String msg){runOnUiThread(()->{if(closed||exiting||active!=GamePlayerActivity.this)return;SessionErrors.record(GamePlayerActivity.this,msg);Ui.prefs(GamePlayerActivity.this).edit().putInt("frameMode",0).apply();Toast.makeText(GamePlayerActivity.this,"Генерация отключена: "+msg,Toast.LENGTH_LONG).show();});}
             public void error(String msg){runOnUiThread(()->showError(msg));}
         });
@@ -102,6 +102,8 @@ public final class GamePlayerActivity extends Activity {
             }
         });
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0202020,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
+        statsHud=Ui.text(this,"",12,Ui.TEXT);statsHud.setTypeface(android.graphics.Typeface.MONOSPACE,android.graphics.Typeface.BOLD);statsHud.setShadowLayer(Ui.dp(this,2),1,1,0xff000000);statsHud.setBackgroundColor(android.graphics.Color.TRANSPARENT);statsHud.setVisibility(View.GONE);statsHud.setClickable(false);statsHud.setFocusable(false);FrameLayout.LayoutParams statPos=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);statPos.setMargins(Ui.dp(this,8),Ui.dp(this,8),0,0);root.addView(statsHud,statPos);
+        statsHud.setOnApplyWindowInsetsListener((v,insets)->{DisplayCutout cutout=insets.getDisplayCutout();FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)v.getLayoutParams();int left=Ui.dp(this,8)+(cutout==null?0:cutout.getSafeInsetLeft()),top=Ui.dp(this,8)+(cutout==null?0:cutout.getSafeInsetTop());if(lp.leftMargin!=left||lp.topMargin!=top){lp.leftMargin=left;lp.topMargin=top;v.setLayoutParams(lp);}return insets;});
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             @Override public void onViewAttachedToWindow(View v){v.post(()->immersive());}
             @Override public void onViewDetachedFromWindow(View v){}
@@ -116,38 +118,51 @@ public final class GamePlayerActivity extends Activity {
         else if(sessionLog!=null){if(renderer!=null)renderer.sessionLog(null);sessionLog.close();sessionLog=null;}
     }
     private void updateFpsText(){
-        if(hud==null||failed||exiting||!seenFrame||!Ui.prefs(this).getBoolean("fpsHud",false))return;
+        if(statsHud==null||failed||exiting||!seenFrame||!Ui.prefs(this).getBoolean("fpsHud",false))return;
         android.content.SharedPreferences p=Ui.prefs(this);
-        StringBuilder text=new StringBuilder();
-        {
-            text.append(sourceWidth).append("×").append(sourceHeight).append(" • Качество ").append(ImageQuality.effectiveQuality(p));
-            if(resizing||!verified)text.append(" …");
-            else if(verifiedWidth!=sourceWidth||verifiedHeight!=sourceHeight)text.append(" !");
-            text.append('\n');
-        }
-        if(FrameGeneration.mode(p)>0)text.append("FG ").append(fps).append(" → ").append(outputFps).append(" FPS");
-        else text.append(outputFps).append(" FPS");
-        if(outputFps>0)text.append(String.format(java.util.Locale.US," • %.1f ms",1000.0/outputFps));
-        text.append("\nCPU ").append(cpuTemp.isEmpty()?"—":cpuTemp+" °C");
-        text.append("\nАКБ ").append(batteryTemp==Integer.MIN_VALUE?"—":String.format(java.util.Locale.US,"%.1f °C",batteryTemp/10.0));
-        text.append("\nЗаряд ").append(batteryPct<0?"—":batteryPct+"%");
-        String value=text.toString();if(!value.contentEquals(hud.getText()))hud.setText(value);
+        android.text.SpannableStringBuilder text=new android.text.SpannableStringBuilder();
+        final int green=0xff62de83,blue=0xff76baff,pink=0xffff9eaa,yellow=0xffe6ed79;
+        statRow(text,p,"stat_gpu_load","GPU",StatsOptions.gpuValue(gpuMetrics,"gpu_busy_pct"," %",1),green,yellow);
+        statRow(text,p,"stat_gpu_temp","GPU °C",StatsOptions.gpuValue(gpuMetrics,"gpu_temp_c"," °C",1),green,yellow);
+        statRow(text,p,"stat_gpu_clock","GPU MHz",StatsOptions.gpuValue(gpuMetrics,"gpu_freq_hz"," MHz",1000000),green,yellow);
+        statRow(text,p,"stat_cpu","CPU",cpuTemp.isEmpty()?"—":cpuTemp+" °C",blue,yellow);
+        statRow(text,p,"stat_ram","RAM",ramUsed<0?"—":ramUsed+" / "+ramTotal+" MB",blue,yellow);
+        statRow(text,p,"stat_battery_temp","АКБ",batteryTemp==Integer.MIN_VALUE?"—":String.format(java.util.Locale.US,"%.1f °C",batteryTemp/10.0),blue,yellow);
+        statRow(text,p,"stat_charge","Заряд",batteryPct<0?"—":batteryPct+" %",blue,yellow);
+        statRow(text,p,"stat_source","Вход",fps+" FPS",pink,Ui.TEXT);
+        statRow(text,p,"stat_generated","FG",generatedFps+" FPS",pink,Ui.TEXT);
+        statRow(text,p,"stat_fps","FPS",outputFps+" FPS",pink,Ui.TEXT);
+        statRow(text,p,"stat_ms","Кадр ≈",outputFps>0?String.format(java.util.Locale.US,"%.1f ms",1000.0/outputFps):"—",pink,Ui.TEXT);
+        String size=sourceWidth+"×"+sourceHeight+(resizing||!verified?" …":verifiedWidth!=sourceWidth||verifiedHeight!=sourceHeight?" !":"");
+        statRow(text,p,"stat_resolution","Захват",size,blue,Ui.TEXT);
+        statRow(text,p,"stat_quality","Качество",Integer.toString(ImageQuality.effectiveQuality(p)),blue,Ui.TEXT);
+        if(!text.toString().contentEquals(statsHud.getText()))statsHud.setText(text);
+    }
+    private static void statRow(android.text.SpannableStringBuilder text,android.content.SharedPreferences p,String key,String label,String value,int labelColor,int valueColor){
+        if(!p.getBoolean(key,StatsOptions.defaultEnabled(key)))return;
+        if(text.length()>0)text.append('\n');
+        int start=text.length();text.append(String.format(java.util.Locale.US,"%-10s",label));
+        text.setSpan(new android.text.style.ForegroundColorSpan(labelColor),start,text.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        start=text.length();text.append(value);text.setSpan(new android.text.style.ForegroundColorSpan(valueColor),start,text.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
     private void refreshThermals(){
         android.content.SharedPreferences p=Ui.prefs(this);
         if(!resumed||!opened||closed||failed||exiting||(!p.getBoolean("fpsHud",false)&&sessionLog==null))return;
+        boolean visible=p.getBoolean("fpsHud",false),wantCpu=sessionLog!=null||visible&&p.getBoolean("stat_cpu",true),wantGpu=sessionLog!=null||visible&&StatsOptions.gpuEnabled(p),wantBattery=sessionLog!=null||visible&&(p.getBoolean("stat_battery_temp",true)||p.getBoolean("stat_charge",true)),wantRam=visible&&p.getBoolean("stat_ram",false);
+        if(!wantCpu&&!wantGpu&&!wantBattery&&!wantRam)return;
         long now=SystemClock.elapsedRealtime();if(now-lastThermal<(sessionLog!=null?10000:15000)||thermalPending)return;lastThermal=now;
-        Intent batt=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        Intent batt=wantBattery?registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED)):null;
         if(batt!=null){batteryTemp=batt.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);int l=batt.getIntExtra(BatteryManager.EXTRA_LEVEL,-1),s=batt.getIntExtra(BatteryManager.EXTRA_SCALE,-1);batteryPct=l>=0&&s>0?Math.round(100f*l/s):-1;}
+        if(wantRam){android.app.ActivityManager am=getSystemService(android.app.ActivityManager.class);if(am!=null){android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();am.getMemoryInfo(info);ramUsed=(info.totalMem-info.availMem)/1048576;ramTotal=info.totalMem/1048576;}}
+        if(!wantCpu&&!wantGpu){updateFpsText();return;}
         final IGameDisplay service=remote;if(service==null||worker.isShutdown()||resizing)return;
-        final boolean logGpu=sessionLog!=null;
         thermalPending=true;worker.execute(()->{
             String[] sample=null;
-            try{sample=logGpu?service.temperatures():new String[]{service.cpuTemperature()};}catch(Exception ignored){}
+            try{sample=wantCpu&&wantGpu?service.temperatures():wantCpu?new String[]{service.cpuTemperature()}:new String[]{null,service.gpuStats()};}catch(Exception ignored){}
             final String result=sample!=null&&sample.length>0&&sample[0]!=null?sample[0]:"";
             final String gpuStats=sample!=null&&sample.length>1&&sample[1]!=null?sample[1]:
                 "gpu_temp_c=unavailable gpu_freq_hz=unavailable gpu_busy_pct=unavailable";
-            main.post(()->{thermalPending=false;if(closed||failed||exiting)return;cpuTemp=result;if(sessionLog!=null)sessionLog.event("cpu_temp_c="+(cpuTemp.isEmpty()?"unavailable":cpuTemp)+" battery_pct="+batteryPct+" battery_temp_deci_c="+batteryTemp+" "+gpuStats);updateFpsText();});
+            main.post(()->{thermalPending=false;if(closed||failed||exiting)return;if(wantCpu)cpuTemp=result;if(wantGpu)gpuMetrics=gpuStats;if(sessionLog!=null)sessionLog.event("cpu_temp_c="+(cpuTemp.isEmpty()?"unavailable":cpuTemp)+" battery_pct="+batteryPct+" battery_temp_deci_c="+batteryTemp+" "+gpuStats);updateFpsText();});
         });
     }
     private void readVerifiedSize(String reply,int index){
@@ -155,7 +170,7 @@ public final class GamePlayerActivity extends Activity {
         try{String[] xy=reply.split("\\|")[index].split("x");verifiedWidth=Integer.parseInt(xy[0]);verifiedHeight=Integer.parseInt(xy[1]);verified=verifiedWidth>0&&verifiedHeight>0;}catch(RuntimeException ignored){}
         if(sessionLog!=null)sessionLog.event("virtual_display_verified="+verifiedWidth+"x"+verifiedHeight+" requested="+sourceWidth+"x"+sourceHeight+" match="+(verified&&verifiedWidth==sourceWidth&&verifiedHeight==sourceHeight));
     }
-    private void updateHud(){if(hud!=null)hud.setVisibility(!seenFrame||failed||exiting||Ui.prefs(this).getBoolean("fpsHud",false)?View.VISIBLE:View.GONE);}
+    private void updateHud(){boolean status=!seenFrame||failed||exiting;if(hud!=null)hud.setVisibility(status?View.VISIBLE:View.GONE);if(statsHud!=null)statsHud.setVisibility(!status&&Ui.prefs(this).getBoolean("fpsHud",false)&&StatsOptions.anyEnabled(Ui.prefs(this))?View.VISIBLE:View.GONE);}
     private void updateDisplayCap(){if(renderer!=null)renderer.displayCap(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));}
     private void updatePulse(){
         Choreographer.getInstance().removeFrameCallback(pulse);
