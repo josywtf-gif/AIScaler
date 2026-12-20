@@ -156,7 +156,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         if(submittedTimestamp!=Long.MIN_VALUE){
                             long gap=lastTimestamp-submittedTimestamp;
                             if(gap<=0||gap>AIFrameGen.HISTORY_MIN_GAP){
-                                interpolation.reset();historyResets++;recovering=true;sourceGrid.reset();playoutGrid.reset();sourceTimeline.reset();event("history reset gap_ns="+gap);
+                                clearIntervals();interpolation.reset();historyResets++;recovering=true;sourceGrid.reset();playoutGrid.reset();sourceTimeline.reset();event("history reset gap_ns="+gap);
                                 if(gap<=0)timeAnchor=0;
                                 submittedTimestamp=Long.MIN_VALUE;clockDue=0;
                             }else pairGap=gap;
@@ -164,11 +164,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         slotInterval=1_000_000_000L/cap;
                         // Enabled generation always targets the display-capped 60Hz grid.
                         sourceGrid.observe(lastTimestamp,slotInterval);
+                        if(submittedTimestamp==Long.MIN_VALUE){cadenceLock.reset();doubleCadence=false;}
                         boolean wasLocked=doubleCadence;doubleCadence=cadenceLock.update(sourcePeriod,slotInterval,intervalCount);
                         if(wasLocked!=doubleCadence){cadenceSwitches++;event("cadence lock="+doubleCadence+" ratio="+sourcePeriod/slotInterval);}
-                        long desiredDelay=OriginalCadence.liveDelay(sourcePeriod,slotInterval,doubleCadence);
+                        long desiredDelay=OriginalCadence.liveDelay(sourcePeriod,slotInterval,doubleCadence&&!hot);
                         if(submittedTimestamp==Long.MIN_VALUE){
-                            timeAnchor=sourceClock.restart(captureArrival,lastTimestamp,recovering&&timeAnchor!=0);cadenceLock.reset();doubleCadence=false;playbackDelay=desiredDelay;phaseOffset=0;phaseDrift=0;gridStarted=false;lastGrid=0;
+                            timeAnchor=sourceClock.restart(captureArrival,lastTimestamp,recovering&&timeAnchor!=0);playbackDelay=desiredDelay;phaseOffset=0;phaseDrift=0;gridStarted=false;lastGrid=0;
                             presentationTarget=lastTimestamp;
                             clockDue=recovering?tick:tick+playbackDelay;if(recovering){recoveryFrames++;recoveryUntil=tick+playbackDelay;recovering=false;}else recoveryUntil=0;
                             event("uniform playout delay_us="+playbackDelay/1000);
@@ -295,7 +296,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         long old=lastTimestamp;if(!first)event("source transform="+java.util.Arrays.toString(matrix));
         lastTimestamp=ts;sourceId++;count++;captureArrival=rgbaInput?rgbaCapture.captureArrival():now;if(captureArrival<=0||captureArrival>System.nanoTime())captureArrival=now;maxCaptureToRender=Math.max(maxCaptureToRender,Math.max(0,System.nanoTime()-captureArrival));
         if(first){long delta=ts-old;maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;
-            if(delta<=0||delta>AIFrameGen.HISTORY_MIN_GAP){if(delta<=0){clearIntervals();timeAnchor=0;}if(interpolation!=null){interpolation.reset();historyResets++;event("history reset capture_gap_ns="+delta);}clockDue=0;submittedTimestamp=Long.MIN_VALUE;submittedId=-1;recovering=true;sourceGrid.reset();playoutGrid.reset();sourceTimeline.reset();}
+            if(delta<=0||delta>AIFrameGen.HISTORY_MIN_GAP){clearIntervals();if(delta<=0)timeAnchor=0;if(interpolation!=null){interpolation.reset();historyResets++;event("history reset capture_gap_ns="+delta);}clockDue=0;submittedTimestamp=Long.MIN_VALUE;submittedId=-1;recovering=true;sourceGrid.reset();playoutGrid.reset();sourceTimeline.reset();}
             else{observeInterval(delta);if(delta>=6_000_000L){double weight=(delta>period*1.5||delta<period*.65)?.055:.18;period=period*(1.-weight)+delta*weight;}}
         }else{first=true;resizeWaitUntil=0;if(retiredCapture!=null){event("resize first frame "+sourceWidth+"x"+sourceHeight);retiredCapture.close();retiredCapture=null;}listener.frame(0,0,0);}
         return true;
