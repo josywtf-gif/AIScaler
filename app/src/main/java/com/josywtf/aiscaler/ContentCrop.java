@@ -11,11 +11,11 @@ import java.nio.FloatBuffer;
 // Detect stable, nearly black borders inside the producer texture, not the output viewport.
 // Runs only with stretch enabled, on a small GPU probe. Ambiguous dark scenes retain the last crop.
 final class ContentCrop {
-    private static final int W=512,H=256;
-    private static final String V="attribute vec2 p;attribute vec2 uv;varying vec2 v;void main(){gl_Position=vec4(p,0.,1.);v=uv;}";
-    private static final String F="#extension GL_OES_EGL_image_external : require\nprecision mediump float;varying vec2 v;uniform samplerExternalOES image;uniform mat4 m;void main(){gl_FragColor=texture2D(image,(m*vec4(v,0.,1.)).xy);}";
+    private static final int W=512,H=256,PACK_W=W/4,BYTES=W*H;
+    private static final String V="attribute vec2 p;attribute vec2 uv;varying vec2 vUV;void main(){gl_Position=vec4(p,0.,1.);vUV=uv;}";
+    private static final String F=ContentCropPolicy.PACKED_FRAGMENT;
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private final ByteBuffer pixels=ByteBuffer.allocateDirect(W*H*4);
+    private final ByteBuffer pixels=ByteBuffer.allocateDirect(BYTES);
     private final int[] fbo={0},texture={0};
     private int program;private boolean failed;
     private int packBuffer;private long readFence;
@@ -35,7 +35,7 @@ final class ContentCrop {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,W,H,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES20.GL_RGBA,PACK_W,H,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,texture[0],0);
         if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Crop FBO");
@@ -49,12 +49,12 @@ final class ContentCrop {
                 if(status!=GLES30.GL_ALREADY_SIGNALED&&status!=GLES30.GL_CONDITION_SATISFIED)throw new IllegalStateException("Crop fence");
                 GLES30.glDeleteSync(readFence);readFence=0;
                 GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,packBuffer);
-                java.nio.Buffer mapped=GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER,0,W*H*4,GLES30.GL_MAP_READ_BIT);
+                java.nio.Buffer mapped=GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER,0,BYTES,GLES30.GL_MAP_READ_BIT);
                 if(!(mapped instanceof ByteBuffer))throw new IllegalStateException("Crop map");
                 try{pixels.clear();pixels.put((ByteBuffer)mapped);pixels.flip();}
                 finally{if(!GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER))throw new IllegalStateException("Crop unmap");}
             }else{
-            init(rgbaInput);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,W,H);GLES20.glUseProgram(program);
+            init(rgbaInput);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,PACK_W,H);GLES20.glUseProgram(program);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES,external);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(program,"image"),0);GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program,"m"),1,false,matrix,0);
             int p=GLES20.glGetAttribLocation(program,"p"),u=GLES20.glGetAttribLocation(program,"uv");
@@ -66,14 +66,14 @@ final class ContentCrop {
                     int[] ids=new int[1];GLES30.glGenBuffers(1,ids,0);packBuffer=ids[0];
                     if(packBuffer==0)throw new IllegalStateException("Crop PBO");
                     GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,packBuffer);
-                    GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER,W*H*4,null,GLES30.GL_STREAM_READ);
+                    GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER,BYTES,null,GLES30.GL_STREAM_READ);
                 }else GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,packBuffer);
-                GLES30.glReadPixels(0,0,W,H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,0);
+                GLES30.glReadPixels(0,0,PACK_W,H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,0);
                 readFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
                 if(readFence==0||GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Crop asynchronous readback");
                 GLES20.glFlush();return rect();
             }
-            pixels.position(0);GLES20.glReadPixels(0,0,W,H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels);
+            pixels.position(0);GLES20.glReadPixels(0,0,PACK_W,H,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,pixels);
             }
             if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Crop readback");
             int[] found={edge(true,false),edge(true,true),edge(false,false),edge(false,true)};
@@ -98,8 +98,8 @@ final class ContentCrop {
             int coord=reverse?length-1-n:n;
             int dark=0,total=0;
             for(int i=cross/8;i<cross-cross/8;i++){
-                int x=vertical?coord:i,y=vertical?i:coord,k=(y*W+x)*4;
-                int value=Math.max(pixels.get(k)&255,Math.max(pixels.get(k+1)&255,pixels.get(k+2)&255));
+                int x=vertical?coord:i,y=vertical?i:coord,k=y*W+x;
+                int value=pixels.get(k)&255;
                 if(value<=8)dark++;total++;
             }
             if(dark*100<total*96)break;
@@ -110,8 +110,8 @@ final class ContentCrop {
         for(int d=0;d<6&&n+d<length;d++){
             int coord=reverse?length-1-n-d:n+d,bright=0,total=0;
             for(int i=cross/8;i<cross-cross/8;i++){
-                int x=vertical?coord:i,y=vertical?i:coord,k=(y*W+x)*4;
-                int value=Math.max(pixels.get(k)&255,Math.max(pixels.get(k+1)&255,pixels.get(k+2)&255));
+                int x=vertical?coord:i,y=vertical?i:coord,k=y*W+x;
+                int value=pixels.get(k)&255;
                 if(value>=14)bright++;total++;
             }
             if(bright*100>=total*15)return n>=2?Math.min(limit,n+1):0;

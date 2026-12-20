@@ -40,8 +40,9 @@ final class AIUpscaler {
     private Pass external,internal,rcas,blit;
     private int tex,fbo,w,h,passes,cacheTex,cacheFbo,easuPasses,rcasPasses,cacheHits;
     private boolean easuValid,finalValid,cacheUnavailable;
-    private int cachedSw,cachedSh;
-    private final float[] cachedCrop=new float[16];
+    private int cachedSw,cachedSh,cachedTarget;
+    private boolean cachedHasMatrix;
+    private final float[] cachedCrop=new float[16],cachedMatrix=new float[16];
     private float cachedSharp,cachedSat;
     private long maxSubmit;private GpuDiagnostics diagnostics;
     void diagnostics(GpuDiagnostics value){diagnostics=value;}
@@ -98,10 +99,11 @@ final class AIUpscaler {
             else{if(internal==null)internal=new Pass(RgbaCapture.sampler2D(EASU));easu=internal;}
             if(rcas==null)rcas=new Pass(RCAS);
             allocate(width,height);
-            // Only a retained presentation is eligible. Ring texture IDs alone
-            // are not frame identities. Rebuild on crop, geometry or source changes.
-            held=held&&matrix==null;
-            boolean reuse=held&&easuValid&&cachedSw==sw&&cachedSh==sh&&java.util.Arrays.equals(cachedCrop,crop);
+            // The caller guarantees identical RGB content or a retained source.
+            // Ring texture IDs alone are not identities. Transform changes always invalidate reuse.
+            boolean reuse=held&&easuValid&&cachedSw==sw&&cachedSh==sh&&cachedTarget==target
+                &&cachedHasMatrix==(matrix!=null)&&java.util.Arrays.equals(cachedCrop,crop)
+                &&(matrix==null||java.util.Arrays.equals(cachedMatrix,matrix));
             if(!reuse){
                 finalValid=false;
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo);GLES20.glViewport(0,0,width,height);
@@ -114,7 +116,7 @@ final class AIUpscaler {
                 if(!oes&&matrix!=null){gridW=Math.max(1,Math.round(sw*Math.abs(matrix[0])));gridH=Math.max(1,Math.round(sh*Math.abs(matrix[5])));}
                 GLES20.glUniform2f(easu.size,gridW,gridH);
                 int query=diagnostics==null?0:diagnostics.beginPass(7);try{draw(easu);}finally{if(query!=0)diagnostics.endPass();}
-                easuPasses++;easuValid=matrix==null;cachedSw=sw;cachedSh=sh;System.arraycopy(crop,0,cachedCrop,0,16);
+                easuPasses++;easuValid=true;cachedSw=sw;cachedSh=sh;cachedTarget=target;cachedHasMatrix=matrix!=null;System.arraycopy(crop,0,cachedCrop,0,16);if(matrix!=null)System.arraycopy(matrix,0,cachedMatrix,0,16);
             }
             float strength=Math.max(0f,Math.min(AIUpscaleConfig.RCAS_MAX_STRENGTH,sharp));
             // An optional cache must never disable the working FSR pipeline.
