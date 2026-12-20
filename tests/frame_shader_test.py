@@ -77,7 +77,7 @@ def read(t,w,h):
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,t,0)
     buf=(C.c_ubyte*(w*h*4))();g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,buf);return bytes(buf)
 path=pathlib.Path(sys.argv[1])
-programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH")}
+programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")}
 w,h=128,96; lw,lh=w//4,h//4;step=(1/lw,1/lh)
 # Four bilinear taps must preserve the aligned 16-tap box within rounding.
 pyramid_input=texture(lw,lh,bytes(v for y in range(lh) for x in range(lw) for v in (lambda a:(a,a,a,255))((x*37+y*53+x*y*3)%256)))

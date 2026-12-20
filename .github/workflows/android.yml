@@ -51,6 +51,10 @@ jobs:
           mkdir -p /tmp/fg-test
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AIFrameGen.java app/src/main/java/com/josywtf/aiscaler/OriginalCadence.java tests/PairCadenceTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.PairCadenceTest
+      - name: Test capture compatibility policy
+        run: |
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/CapturePolicy.java tests/CapturePolicyTest.java
+          java -cp /tmp/fg-test com.josywtf.aiscaler.CapturePolicyTest
       - name: Test exact frame identity policy
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/FrameIdentity.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/FrameIdentityTest.java
@@ -98,7 +102,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Isolated RGBA8 frame-generation textures, GPU-only ring copy, texture feedback guards, safer motion fallback and preparation fencing. Fixed 720p capture and quality levels unchanged."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Default single-context RGBA capture; optional shared CPU upload and hardware import; alternate midpoint blend and sparse texture integrity diagnostics. Fixed 720p, quality and 60 FPS target retained."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

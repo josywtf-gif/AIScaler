@@ -27,7 +27,7 @@ final class RgbaCapture implements AutoCloseable {
     private final Object statsLock=new Object();private volatile boolean rowLengthSupported;private int rowStride,directRows,packedRows,uploads;private long acquireMax,packMax,uploadMax;private boolean hardwareDisabled;private int hardwareImports,hardwareFallbacks,hardwareFenceTimeouts;private long hardwareImportMax,hardwareFenceWaitMax;private volatile String hardwarePath="not_attempted";
 
     RgbaCapture(int w,int h,boolean hardwareImport,ImageReader.OnImageAvailableListener listener){
-        hardwareDisabled=!hardwareImport;if(hardwareDisabled)hardwarePath="disabled_by_user";
+        hardwareDisabled=!hardwareImport;if(hardwareDisabled)hardwarePath="rgba_cpu_upload";
         width=w;height=h;
         reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,6); // acquired-image limit only; playout ring and mailbox remain unchanged
         worker.start();handler=new Handler(worker.getLooper());

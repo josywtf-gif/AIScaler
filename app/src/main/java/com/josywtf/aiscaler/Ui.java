@@ -111,6 +111,8 @@ final class Ui {
     }
     static void generation(LinearLayout l){
         switchSetting(l,"Генерация кадров","frameMode");
+        options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});
+        options(l,"Синтез кадров",CapturePolicy.SYNTH_KEY,0,new int[]{0,1},new String[]{"Движение","Смешивание"});
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);
@@ -174,5 +176,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void reset(Context c){prefs(c).edit().remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",1).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",1).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

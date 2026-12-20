@@ -11,10 +11,11 @@ final class ImageQuality {
     static int effectiveQuality(SharedPreferences p){return qualityLevel(p);}
     /** Immutable settings transaction, published to the GL thread by the activity. */
     static final class Settings {
-        final int mode,quality,grade,saturation;final boolean stretch;
+        final int mode,quality,grade,saturation;final boolean stretch,simpleSynthesis;
         Settings(SharedPreferences p){
             java.util.Map<String,?> values=p.getAll();
             mode=FrameGeneration.normalize(integer(values,"frameMode",0));
+            simpleSynthesis=CapturePolicy.simple(integer(values,CapturePolicy.SYNTH_KEY,0));
             quality=clamp(integer(values,"qualityLevel",MIN),MIN,MAX);
             grade=PostProcess.normalize(integer(values,PostProcess.KEY,0));
             int sat=integer(values,"sat",105);

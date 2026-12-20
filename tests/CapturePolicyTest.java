@@ -1,0 +1,14 @@
+package com.josywtf.aiscaler;
+public final class CapturePolicyTest {
+    private static void check(boolean value){if(!value)throw new AssertionError();}
+    public static void main(String[] args){
+        check(CapturePolicy.DEFAULT==CapturePolicy.SINGLE);
+        check(!CapturePolicy.shared(CapturePolicy.DEFAULT));
+        check(!CapturePolicy.hardwareImport(CapturePolicy.DEFAULT));
+        check(CapturePolicy.shared(CapturePolicy.SHARED_RGBA)&&!CapturePolicy.hardwareImport(CapturePolicy.SHARED_RGBA));
+        check(CapturePolicy.shared(CapturePolicy.SHARED_IMPORT)&&CapturePolicy.hardwareImport(CapturePolicy.SHARED_IMPORT));
+        check(CapturePolicy.normalize(-1)==CapturePolicy.DEFAULT&&CapturePolicy.normalize(99)==CapturePolicy.DEFAULT);
+        check(CapturePolicy.simple(1)&&!CapturePolicy.simple(0)&&!CapturePolicy.simple(2));
+        System.out.println("Capture compatibility policy OK");
+    }
+}
