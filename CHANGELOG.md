@@ -2,6 +2,9 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.65
+- Use a rotation-independent compact panel height: half the long display edge, capped by the short edge and available safe insets. Landscape no longer halves its already short height. Preserve width, handle anchor, scrolling and all graphics settings.
+
 ## 0.9.64
 - Compact side panel: retain the existing width and use half the display height, anchored to the configured handle center and side, clamped within safe vertical display insets. Keep settings and side tabs scrollable in short landscape layouts.
 - No changes to capture resolution, frame generation or GPU pipeline. Verify panel placement, cutouts, rotation and scrolling on device.

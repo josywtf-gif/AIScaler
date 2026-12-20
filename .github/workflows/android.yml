@@ -102,7 +102,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Compact half-height side panel anchored to the handle; existing width, scrolling and capture settings retained. No changes to the graphics pipeline."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Compact handle-anchored side panel with rotation-independent height, capped by available screen space. Existing width, scrolling and capture settings retained. No changes to the graphics pipeline."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

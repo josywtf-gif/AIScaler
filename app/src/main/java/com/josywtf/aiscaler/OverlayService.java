@@ -142,7 +142,8 @@ public final class OverlayService extends Service {
             select.run();
             TextView back=Ui.heading(this,"‹  Назад",13);back.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);back.setMinHeight(Ui.dp(this,36));back.setOnClickListener(v->collapse());back.setFocusable(true);body.addView(back);
             int panelW=Math.min(Ui.dp(this,360),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
-            final int panelHeight=Math.max(1,bounds.height()/2),anchor=handleTop+height/2;
+            // Use one rotation-independent target: half the portrait height, limited to the short edge.
+            final int panelHeight=Math.max(1,Math.min(Math.max(bounds.width(),bounds.height())/2,Math.min(bounds.width(),bounds.height()))),anchor=handleTop+height/2;
             FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,panelHeight,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));
             position.topMargin=ImageQuality.clamp(anchor-panelHeight/2,0,Math.max(0,bounds.height()-panelHeight));
             scrim.addView(panel,position);

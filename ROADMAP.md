@@ -11,7 +11,7 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 - [ ] Verify 0.9.61 with logging on/off: fixed producer geometry, no live pixel readback, preserved clock anchor after forward stalls. Confirm whether stripes disappear; capture gaps themselves may originate upstream.
 - [ ] If corruption persists, isolate the first corrupt stage (producer, shared upload, ring, Blend, final output) in a controlled diagnostic build; do not mask it with additional detectors or frame-replacement heuristics.
 - [ ] Verify startup, pause/resume, rotation and display replacement without unexpected zoom, stale frames or incorrect geometry; 0.9.62 fixes the aspect ratio at session launch (2510×1156 → 1563×720) and swaps axes only on orientation events; 0.9.63 adds a 600p alternative applied only on the next capture.
-- [ ] Verify 0.9.64 compact half-height overlay on both sides, handle positions, portrait/landscape, cutouts and short-window scrolling.
+- [ ] Verify 0.9.65 compact overlay on both sides, handle positions, portrait/landscape, cutouts and short-window scrolling. Panel target height is rotation-independent (half long edge, capped by short edge); safe insets may reduce it.
 - [ ] Keep existing supported capture fallbacks and capability-based GLES/EGL checks; avoid assumptions about a particular GPU or driver version.
 
 ## P1 — Compatibility matrix
