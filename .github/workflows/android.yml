@@ -77,7 +77,7 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/TaskTransfer.java tests/TaskTransferPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
-      - name: Test aspect-preserving 720p capture and session geometry
+      - name: Test aspect-preserving 600p / 720p capture and session geometry
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/UpscaleGeometry.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.UpscalePolicyTest
@@ -102,7 +102,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Aspect-preserving 720p capture and output, locked session size and DPI; no live crop probes or extra scaling pass. RGBA Async, Blend, quality and 60 FPS target retained."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Choose 600 or 720 before capture, with matching aspect-preserving source/output and fixed session size and DPI. Image tab simplified. No new GPU passes; RGBA Async, Blend, quality and 60 FPS target retained."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

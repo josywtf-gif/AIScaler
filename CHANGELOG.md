@@ -2,6 +2,12 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.63
+- Replace the image tab heading with a 600/720 capture resolution selector above Quality, using existing segmented controls. Default 720; reset or unsupported legacy values fall back to 720.
+- Snapshot the selected short edge at capture launch. Match source and GLES output to the original display aspect ratio; retain dimensions and DPI for the session, except for orientation axis swaps. Changing the setting only affects the next capture.
+- 2510×1156 gives 1303×600 or 1563×720. No additional GPU passes, crop probes or live resolution checks. Existing generation, quality and fullscreen presentation unchanged.
+- Add 600p, legacy preference, default and rotation geometry regression cases; real-device performance and UI validation remain required.
+
 ## 0.9.62
 - Calculate the capture and GLES output dimensions once from the original screen aspect ratio with a 720-pixel short edge (2510×1156 → 1563×720; 1920×1080 → 1280×720). Preserve the existing 2560-pixel long-edge safety limit for extreme ratios.
 - Keep session dimensions and scaled DPI unchanged on layout/inset changes; only a genuine OS orientation change swaps axes. Surface replacement reuses the same session geometry.

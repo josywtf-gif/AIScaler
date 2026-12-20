@@ -13,6 +13,17 @@ public final class UpscalePolicyTest {
             if(UpscaleGeometry.size(geometry[0],geometry[1],60)[2]!=72)throw new AssertionError("minimum DPI");
             if(UpscaleGeometry.size(geometry[0],geometry[1],500)[2]!=480)throw new AssertionError("maximum DPI");
         }
+        for(int[] geometry:new int[][]{{2510,1156,1303,600},{1156,2510,600,1303},{1920,1080,1067,600},{1080,1920,600,1067},{2400,1080,1333,600},{2000,2000,600,600},{4000,1000,2400,600}}){
+            int[] output=UpscaleGeometry.outputSize(geometry[0],geometry[1],600);
+            if(!java.util.Arrays.equals(output,new int[]{geometry[2],geometry[3]}))throw new AssertionError("600p aspect-preserving geometry");
+            if(!java.util.Arrays.equals(UpscaleGeometry.orient(output[0],output[1],geometry[0]<geometry[1]),new int[]{output[1],output[0]}))throw new AssertionError("600p rotation retains selected size");
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1],600),output))throw new AssertionError("600p stable resolution");
+        }
+        for(int invalid:new int[]{0,540,900,1080,-1}){
+            if(UpscaleGeometry.normalize(invalid)!=720)throw new AssertionError("legacy resolution fallback");
+        }
+        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(2510,1156,720),UpscaleGeometry.outputSize(2510,1156)))throw new AssertionError("default geometry retained");
+        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,600),new int[]{1067,600}))throw new AssertionError("600p fallback");
         // Screenshot regressions: about 6% and 12% side bars, with the
         // equally scaled picture aligned to the top of the output.
         if(!ContentCropPolicy.centeredInset(new int[]{30,30,30,0},512,256))throw new AssertionError("narrow inset");
@@ -39,6 +50,6 @@ public final class UpscalePolicyTest {
         if(ContentCropPolicy.singleBottomInset(new int[]{-1,0,92,0},h))throw new AssertionError("ambiguous side");
         if(ContentCropPolicy.singleBottomInset(new int[]{0,0,92,20},h))throw new AssertionError("ambiguous top");
         if(ContentCropPolicy.edge(java.nio.ByteBuffer.allocate(w*h),w,h,false,false)!=-1)throw new AssertionError("black frame");
-        System.out.println("720p capture / output geometry and inset regressions passed");
+        System.out.println("600p / 720p capture, output geometry and inset regressions passed");
     }
 }

@@ -47,7 +47,7 @@ public final class OverlayService extends Service {
     }
     private void startProcessing(){
         if(GamePlayerActivity.isActive()||activating||engine==null||!MainActivity.authorized())return;
-        activating=true;final IEngineSession session=engine;
+        activating=true;final IEngineSession session=engine;final int capture=UpscaleGeometry.normalize(Ui.prefs(this).getInt(UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION));
         taskWorker.execute(()->{
             String result;try{result=session.foreground();}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
             final String answer=result;
@@ -67,7 +67,7 @@ public final class OverlayService extends Service {
                     android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(metrics);
                     Intent player=new Intent(this,GamePlayerActivity.class).putExtra("task",token)
                         .putExtra("gameOrientation",orientation).putExtra("initialWidth",metrics.widthPixels)
-                        .putExtra("initialHeight",metrics.heightPixels).putExtra("initialDensity",metrics.densityDpi).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+                        .putExtra("initialHeight",metrics.heightPixels).putExtra("initialDensity",metrics.densityDpi).putExtra(UpscaleGeometry.CAPTURE_KEY,capture).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                     startActivity(player);collapse();
                 }catch(RuntimeException e){Toast.makeText(this,"Не удалось включить: "+e.getMessage(),Toast.LENGTH_LONG).show();}
             });
@@ -121,7 +121,7 @@ public final class OverlayService extends Service {
             launch.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),Ui.bg(this,active?0xff803333:0xff303640,0),null));
             launch.setTextColor(Ui.TEXT);launch.setTextSize(12);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);body.addView(title);
             Ui.space(body,6);Ui.line(body);Ui.space(body,6);
-            TextView heading=Ui.heading(this,"",15);body.addView(heading);Ui.space(body,8);
+            TextView heading=Ui.heading(this,"",15);body.addView(heading);
             ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
             LinearLayout content=Ui.col(this);scroll.addView(content);
             String[] labels={"Качество и изображение","Шейдеры","Производительность"};
@@ -129,12 +129,12 @@ public final class OverlayService extends Service {
             ImageView[] tabs=new ImageView[labels.length];
             Runnable select=()->{
                 for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:0xff929ea6);tabs[i].setBackgroundColor(on?0xff303640:0xff101820);}
-                heading.setText(labels[selectedTab]);content.removeAllViews();scroll.scrollTo(0,0);
+                heading.setText(labels[selectedTab]);heading.setVisibility(selectedTab==0?View.GONE:View.VISIBLE);content.removeAllViews();scroll.scrollTo(0,0);
                 // Build detached so preference observers register on attachment, including tab switches.
                 LinearLayout page=Ui.col(this);
-                if(selectedTab==0){Ui.filters(page);Ui.stretch(page);}
-                else if(selectedTab==1){Ui.postProcessing(page);}
-                else{Ui.generation(page);Ui.switchSetting(page,"Статистика FPS","fpsHud");}
+                if(selectedTab==0){Ui.captureResolution(page);Ui.filters(page);Ui.stretch(page);}
+                else if(selectedTab==1){Ui.space(page,8);Ui.postProcessing(page);}
+                else{Ui.space(page,8);Ui.generation(page);Ui.switchSetting(page,"Статистика FPS","fpsHud");}
                 content.addView(page,new LinearLayout.LayoutParams(-1,-2));
             };
             for(int i=0;i<tabs.length;i++){final int id=i;ImageView tab=new ImageView(this);tabs[i]=tab;tab.setImageResource(icons[i]);tab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);Ui.pad(tab,12);
