@@ -134,10 +134,15 @@ final class AIFrameGen {
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
         "float fast=max(smoothstep(4.,10.,max(length(df),length(dg))),smoothstep(.72,.82,abs(dot(baseA-baseB,vec3(.2126,.7152,.0722))))*(1.-smoothstep(.05,.20,max(confA,confB))));"+
+        // A failed motion search can also return near-zero vectors. Detect a visible
+        // mismatch independently of vector magnitude and use the same temporal side.
+        "float confidence=max(confA,confB),speed=max(length(df),length(dg));"+
+        "float missing=(1.-smoothstep(.015,.08,max(f.b,g.b)))*(1.-smoothstep(.10,.45,speed));fast=max(fast,smoothstep(.12,.24,zero)*missing);"+
         // In fast unreliable regions use one temporal source rather than double edges.
         "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,fast),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+
-        "float confidence=max(confA,confB);"+
+        // Only strongly inconsistent high-speed warps are damped; keep subpixel reconstruction.
+        "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.

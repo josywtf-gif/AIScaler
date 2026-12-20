@@ -250,8 +250,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     if(es3&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
                         long prep=System.nanoTime();
                         long budget=scheduled&&fullRate?OriginalCadence.preparationBudget(tick,prep,slotInterval):Math.max(0,clockDue-prep);
-                        if(prep-now>=slotInterval/4){precomputeDeferred++;prepCpuBusy++;}
-                        else if(budget<slotInterval/3){precomputeDeferred++;prepDeadline++;}
+                        // Use the remaining deadline, not total draw time: a completed draw
+                        // may still leave a useful window before the next presentation.
+                        if(budget<slotInterval/3){precomputeDeferred++;prepDeadline++;}
                         else if(!gpuReady){precomputeDeferred++;prepGpuBusy++;}
                         else if(pulseTime>tick){precomputeDeferred++;prepNewPulse++;}
                         else if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;}

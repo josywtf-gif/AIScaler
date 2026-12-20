@@ -9,6 +9,11 @@ public final class UpscalePolicyTest {
             if(UpscaleGeometry.size(output[0],output[1],60)[2]!=72)throw new AssertionError("minimum DPI");
             if(UpscaleGeometry.size(output[0],output[1],500)[2]!=480)throw new AssertionError("maximum DPI");
         }
+        for(int[] mode:new int[][]{{540,960},{600,1068},{720,1280}}){
+            if(!java.util.Arrays.equals(UpscaleGeometry.size(2510,1156,240,mode[0]),new int[]{mode[1],mode[0],240}))throw new AssertionError("landscape capture");
+            if(!java.util.Arrays.equals(UpscaleGeometry.size(1156,2510,240,mode[0]),new int[]{mode[0],mode[1],240}))throw new AssertionError("portrait capture");
+        }
+        if(UpscaleGeometry.resolution(999)!=720)throw new AssertionError("invalid preference");
         // Screenshot regressions: about 6% and 12% side bars, with the
         // equally scaled picture aligned to the top of the output.
         if(!ContentCropPolicy.centeredInset(new int[]{30,30,30,0},512,256))throw new AssertionError("narrow inset");

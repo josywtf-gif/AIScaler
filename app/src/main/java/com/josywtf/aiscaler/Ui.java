@@ -113,8 +113,20 @@ final class Ui {
         switchSetting(l,"Генерация кадров","frameMode");
     }
     static void filters(LinearLayout l){
+        captureResolution(l);
         steppedFilter(l,"Качество",null,"qualityLevel",false);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
+    }
+    private static void captureResolution(LinearLayout parent){
+        Context c=parent.getContext();SharedPreferences p=prefs(c);
+        parent.addView(text(c,"Разрешение захвата",16,TEXT));
+        LinearLayout row=row(c);int[] choices={540,600,720};TextView[] buttons=new TextView[choices.length];
+        for(int i=0;i<choices.length;i++){
+            final int choice=choices[i];TextView t=button(c,choice+"p",false,()->p.edit().putInt(UpscaleGeometry.CAPTURE_KEY,choice).apply());
+            buttons[i]=t;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(c,44),1);if(i>0)lp.leftMargin=dp(c,6);row.addView(t,lp);
+        }
+        parent.addView(row,new LinearLayout.LayoutParams(-1,dp(c,48)));space(parent,8);
+        observe(row,p,()->{int selected=UpscaleGeometry.resolution(p.getInt(UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION));for(int i=0;i<choices.length;i++){boolean active=selected==choices[i];styleButton(buttons[i],active);buttons[i].setSelected(active);}},UpscaleGeometry.CAPTURE_KEY);
     }
     // Quality has one always-visible 0–5 slider. Saturation keeps its own switch.
     private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
@@ -174,5 +186,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void reset(Context c){prefs(c).edit().remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){prefs(c).edit().remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove("frameTarget").putBoolean("fpsHud",false).putInt("qualityLevel",0).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

@@ -19,10 +19,10 @@ final class AIQuality {
         return level>0&&w>=sourceW-.01f&&h>=sourceH-.01f&&(w>sourceW+.01f||h>sourceH+.01f);
     }
 
-    // Cap reconstruction at a 1080p pixel budget, preserving aspect ratio
+    // Cap reconstruction at a 900p pixel budget, preserving aspect ratio
     // and never downscaling the captured content.
     static float easuScale(int w,int h,float sw,float sh){
-        double budget=1920.0*1080.0;
+        double budget=1600.0*900.0;
         return (float)Math.min(1.,Math.max(Math.sqrt(budget/Math.max(1.,(double)w*h)),Math.max(sw/w,sh/h)));
     }
 

@@ -132,6 +132,9 @@ dark=bytes((15,15,15,255))*w*h;light=bytes((235,235,235,255))*w*h
 ta,tb=texture(w,h,dark),texture(w,h,light)
 untrusted=synth(constant_flow(0,0),constant_flow(0,0),.5)
 assert err(untrusted,light)<1.,"untrusted high-contrast fallback"
+medium_a=bytes((80,80,80,255))*w*h;medium_b=bytes((145,145,145,255))*w*h
+ta,tb=texture(w,h,medium_a),texture(w,h,medium_b)
+assert err(synth(constant_flow(0,0),constant_flow(0,0),.5),medium_b)<1.,"moderate contrast failed-motion fallback"
 ta,tb=texture(w,h,a),texture(w,h,b)
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
