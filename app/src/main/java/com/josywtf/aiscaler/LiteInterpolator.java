@@ -150,12 +150,14 @@ final class LiteInterpolator {
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         reset();
         try{
-            copy=new Program(rgbaInput?RgbaCapture.sampler2D(COPY):COPY);luma=new Program(AIFrameGen.LUMA);pyramid=new Program(lw==pw*4&&lh==ph*4?AIFrameGen.PYRAMID_FAST:AIFrameGen.PYRAMID);camera=new Program(AIFrameGen.CAMERA);motion=new Program(AIFrameGen.MOTION);mid=new Program(AIFrameGen.MID);
-            refine=new Program(AIFrameGen.REFINE);synth=new Program(simple?AIFrameGen.SIMPLE_SYNTH:AIFrameGen.SYNTH);holdCopy=new Program(HOLD_COPY);
+            copy=new Program(rgbaInput?RgbaCapture.sampler2D(COPY):COPY);if(!simple){luma=new Program(AIFrameGen.LUMA);pyramid=new Program(lw==pw*4&&lh==ph*4?AIFrameGen.PYRAMID_FAST:AIFrameGen.PYRAMID);camera=new Program(AIFrameGen.CAMERA);motion=new Program(AIFrameGen.MOTION);mid=new Program(AIFrameGen.MID);
+            refine=new Program(AIFrameGen.REFINE);}synth=new Program(simple?AIFrameGen.SIMPLE_SYNTH:AIFrameGen.SYNTH);holdCopy=new Program(HOLD_COPY);
             String version=GLES20.glGetString(GLES20.GL_VERSION);
             boolean es3=version!=null&&version.startsWith("OpenGL ES 3");
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){
+                // Blend only uses the isolated original ring and synthesis target.
+                if(simple&&i>=N&&i<SYNTH)continue;
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[i]);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
@@ -263,7 +265,7 @@ final class LiteInterpolator {
         selectedTarget=timestamp;
         OriginalCadence.selectUniform(stamps,current,frames,timestamp,slot,lastTime,maxPair,locked,nativeRate,choice);
         rejectRawGap(choice,maxPair);
-        if(choice.phase>0f&&(!OriginalCadence.allowMidpoint(locked,false,rawStamps[choice.b]-rawStamps[choice.a],slot)||Math.abs(choice.phase-.5f)>.001f))choice.original(choice.a,stamps,OriginalCadence.PAIR_GAP);
+        if(choice.phase>0f&&(!(simple?OriginalCadence.allowBlendMidpoint(locked,false,rawStamps[choice.b]-rawStamps[choice.a],stamps[choice.b]-stamps[choice.a],slot):OriginalCadence.allowMidpoint(locked,false,rawStamps[choice.b]-rawStamps[choice.a],slot))||Math.abs(choice.phase-.5f)>.001f))choice.original(choice.a,stamps,OriginalCadence.PAIR_GAP);
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(scheduled&&choice.reason!=OriginalCadence.NONE){
@@ -347,7 +349,7 @@ final class LiteInterpolator {
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)){
                 try{
                     synthBuilds++;target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);if(!simple){bind(synth,"forwardFlow",2,textures[FINE+2*flowSlot]);bind(synth,"backwardFlow",3,textures[FINE+2*flowSlot+1]);}
-                    GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);draw(synth);check("synthesis");
+                    GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));if(!simple){GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);}draw(synth);check("synthesis");
                     synthA=stamps[selectedA];synthB=stamps[selectedB];synthPhase=phase;
                 }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
             }else synthHits++;

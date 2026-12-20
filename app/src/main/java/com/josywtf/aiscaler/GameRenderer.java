@@ -105,7 +105,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(!valid||(rgbaInput?rgbaCapture==null:texture==null)||resizing){clearOutput();return;}
         gpuDiagnostics.beginFrame(log!=null&&es3);
         try{
-            long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false;
+            long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false,stagingUsed=false;
             ImageQuality.Settings config=settings;frameSettings=config;int hz=displayCap;
             int grade=config.grade;int requested=config.mode;if(requested==0)generationFault=false;
             updateThermal();
@@ -125,7 +125,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             boolean captureDue=!rgbaInput||rgbaCapture.captureReady()&&(!rgbaCapture.synchronous()||stagingReady()); // Never wait for a busy upload texture.
             if(captureDue&&(rgbaInput||pending.getAndSet(false))){
                 long ts;
-                if(rgbaInput){long start=System.nanoTime();if(rgbaCapture.synchronous()){ensureStaging(rgbaCapture);ts=rgbaCapture.uploadLatest(spareTex!=0?spareTex:tex,matrix);if(ts!=Long.MIN_VALUE){swapStaging();rgbaCapture.synchronousFrame();}}else ts=rgbaCapture.acquireAsync(matrix);long duration=System.nanoTime()-start;maxCapture=Math.max(maxCapture,duration);if(duration>16_666_667L)captureSlow++;}
+                if(rgbaInput){long start=System.nanoTime();if(rgbaCapture.synchronous()){ensureStaging(rgbaCapture);ts=rgbaCapture.uploadLatest(spareTex!=0?spareTex:tex,matrix);if(ts!=Long.MIN_VALUE){swapStaging();rgbaCapture.synchronousFrame();stagingUsed=true;}}else ts=rgbaCapture.acquireAsync(matrix);long duration=System.nanoTime()-start;maxCapture=Math.max(maxCapture,duration);if(duration>16_666_667L)captureSlow++;}
                 else{texture.updateTexImage();texture.getTransformMatrix(matrix);ts=texture.getTimestamp();}
                 if(ts==Long.MIN_VALUE)captureEmpty++;if(rgbaInput&&rgbaCapture.captureReady())pending.set(true);
                 fresh=acceptSource(ts,now);
@@ -138,7 +138,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(!stretch){if(lastStretch){crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=cropSettleUntil=0;}}
             else if(crop.pending()||now>=nextCropProbe&&(fresh||!lastStretch||crop.confirming())){
                 if(cropSettleUntil==0)cropSettleUntil=now+5_000_000_000L;
-                boolean wasPending=crop.pending();
+                boolean wasPending=crop.pending();if(!wasPending)stagingUsed=true;
                 long cropStart=System.nanoTime();android.graphics.RectF previousCrop=activeCrop;activeCrop=crop.sample(wasPending?0:inputTexture(),matrix,rgbaInput,es3);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);
                 if(!activeCrop.equals(previousCrop))event("content crop="+activeCrop.toShortString()+" effective_src="+Math.round(sourceWidth*activeCrop.width())+"x"+Math.round(sourceHeight*activeCrop.height()));
                 if(crop.pending()){
@@ -198,7 +198,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                             if(intervalCount>=12)playbackDelay=OriginalCadence.slewDelay(playbackDelay,desiredDelay,slotInterval);
                         }
                         logicalTimestamp=sourceTimeline.accept(lastTimestamp,sourcePeriod,slotInterval,intervalCount>=8);playoutGrid.observe(logicalTimestamp,slotInterval);maxTimelineAdjustment=Math.max(maxTimelineAdjustment,Math.abs(sourceTimeline.adjustment));
-                        long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,logicalTimestamp,lastTimestamp,doubleCadence&&!hot,rgbaCapture,integrity);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
+                        stagingUsed=true;long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,logicalTimestamp,lastTimestamp,doubleCadence&&!hot,rgbaCapture,integrity);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
                     if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
@@ -241,7 +241,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     nextDue=clockDue;nextAllowed=clockDue;
                     if(shownPhase>0f)pairGap=interpolation.pairGap();
                     sourceWins+=interpolation.takeDroppedOriginals();skipped+=interpolation.takeSkippedSynthesis();
-                    if(shownPhase>0f){
+                    if(shownPhase>0f&&!config.simpleSynthesis){
                         long t=System.nanoTime();interpolation.estimate();maxMotion=Math.max(maxMotion,System.nanoTime()-t);
                     }
                     long renderStart=System.nanoTime();int frame=interpolation.render(shownPhase);
@@ -270,7 +270,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         else{boolean submittedPrep=interpolation.prepareNext(target+slotInterval,slotInterval,maxPair,doubleCadence,false,gridAligned);trackPreparation(submittedPrep);maxMotion=Math.max(maxMotion,System.nanoTime()-prep);}
                     }
                     if(scheduled)interpolation.sampleContent(log!=null&&es3,shownPhase);
-                    nextAllowed=clockDue;finishDraw(now);report();return;
+                    nextAllowed=clockDue;finishDraw(now,stagingUsed);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.returnSource(rgbaCapture);interpolation.release();interpolation=null;}
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);nextDue=Long.MAX_VALUE;nextAllowed=0;listener.generationError(e.toString());
@@ -280,7 +280,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(sourceId!=lastOriginal){lastOriginal=sourceId;markOutput(now,mode,cap);originalSlots++;}
             int directTexture=inputTexture();
             present(directTexture,rgbaInput,matrix,qualityLevel,grade,config.saturation,r);
-            finishDraw(now);report();
+            finishDraw(now,true);report();
         }catch(RuntimeException e){event("render error "+e);valid=false;listener.error("GPU: "+e.getMessage());}finally{
             gpuDiagnostics.endFrame();
             // WHEN_DIRTY consumes one render request, not one request per ready image.
@@ -321,7 +321,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         return true;
     }
     private void markOutput(long now,int mode,int cap){outputCount++;if(lastOutput!=0)maxOutputGap=Math.max(maxOutputGap,now-lastOutput);lastOutput=now;nextAllowed=mode>0&&displayCap>cap?now+1_000_000_000L/cap:0;}
-    private void finishDraw(long start){if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();if(log!=null)pollDrawFences(++diagnosticFrame%8==0);else if(diagnosticFrame!=0){clearDrawFences();diagnosticFrame=0;}if(es3&&rgbaInput&&spareTex!=0&&rgbaCapture!=null&&rgbaCapture.synchronous()){if(texFence!=0)GLES30.glDeleteSync(texFence);texFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);texFenceAt=System.nanoTime();}long end=System.nanoTime();maxDraw=Math.max(maxDraw,end-start);if(end-start>16_666_667L)drawSlow++;lastDraw=end;}
+    private void finishDraw(long start,boolean stagingUsed){if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();if(log!=null)pollDrawFences(++diagnosticFrame%8==0);else if(diagnosticFrame!=0){clearDrawFences();diagnosticFrame=0;}if(stagingUsed&&es3&&rgbaInput&&spareTex!=0&&rgbaCapture!=null&&rgbaCapture.synchronous()){if(texFence!=0)GLES30.glDeleteSync(texFence);texFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);texFenceAt=System.nanoTime();}long end=System.nanoTime();maxDraw=Math.max(maxDraw,end-start);if(end-start>16_666_667L)drawSlow++;lastDraw=end;}
     private void report(){
         long now=SystemClock.elapsedRealtime(),elapsed=now-since;
         if(elapsed>=1000){

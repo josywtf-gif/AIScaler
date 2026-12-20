@@ -144,6 +144,12 @@ final class OriginalCadence {
     static boolean allowMidpoint(boolean locked,boolean hot,long rawGap,long slot){
         return locked&&!hot&&slot>0&&rawGap>=slot*1.55&&rawGap<=slot*2.45;
     }
+    // Blend does not warp pixels. Accept bounded producer jitter only when the
+    // normalized pair still belongs to the locked 2:1 playout grid.
+    static boolean allowBlendMidpoint(boolean locked,boolean hot,long rawGap,long logicalGap,long slot){
+        return locked&&!hot&&slot>0&&rawGap>=slot*.90&&rawGap<=Math.min(AIFrameGen.MAX_PAIR,slot*3.1)
+            &&logicalGap>=slot*1.72&&logicalGap<=slot*2.28;
+    }
     static long liveDelay(double period,long slot){
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);

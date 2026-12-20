@@ -8,6 +8,7 @@ public final class CapturePolicyTest {
         check(CapturePolicy.shared(CapturePolicy.SHARED_RGBA)&&!CapturePolicy.hardwareImport(CapturePolicy.SHARED_RGBA));
         check(CapturePolicy.shared(CapturePolicy.SHARED_IMPORT)&&CapturePolicy.hardwareImport(CapturePolicy.SHARED_IMPORT));
         check(CapturePolicy.normalize(-1)==CapturePolicy.DEFAULT&&CapturePolicy.normalize(99)==CapturePolicy.DEFAULT);
+        check(CapturePolicy.simple(CapturePolicy.SYNTH_DEFAULT));
         check(CapturePolicy.simple(1)&&!CapturePolicy.simple(0)&&!CapturePolicy.simple(2));
         System.out.println("Capture compatibility policy OK");
     }

@@ -112,7 +112,6 @@ final class Ui {
     static void generation(LinearLayout l){
         switchSetting(l,"Генерация кадров","frameMode");
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});
-        options(l,"Синтез кадров",CapturePolicy.SYNTH_KEY,0,new int[]{0,1},new String[]{"Движение","Смешивание"});
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);

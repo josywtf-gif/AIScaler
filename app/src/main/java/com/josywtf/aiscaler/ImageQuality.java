@@ -15,7 +15,8 @@ final class ImageQuality {
         Settings(SharedPreferences p){
             java.util.Map<String,?> values=p.getAll();
             mode=FrameGeneration.normalize(integer(values,"frameMode",0));
-            simpleSynthesis=CapturePolicy.simple(integer(values,CapturePolicy.SYNTH_KEY,0));
+            // Blend is the fixed runtime synthesis mode, including upgrades with old preferences.
+            simpleSynthesis=CapturePolicy.simple(CapturePolicy.SYNTH_DEFAULT);
             quality=clamp(integer(values,"qualityLevel",MIN),MIN,MAX);
             grade=PostProcess.normalize(integer(values,PostProcess.KEY,0));
             int sat=integer(values,"sat",105);

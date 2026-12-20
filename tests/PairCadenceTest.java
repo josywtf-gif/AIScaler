@@ -70,6 +70,12 @@ public final class PairCadenceTest {
         require(!OriginalCadence.allowMidpoint(false,false,2*SLOT,SLOT),"unlocked midpoint rejected");
         require(!OriginalCadence.allowMidpoint(true,true,2*SLOT,SLOT),"thermal midpoint rejected");
         require(!OriginalCadence.allowMidpoint(true,false,3*SLOT,SLOT),"long raw gap rejected");
+        require(OriginalCadence.allowBlendMidpoint(true,false,SLOT,2*SLOT,SLOT),"blend short producer jitter");
+        require(OriginalCadence.allowBlendMidpoint(true,false,3*SLOT,2*SLOT,SLOT),"blend long producer jitter");
+        require(!OriginalCadence.allowBlendMidpoint(true,false,3*SLOT,3*SLOT,SLOT),"blend rejects unnormalized gap");
+        require(!OriginalCadence.allowBlendMidpoint(true,false,4*SLOT,2*SLOT,SLOT),"blend rejects missing source");
+        require(!OriginalCadence.allowBlendMidpoint(false,false,2*SLOT,2*SLOT,SLOT),"blend requires lock");
+        require(!OriginalCadence.allowBlendMidpoint(true,true,2*SLOT,2*SLOT,SLOT),"blend thermal guard");
         require(OriginalCadence.liveDelay(2.*SLOT,SLOT,true)<=AIFrameGen.MAX_DELAY,"lookahead bounded");
         long[] stamps={0,33_250_000L,66_500_000L};
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
