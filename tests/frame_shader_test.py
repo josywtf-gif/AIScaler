@@ -77,8 +77,13 @@ def read(t,w,h):
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,t,0)
     buf=(C.c_ubyte*(w*h*4))();g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,buf);return bytes(buf)
 path=pathlib.Path(sys.argv[1])
-programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","CAMERA","MOTION","MID","REFINE","SYNTH")}
+programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH")}
 w,h=128,96; lw,lh=w//4,h//4;step=(1/lw,1/lh)
+# Four bilinear taps must preserve the aligned 16-tap box within rounding.
+pyramid_input=texture(lw,lh,bytes(v for y in range(lh) for x in range(lw) for v in (lambda a:(a,a,a,255))((x*37+y*53+x*y*3)%256)))
+slow=read(draw(programs["PYRAMID"],lw//4,lh//4,{"image":pyramid_input},step),lw//4,lh//4)
+fast=read(draw(programs["PYRAMID_FAST"],lw//4,lh//4,{"image":pyramid_input},step),lw//4,lh//4)
+assert max(abs(a-b) for a,b in zip(slow,fast))<=1,"aligned pyramid box regression"
 def image(dx,brightness=1.):
     b=bytearray()
     for y in range(h):
@@ -126,8 +131,8 @@ assert err(clipped,b)<.1,"search-limit vectors should fall back to one source"
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
 lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
 pw,ph=(lw+3)//4,(lh+3)//4
-pa=draw(programs["PYRAMID"],pw,ph,{"image":la},step)
-pb=draw(programs["PYRAMID"],pw,ph,{"image":lb},step)
+pa=draw(programs["PYRAMID_FAST"],pw,ph,{"image":la},step)
+pb=draw(programs["PYRAMID_FAST"],pw,ph,{"image":lb},step)
 cw,ch=(w+47)//48,(h+47)//48
 mw,mh=(w+23)//24,(h+23)//24
 fw,fh=(w+7)//8,(h+7)//8
@@ -155,7 +160,7 @@ def pipeline(a,b):
     global ta,tb
     ta,tb=texture(w,h,a),texture(w,h,b)
     la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h));lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
-    pa=draw(programs["PYRAMID"],pw,ph,{"image":la},step);pb=draw(programs["PYRAMID"],pw,ph,{"image":lb},step)
+    pa=draw(programs["PYRAMID_FAST"],pw,ph,{"image":la},step);pb=draw(programs["PYRAMID_FAST"],pw,ph,{"image":lb},step)
     return synth(flow(ta,tb,la,lb,pa,pb),flow(tb,ta,lb,la,pb,pa),.5,(fw,fh))
 for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional camera"),(scene(0,0),scene(8,-6),scene(4,-3),"camera and moving object")]:
     result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)

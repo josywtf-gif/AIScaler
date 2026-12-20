@@ -51,17 +51,17 @@ final class AsyncRgbaUpload {
     }
     int state(){return state;}
     void kick(){if(!closed){handler.removeCallbacks(task);handler.post(task);}}
-    private void retry(boolean firstPoll){if(!closed&&!handler.hasCallbacks(task))handler.postDelayed(task,firstPoll?1:2);}
+    private void retry(boolean firstPoll,boolean idleRetirement){if(!closed&&!handler.hasCallbacks(task))handler.postDelayed(task,firstPoll?1:idleRetirement?4:2);}
     private void pump(){
         if(closed||state!=1)return;
         try{
-            boolean poll=false,announce=false,submitted=false;
+            boolean poll=false,announce=false,submitted=false,writingPending=false;
             for(Slot s:slots){
                 int st;synchronized(this){st=s.state;}
                 if(st!=WRITING&&st!=RETIRING)continue;
                 int status=GLES30.glClientWaitSync(s.fence,0,0);
                 if(status==GLES30.GL_WAIT_FAILED)throw new IllegalStateException("shared fence wait failed");
-                if(status!=GLES30.GL_ALREADY_SIGNALED&&status!=GLES30.GL_CONDITION_SATISFIED){poll=true;continue;}
+                if(status!=GLES30.GL_ALREADY_SIGNALED&&status!=GLES30.GL_CONDITION_SATISFIED){poll=true;if(st==WRITING)writingPending=true;continue;}
                 GLES30.glDeleteSync(s.fence);s.fence=0;if(st==WRITING)releaseImage(s);long elapsed=System.nanoTime()-s.at;
                 synchronized(this){
                     if(st==WRITING){
@@ -85,7 +85,7 @@ final class AsyncRgbaUpload {
                     }
                 }else poll=true;
             }
-            if(poll)retry(submitted);
+            if(poll)retry(submitted,!writingPending&&!source.hasReady());
         }catch(RuntimeException|LinkageError e){fail(e);}
     }
     synchronized boolean hasReady(){for(Slot s:slots)if(s.state==READY)return true;return false;}

@@ -42,6 +42,10 @@ final class AIFrameGen {
     // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback or temporal history.
     static final String PYRAMID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
         "void main(){float v=0.;for(int j=0;j<4;j++)for(int i=0;i<4;i++){vec2 d=vec2(float(i)-1.5,float(j)-1.5);v+=texture2D(image,vUV+d*uStep).r;}v*=.0625;gl_FragColor=vec4(v,v,v,1.);}";
+    // Exactly aligned 4x4 box: four bilinear samples cover the same 16 texels.
+    // Use only when both luma dimensions are divisible by four; keep the general kernel otherwise.
+    static final String PYRAMID_FAST=P+"precision highp float;varying vec2 vUV;uniform sampler2D image;uniform vec2 uStep;"+
+        "void main(){vec2 s=uStep;float v=.25*(texture2D(image,vUV-s).r+texture2D(image,vUV+s).r+texture2D(image,vUV+vec2(-s.x,s.y)).r+texture2D(image,vUV+vec2(s.x,-s.y)).r);gl_FragColor=vec4(v,v,v,1.);}";
     // A single robust camera candidate. A local block must independently
     // improve its own matching cost before adopting it.
     static final String CAMERA=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform vec2 uStep;"+FLOW_COMMON+

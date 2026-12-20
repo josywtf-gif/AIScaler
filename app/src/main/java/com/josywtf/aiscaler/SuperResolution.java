@@ -12,6 +12,8 @@ final class SuperResolution {
     private Program output2D,outputOes,easu2D,easuOes;
     private int framebuffer,texture,width,height;
     private boolean failed;private String failureMessage;
+    private int cachedInput;private boolean cachedRgba;private int cachedSw,cachedSh;
+    private final float[] cachedMatrix=new float[16],cachedCrop=new float[16];
     private final int[] ids=new int[1];
     SuperResolution(boolean rgba){
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
@@ -43,8 +45,8 @@ final class SuperResolution {
         if(texture==0||framebuffer==0||status!=GLES20.GL_FRAMEBUFFER_COMPLETE||error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("EASU target: "+status+" / "+error);
         width=w;height=h;return true;
     }
-    void render(int input,boolean rgba,float[] matrix,float[] crop,int sw,int sh,int level,float sat,int grade,int x,int y,int w,int h,GpuDiagnostics diagnostics){
-        if(w<=0||h<=0)return;
+    void render(int input,boolean rgba,float[] matrix,float[] crop,int sw,int sh,int level,float sat,int grade,int x,int y,int w,int h,boolean held,GpuDiagnostics diagnostics){
+        if(w<=0||h<=0){invalidate();return;}
         int target=rgba?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
         float px=1f/Math.max(1,Math.round(sw*Math.abs(matrix[0]))),py=1f/Math.max(1,Math.round(sh*Math.abs(matrix[5])));
         float strength=AIQuality.strength(level);
@@ -56,10 +58,16 @@ final class SuperResolution {
                 Program easu=rgba?easu2D:easuOes;
                 if(easu==null){easu=new Program(rgba?RgbaCapture.sampler2D(AIQuality.EASU):AIQuality.EASU);if(rgba)easu2D=easu;else easuOes=easu;}
                 boolean newTarget=ensureTarget(w,h);
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,framebuffer);
-                GLES20.glViewport(0,0,w,h);
-                draw(easu,target,input,matrix,crop,px,py,w,h,0f,1f,0,diagnostics);
-                if(newTarget){int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("EASU draw: "+error);}
+                boolean reuse=held&&!newTarget&&cachedInput==input&&cachedRgba==rgba&&cachedSw==sw&&cachedSh==sh
+                        &&java.util.Arrays.equals(cachedMatrix,matrix)&&java.util.Arrays.equals(cachedCrop,crop);
+                if(!reuse){
+                    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,framebuffer);
+                    GLES20.glViewport(0,0,w,h);
+                    draw(easu,target,input,matrix,crop,px,py,w,h,0f,1f,0,diagnostics);
+                    if(newTarget){int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("EASU draw: "+error);}
+                    cachedInput=input;cachedRgba=rgba;cachedSw=sw;cachedSh=sh;
+                    System.arraycopy(matrix,0,cachedMatrix,0,16);System.arraycopy(crop,0,cachedCrop,0,16);
+                }
                 // Only change source after a successful pass.
                 input=texture;rgba=true;target=GLES20.GL_TEXTURE_2D;matrix=crop=IDENTITY;px=1f/w;py=1f/h;
             }catch(RuntimeException failure){
@@ -84,7 +92,9 @@ final class SuperResolution {
         try{GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}
         finally{if(query!=0)diagnostics.endPass();GLES20.glDisableVertexAttribArray(p.pos);if(p.uv>=0)GLES20.glDisableVertexAttribArray(p.uv);}
     }
+    void invalidate(){cachedInput=0;}
     private void releaseTarget(){
+        invalidate();
         if(framebuffer!=0){ids[0]=framebuffer;GLES20.glDeleteFramebuffers(1,ids,0);framebuffer=0;}
         if(texture!=0){ids[0]=texture;GLES20.glDeleteTextures(1,ids,0);texture=0;}
         width=height=0;

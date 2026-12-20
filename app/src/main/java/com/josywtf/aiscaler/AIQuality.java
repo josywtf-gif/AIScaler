@@ -29,7 +29,8 @@ final class AIQuality {
         vec3 sampleSource(vec2 p){
             vec2 lo=uCrop[3].xy+.5*uStep;
             vec2 hi=uCrop[3].xy+vec2(uCrop[0].x,uCrop[1].y)-.5*uStep;
-            return texture2D(image,(uMatrix*vec4(clamp(p,lo,max(lo,hi)),0.,1.)).xy).rgb;
+            vec2 q=clamp(p,lo,max(lo,hi));
+            return texture2D(image,uMatrix[0].xy*q.x+uMatrix[1].xy*q.y+uMatrix[3].xy).rgb;
         }
         float fsrLuma(vec3 c){return .5*(c.r+c.b)+c.g;}
         """;
@@ -114,7 +115,8 @@ final class AIQuality {
             float bl=fsrLuma(b),dl=fsrLuma(d),el=fsrLuma(e),fl=fsrLuma(f),hl=fsrLuma(h);
             float range=max(el,max(max(bl,dl),max(fl,hl)))-min(el,min(min(bl,dl),min(fl,hl)));
             float noise=clamp(abs(.25*(bl+dl+fl+hl)-el)/max(range,1e-6),0.,1.);
-            lobe*=1.-.5*noise;
+            // Strong contrast already has a clear edge: suppress extra ringing without extra taps.
+            lobe*=(1.-.5*noise)*(1.-.35*smoothstep(.35,1.4,range));
             return (e+lobe*(b+d+f+h))/(1.+4.*lobe);
         }
         """+PostProcess.GLSL+"""

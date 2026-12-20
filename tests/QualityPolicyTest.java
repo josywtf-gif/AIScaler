@@ -15,6 +15,7 @@ public final class QualityPolicyTest {
         require(AIQuality.needsEasu(1,1280,720,1100,600),"cropped source can upscale");
         require(AIQuality.EASU.split("tap\\(sum,weight",-1).length-1==12,"EASU 12-tap kernel");
         require(AIQuality.OUTPUT.contains("if(uQuality>0.)c=rcas(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"RCAS bypass and final grade");
+        require(AIQuality.OUTPUT.contains("smoothstep(.35,1.4,range)"),"edge-adaptive sharpening");
         System.out.println("QualityPolicyTest passed");
     }
 }
