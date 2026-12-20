@@ -82,8 +82,10 @@ public final class OverlayService extends Service {
         remove();expanded=open;
         if(!open&&GamePlayerActivity.isActive())return;
         boolean left="left".equals(Ui.prefs(this).getString("side","right"));
-        Rect bounds=Build.VERSION.SDK_INT>=30?wm.getCurrentWindowMetrics().getBounds():new Rect(0,0,getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels);
+        android.util.DisplayMetrics real=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(real);
+        Rect bounds=new Rect(0,0,real.widthPixels,real.heightPixels);
         int height=Ui.dp(this,82),width=Ui.dp(this,24);
+        int handleTop=Math.max(0,(bounds.height()-height)*ImageQuality.clamp(Ui.prefs(this).getInt("position",50),0,100)/100);
         WindowManager.LayoutParams lp=new WindowManager.LayoutParams(open?-1:width,open?-1:height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,(open?0:WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         if(open){
             if(Build.VERSION.SDK_INT>=30)lp.setFitInsetsTypes(0);
@@ -92,10 +94,8 @@ public final class OverlayService extends Service {
             lp.flags|=WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
             if(Build.VERSION.SDK_INT>=30)lp.setFitInsetsTypes(0);
             if(Build.VERSION.SDK_INT>=28)lp.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            android.util.DisplayMetrics real=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(real);
-            bounds.set(0,0,real.widthPixels,real.heightPixels);
         }
-        lp.gravity=Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT);lp.y=open?0:Math.max(0,(bounds.height()-height)*Ui.prefs(this).getInt("position",50)/100);
+        lp.gravity=Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT);lp.y=open?0:handleTop;
         if(!open){
             FrameLayout hit=new FrameLayout(this);View strip=new View(this);strip.setBackground(Ui.glass(this,true,12));FrameLayout.LayoutParams sl=new FrameLayout.LayoutParams(Ui.dp(this,5),Ui.dp(this,54),Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));hit.addView(strip,sl);
             hit.setContentDescription("Открыть AIScaler свайпом к центру");hit.setOnClickListener(v->show(true));
@@ -109,9 +109,9 @@ public final class OverlayService extends Service {
         }else{
             FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)collapse();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
             LinearLayout panel=Ui.row(this);panel.setGravity(Gravity.TOP);panel.setBackgroundColor(0xff000000);panel.setClickable(true);
-            panel.setOnApplyWindowInsetsListener((v,insets)->{android.view.DisplayCutout cutout=insets.getDisplayCutout();
-                v.setPadding(left&&cutout!=null?cutout.getSafeInsetLeft():0,cutout==null?0:cutout.getSafeInsetTop(),!left&&cutout!=null?cutout.getSafeInsetRight():0,cutout==null?0:cutout.getSafeInsetBottom());return insets;});
-            LinearLayout rail=Ui.col(this);rail.setBackgroundColor(0xff101820);panel.addView(rail,new LinearLayout.LayoutParams(Ui.dp(this,48),-1));
+            // Keep the side tabs reachable even on a short landscape display.
+            ScrollView railScroll=new ScrollView(this);railScroll.setVerticalScrollBarEnabled(false);railScroll.setBackgroundColor(0xff101820);
+            LinearLayout rail=Ui.col(this);railScroll.addView(rail,new ScrollView.LayoutParams(-1,-2));panel.addView(railScroll,new LinearLayout.LayoutParams(Ui.dp(this,48),-1));
             LinearLayout body=Ui.col(this);body.setBackgroundColor(0xff101820);Ui.pad(body,10);panel.addView(body,new LinearLayout.LayoutParams(0,-1,1));
             LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",18),new LinearLayout.LayoutParams(0,-2,1));
             boolean active=GamePlayerActivity.isActive();
@@ -142,7 +142,23 @@ public final class OverlayService extends Service {
             select.run();
             TextView back=Ui.heading(this,"‹  Назад",13);back.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);back.setMinHeight(Ui.dp(this,36));back.setOnClickListener(v->collapse());back.setFocusable(true);body.addView(back);
             int panelW=Math.min(Ui.dp(this,360),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
-            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-1,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));scrim.addView(panel,position);window=scrim;sheet=panel;
+            final int panelHeight=Math.max(1,bounds.height()/2),anchor=handleTop+height/2;
+            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,panelHeight,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));
+            position.topMargin=ImageQuality.clamp(anchor-panelHeight/2,0,Math.max(0,bounds.height()-panelHeight));
+            scrim.addView(panel,position);
+            panel.setOnApplyWindowInsetsListener((v,insets)->{
+                android.view.DisplayCutout cutout=insets.getDisplayCutout();
+                int top=cutout==null?0:cutout.getSafeInsetTop(),bottom=cutout==null?0:cutout.getSafeInsetBottom();
+                if(Build.VERSION.SDK_INT>=30){android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());top=Math.max(top,safe.top);bottom=Math.max(bottom,safe.bottom);}
+                else{top=Math.max(top,insets.getSystemWindowInsetTop());bottom=Math.max(bottom,insets.getSystemWindowInsetBottom());}
+                int available=Math.max(1,bounds.height()-top-bottom),h=Math.min(panelHeight,available);
+                int y=ImageQuality.clamp(anchor-h/2,top,top+available-h);
+                FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)v.getLayoutParams();
+                if(params.height!=h||params.topMargin!=y){params.height=h;params.topMargin=y;v.setLayoutParams(params);}
+                v.setPadding(left&&cutout!=null?cutout.getSafeInsetLeft():0,0,!left&&cutout!=null?cutout.getSafeInsetRight():0,0);
+                return insets;
+            });
+            window=scrim;sheet=panel;
         }
         try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,360):Ui.dp(this,360)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }

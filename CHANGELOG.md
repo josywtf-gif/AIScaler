@@ -2,6 +2,10 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.64
+- Compact side panel: retain the existing width and use half the display height, anchored to the configured handle center and side, clamped within safe vertical display insets. Keep settings and side tabs scrollable in short landscape layouts.
+- No changes to capture resolution, frame generation or GPU pipeline. Verify panel placement, cutouts, rotation and scrolling on device.
+
 ## 0.9.63
 - Replace the image tab heading with a 600/720 capture resolution selector above Quality, using existing segmented controls. Default 720; reset or unsupported legacy values fall back to 720.
 - Snapshot the selected short edge at capture launch. Match source and GLES output to the original display aspect ratio; retain dimensions and DPI for the session, except for orientation axis swaps. Changing the setting only affects the next capture.
