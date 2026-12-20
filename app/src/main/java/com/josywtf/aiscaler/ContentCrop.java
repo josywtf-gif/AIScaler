@@ -79,8 +79,8 @@ final class ContentCrop {
             }
             if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Crop readback");
             // A stable centered inset can have a top-aligned picture and a larger
-            // bottom margin. Only accept that asymmetry with strong bilateral bars.
-            boolean inset=ContentCropPolicy.centeredInset(found,W,H);
+            // bottom margin. Also allow a large, unambiguous bottom-only inset.
+            boolean inset=ContentCropPolicy.centeredInset(found,W,H)||ContentCropPolicy.singleBottomInset(found,H);
             if(found[2]<0||found[3]<0||(!inset&&Math.abs(found[2]-found[3])>2)){found[2]=current[2];found[3]=current[3];}
             for(int i=0;i<4;i++)if(found[i]<0)found[i]=current[i];
             if(found[0]+found[1]>W/2||found[2]+found[3]>H/2){confirmations=0;return rect();}
@@ -93,34 +93,8 @@ final class ContentCrop {
         return rect();
     }
     private void scan(ByteBuffer data){
-        found[0]=edge(data,true,false);found[1]=edge(data,true,true);
-        found[2]=edge(data,false,false);found[3]=edge(data,false,true);
-    }
-    private int edge(ByteBuffer pixels,boolean vertical,boolean reverse){
-        int length=vertical?W:H,cross=vertical?H:W,limit=length/3;
-        int total=cross-2*(cross/8),allowedLight=total*4/100,requiredBright=(total*15+99)/100;
-        int n=0;
-        border: for(;n<=limit;n++){
-            int coord=reverse?length-1-n:n;
-            int light=0;
-            for(int i=cross/8;i<cross-cross/8;i++){
-                int x=vertical?coord:i,y=vertical?i:coord,k=y*W+x;
-                int value=pixels.get(k)&255;
-                if(value>8&&++light>allowedLight)break border;
-            }
-        }
-        if(n>limit)return -1;
-        // A resampled boundary can contain several intermediate dark pixels.
-        // Look a few columns inside the picture rather than testing only the edge.
-        for(int d=0;d<6&&n+d<length;d++){
-            int coord=reverse?length-1-n-d:n+d,bright=0;
-            for(int i=cross/8;i<cross-cross/8;i++){
-                int x=vertical?coord:i,y=vertical?i:coord,k=y*W+x;
-                int value=pixels.get(k)&255;
-                if(value>=14&&++bright>=requiredBright)return n>=2?Math.min(limit,n+1):0;
-            }
-        }
-        return -1;
+        found[0]=ContentCropPolicy.edge(data,W,H,true,false);found[1]=ContentCropPolicy.edge(data,W,H,true,true);
+        found[2]=ContentCropPolicy.edge(data,W,H,false,false);found[3]=ContentCropPolicy.edge(data,W,H,false,true);
     }
     void release(){if(program!=0)GLES20.glDeleteProgram(program);GLES20.glDeleteTextures(1,texture,0);GLES20.glDeleteFramebuffers(1,fbo,0);program=texture[0]=fbo[0]=0;failed=false;reset();}
 }
