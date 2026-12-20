@@ -139,14 +139,14 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             }
             boolean stretch=prefs.getBoolean("stretch",true);
             if(!stretch){if(lastStretch){crop.reset();activeCrop=new android.graphics.RectF(0,0,1,1);nextCropProbe=cropSettleUntil=0;}}
-            else if(crop.pending()||now>=nextCropProbe&&(fresh||!lastStretch)){
+            else if(crop.pending()||now>=nextCropProbe&&(fresh||!lastStretch||crop.confirming())){
                 if(cropSettleUntil==0)cropSettleUntil=now+5_000_000_000L;
                 boolean wasPending=crop.pending();
                 long cropStart=System.nanoTime();android.graphics.RectF previousCrop=activeCrop;activeCrop=crop.sample(wasPending?0:inputTexture(),matrix,rgbaInput,es3);maxCrop=Math.max(maxCrop,System.nanoTime()-cropStart);
                 if(!activeCrop.equals(previousCrop))event("content crop="+activeCrop.toShortString()+" effective_src="+Math.round(sourceWidth*activeCrop.width())+"x"+Math.round(sourceHeight*activeCrop.height()));
                 if(crop.pending()){
                     // On ES3 never wait for the probe on the render thread.
-                    if(!wasPending&&mode==0)view.postDelayed(view::requestRender,50);
+                    if(mode==0)view.postDelayed(view::requestRender,50);
                 }else{
                     probes++;
                     // Games can publish their inset only after the display resize settles.

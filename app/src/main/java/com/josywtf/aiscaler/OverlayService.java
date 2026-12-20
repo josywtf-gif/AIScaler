@@ -15,6 +15,13 @@ import rikka.shizuku.Shizuku;
 public final class OverlayService extends Service {
     static volatile boolean running, connecting;
     static volatile String error;
+    private static OverlayService instance;
+    // All window changes and player lifecycle callbacks run on the main thread.
+    static void playerStarted(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
+    static void playerFinished(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
+    static boolean playerBack(){OverlayService s=instance;if(s==null||!s.running||s.destroyed)return false;
+        if(s.expanded)s.collapse();else s.show(true);return !s.destroyed&&s.running;
+    }
     private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
     private IEngineSession engine;private boolean activating;private final java.util.concurrent.ExecutorService taskWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private Shizuku.UserServiceArgs args; private final Handler handler=new Handler(Looper.getMainLooper());
@@ -26,7 +33,7 @@ public final class OverlayService extends Service {
         @Override public void onServiceDisconnected(ComponentName n){fail("Служба Shizuku отключена");}
     };
     @Override public IBinder onBind(Intent i){return null;}
-    @Override public void onCreate(){super.onCreate();wm=getSystemService(WindowManager.class);Ui.prefs(this).registerOnSharedPreferenceChangeListener(listener);Shizuku.addBinderDeadListener(dead);}
+    @Override public void onCreate(){super.onCreate();instance=this;wm=getSystemService(WindowManager.class);Ui.prefs(this).registerOnSharedPreferenceChangeListener(listener);Shizuku.addBinderDeadListener(dead);}
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(i!=null&&"STOP".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
         NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("overlay","AIScaler",NotificationManager.IMPORTANCE_LOW));
@@ -68,17 +75,21 @@ public final class OverlayService extends Service {
     }
     private void fail(String reason){if(destroyed)return;error=reason;connecting=false;running=false;PanelTileService.refresh(this);stopSelf();}
     private void remove(){if(window!=null){window.animate().cancel();if(sheet!=null)sheet.animate().cancel();try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}window=null;sheet=null;}closing=false;}
-    private void collapse(){if(!expanded||closing)return;closing=true;View panel=sheet;if(panel==null){show(false);return;}boolean left="left".equals(Ui.prefs(this).getString("side","right"));if(window!=null)window.animate().alpha(0f).setDuration(190).setInterpolator(Ui.EASE).start();panel.animate().translationX(left?-Ui.dp(this,72):Ui.dp(this,72)).scaleX(.96f).scaleY(.96f).alpha(0f).setDuration(190).setInterpolator(Ui.EASE).withEndAction(()->{if(!destroyed&&sheet==panel)show(false);}).start();}
+    private void collapse(){if(!expanded||closing)return;closing=true;View panel=sheet;if(panel==null){show(false);return;}boolean left="left".equals(Ui.prefs(this).getString("side","right"));if(window!=null)window.animate().alpha(0f).setDuration(190).setInterpolator(Ui.EASE).start();panel.animate().translationX(left?-panel.getWidth():panel.getWidth()).alpha(0f).setDuration(190).setInterpolator(Ui.EASE).withEndAction(()->{if(!destroyed&&sheet==panel)show(false);}).start();}
     private void show(boolean open){
         if(destroyed)return;
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Разрешение отозвано");return;}
         remove();expanded=open;
+        if(!open&&GamePlayerActivity.isActive())return;
         boolean left="left".equals(Ui.prefs(this).getString("side","right"));
         Rect bounds=Build.VERSION.SDK_INT>=30?wm.getCurrentWindowMetrics().getBounds():new Rect(0,0,getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels);
         int height=Ui.dp(this,82),width=Ui.dp(this,24);
-        WindowManager.LayoutParams lp=new WindowManager.LayoutParams(open?-1:width,open?-1:height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,(open?0:WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        if(!open){
-            lp.flags|=WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        WindowManager.LayoutParams lp=new WindowManager.LayoutParams(open?-1:width,open?-1:height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,(open?0:WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+        if(open){
+            if(Build.VERSION.SDK_INT>=30)lp.setFitInsetsTypes(0);
+            lp.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }else{
+            lp.flags|=WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
             if(Build.VERSION.SDK_INT>=30)lp.setFitInsetsTypes(0);
             if(Build.VERSION.SDK_INT>=28)lp.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             android.util.DisplayMetrics real=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(real);
@@ -97,8 +108,10 @@ public final class OverlayService extends Service {
             window=hit;
         }else{
             FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)collapse();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
-            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);scroll.setBackground(Ui.panel(this));scroll.setClipToOutline(true);scroll.setClickable(true);scroll.setOnClickListener(v->{});
+            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(0xff000000);scroll.setClickable(true);scroll.setOnClickListener(v->{});
             LinearLayout content=Ui.col(this);Ui.pad(content,12);content.setClickable(true);scroll.addView(content);
+            content.setOnApplyWindowInsetsListener((v,insets)->{int pad=Ui.dp(this,12);android.view.DisplayCutout cutout=insets.getDisplayCutout();
+                v.setPadding(pad+(left&&cutout!=null?cutout.getSafeInsetLeft():0),pad+(cutout==null?0:cutout.getSafeInsetTop()),pad+(!left&&cutout!=null?cutout.getSafeInsetRight():0),pad+(cutout==null?0:cutout.getSafeInsetBottom()));return insets;});
             LinearLayout title=Ui.row(this);
             title.addView(Ui.heading(this,"AIScaler",20),new LinearLayout.LayoutParams(0,-2,1));
             boolean active=GamePlayerActivity.isActive();
@@ -113,10 +126,10 @@ public final class OverlayService extends Service {
             Ui.upscaling(content);Ui.filters(content);Ui.generation(content);Ui.line(content);
             Ui.stretch(content);Ui.switchSetting(content,"Статистика FPS","fpsHud");
             int panelW=Math.min(Ui.dp(this,320),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
-            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-2,Gravity.CENTER_VERTICAL|(left?Gravity.LEFT:Gravity.RIGHT));position.setMargins(Ui.dp(this,8),Ui.dp(this,10),Ui.dp(this,8),Ui.dp(this,10));scrim.addView(scroll,position);window=scrim;sheet=scroll;
+            FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,-1,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));scrim.addView(scroll,position);window=scrim;sheet=scroll;
         }
-        try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setScaleX(animate?.96f:1f);sheet.setScaleY(animate?.96f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,72):Ui.dp(this,72)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
+        try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,320):Ui.dp(this,320)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(running)show(expanded);}
-    @Override public void onDestroy(){destroyed=true;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;PanelTileService.refresh(this);handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;if(instance==this)instance=null;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;PanelTileService.refresh(this);handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }
