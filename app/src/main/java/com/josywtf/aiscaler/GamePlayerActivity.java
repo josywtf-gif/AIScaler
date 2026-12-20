@@ -38,7 +38,7 @@ public final class GamePlayerActivity extends Activity {
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting){refreshThermals();if(seenFrame&&Ui.prefs(GamePlayerActivity.this).getBoolean("fpsHud",false))updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k)){updateHud();refreshThermals();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();layoutOutput();immersive();}if(AIRenderScale.ENABLED.equals(k)){configureOutput(outputWidth,outputHeight);updateFpsText();}};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if(gl!=null)gl.requestRender();if("fpsHud".equals(k)){updateHud();refreshThermals();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("diagnosticLog".equals(k))updateSessionLog();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k))updateFpsText();};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -62,7 +62,7 @@ public final class GamePlayerActivity extends Activity {
         getWindowManager().getDefaultDisplay().getRealMetrics(physical);
         directOutput=false;
         int initialW=getIntent().getIntExtra("initialWidth",physical.widthPixels),initialH=getIntent().getIntExtra("initialHeight",physical.heightPixels);
-        int[] output=AIRenderScale.targetSize(initialW>=initialH,Ui.prefs(this),directOutput);
+        int[] output=UpscaleGeometry.outputSize(initialW,initialH);
         outputWidth=output[0];outputHeight=output[1];
         int initialDpi=scaledDensity(getIntent().getIntExtra("initialDensity",physical.densityDpi),initialW,initialH);
         int[] initial=UpscaleGeometry.size(outputWidth,outputHeight,initialDpi);
@@ -88,12 +88,13 @@ public final class GamePlayerActivity extends Activity {
             public void surface(Surface s){runOnUiThread(()->{if(closed)return;inputSurface=s;if(opened)scheduleGeometry();else scheduleStart();});}
             public void frame(int source,int output,int generated){runOnUiThread(()->{if(closed||failed||exiting||hud==null)return;seenFrame=true;lastFrame=SystemClock.elapsedRealtime();fps=source;outputFps=output;updateFpsText();updateHud();});}
             public void generationError(String msg){runOnUiThread(()->{if(closed||exiting||active!=GamePlayerActivity.this)return;SessionErrors.record(GamePlayerActivity.this,msg);Ui.prefs(GamePlayerActivity.this).edit().putInt("frameMode",0).apply();Toast.makeText(GamePlayerActivity.this,"Генерация отключена: "+msg,Toast.LENGTH_LONG).show();});}
+            public void qualityError(String msg){runOnUiThread(()->{if(closed||exiting||active!=GamePlayerActivity.this)return;SessionErrors.record(GamePlayerActivity.this,msg);Ui.prefs(GamePlayerActivity.this).edit().putInt("qualityLevel",0).apply();Toast.makeText(GamePlayerActivity.this,"Super Resolution недоступно на этом GPU",Toast.LENGTH_LONG).show();});}
             public void error(String msg){runOnUiThread(()->showError(msg));}
         });
         gl.setRenderer(renderer);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);gl.getHolder().setFixedSize(outputWidth,outputHeight);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));gl.setOnTouchListener((v,e)->touch(e));
         }
         updateSessionLog();
-        root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;configureOutput(right-left,bottom-top);layoutOutput();if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});
+        root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{if(right>left&&bottom>top){firstLayout=true;configureOutput(right-left,bottom-top);if(!opened)scheduleStart();}if(right-left!=oldRight-oldLeft||bottom-top!=oldBottom-oldTop)scheduleGeometry();});
         hud=Ui.text(this,"Запуск игрового экрана…",12,Ui.TEXT);Ui.pad(hud,8);hud.setBackground(Ui.bg(this,0xc0202020,12));FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.LEFT);hp.setMargins(Ui.dp(this,12),Ui.dp(this,8),0,0);root.addView(hud,hp);
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             @Override public void onViewAttachedToWindow(View v){v.post(()->immersive());}
@@ -112,9 +113,9 @@ public final class GamePlayerActivity extends Activity {
         if(hud==null||failed||exiting||!seenFrame||!Ui.prefs(this).getBoolean("fpsHud",false))return;
         android.content.SharedPreferences p=Ui.prefs(this);
         StringBuilder text=new StringBuilder();
-        if(AIRenderScale.enabled(p)){
+        if(ImageQuality.effectiveQuality(p)>0){
             int ow=outputWidth,oh=outputHeight;
-            text.append("Апскейл ").append(sourceWidth).append("×").append(sourceHeight).append(" → ").append(ow).append("×").append(oh);
+            text.append("SR ").append(sourceWidth).append("×").append(sourceHeight).append(" → ").append(ow).append("×").append(oh);
             if(resizing||!verified)text.append(" …");
             else if(verifiedWidth!=sourceWidth||verifiedHeight!=sourceHeight)text.append(" !");
             text.append('\n');
@@ -218,25 +219,11 @@ public final class GamePlayerActivity extends Activity {
         return Math.max(72,Math.min(480,(int)Math.round(dpi*(double)UpscaleGeometry.SOURCE_RESOLUTION/Math.max(1,Math.min(width,height)))));
     }
     private void configureOutput(int width,int height){
-        int[] size=AIRenderScale.targetSize(width>=height,Ui.prefs(this),directOutput);
+        int[] size=UpscaleGeometry.outputSize(width,height);
         if(size[0]==outputWidth&&size[1]==outputHeight)return;
         outputWidth=size[0];outputHeight=size[1];
         cancelTouch();
         if(gl!=null)gl.getHolder().setFixedSize(outputWidth,outputHeight);
-    }
-    // The EGL buffer stays 16:9 (or 9:16). Preserve aspect ratio on wider phones
-    // when stretch is disabled; the compositor scales it to the centered view.
-    private void layoutOutput(){
-        if(gl==null||root==null||root.getWidth()<=0||root.getHeight()<=0)return;
-        int w=-1,h=-1;
-        if(!Ui.prefs(this).getBoolean("stretch",true)){
-            float scale=Math.min(root.getWidth()/(float)outputWidth,root.getHeight()/(float)outputHeight);
-            w=Math.max(1,Math.round(outputWidth*scale));h=Math.max(1,Math.round(outputHeight*scale));
-        }
-        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)gl.getLayoutParams();
-        if(lp.width!=w||lp.height!=h||lp.gravity!=Gravity.CENTER){
-            lp.width=w;lp.height=h;lp.gravity=Gravity.CENTER;gl.setLayoutParams(lp);
-        }
     }
     private void scheduleGeometry(){if(closed||exiting||failed)return;main.removeCallbacks(geometryChanged);main.postDelayed(geometryChanged,140);}
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);immersive();scheduleGeometry();}

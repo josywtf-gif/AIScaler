@@ -1,21 +1,20 @@
 package com.josywtf.aiscaler;
-
 public final class QualityPolicyTest {
     private static void require(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
     public static void main(String[] args){
-        String s=AIQuality.SHADER;
-        require(AIQuality.MIN==0&&AIQuality.MAX==5&&AIQuality.SLIDER_CURVE==1.0,"linear quality slider");
-        for(int i=1;i<=5;i++){require(AIQuality.saturationPercent(i)==100+i*5,"five saturation levels");require(AIQuality.saturationLevel(100+i*5)==i,"saturation round trip");}
-        require(AIQuality.saturationLevel(130)==5&&AIQuality.saturationLevel(100)==1,"legacy saturation bounds");
-        require(s.contains("if(sat==1.)return clamp(result,0.,1.);"),"neutral saturation bypass");
-        require(s.contains("if(q>0.)")&&s.contains("(c-blur)*(2.8*q*gate)"),"quality off bypass and linear gain");
-        require(s.split("qualitySample\\(",-1).length-1==4,"four neighbors plus one center sample");
-        require(s.contains("1.-edge")&&s.contains(".12*q*edge"),"edge protection and smoothing");
-        require(s.contains("result=clamp(base+delta,lo-margin,hi+margin)"),"bounded per-channel detail");
-        require(AIQuality.OUTPUT.contains("if(uUpscale>.5)")&&AIQuality.OUTPUT.contains("c=reconstruct(p,uStep,uQuality)")&&AIQuality.OUTPUT.contains("c=enhance(qualitySample(p),p,uStep,uQuality,uSat)")&&AIQuality.OUTPUT.contains("postGrade(c)"),"independent paths and one color output");
-        require(AIQuality.UPSCALE.split("qualitySample\\(",-1).length-1==4,"four-tap reconstruction with or without Quality");
-        require(AIQuality.UPSCALE.contains("(a-b-c+d)*direction")&&AIQuality.UPSCALE.contains("lo-margin,hi+margin"),"bounded directional interpolation");
-        require(s.contains("min(range*.45,vec3(.045))*q*gate"),"texture-only headroom is bounded");
-        System.out.println("QualityPolicyTest passed (shader policy and math, not GPU rendering)");
+        require(AIQuality.MIN==0&&AIQuality.MAX==5&&AIQuality.strength(0)==0f,"zero bypass");
+        for(int i=1;i<=5;i++){
+            require(AIQuality.stops(i)==(5-i)*.5f,"GameNative stops");
+            require(Math.abs(AIQuality.strength(i)-Math.pow(2.,-(5-i)*.5))<1e-6,"RCAS attenuation");
+            require(AIQuality.saturationPercent(i)==100+i*5&&AIQuality.saturationLevel(100+i*5)==i,"saturation round trip");
+            require(AIQuality.needsEasu(i,2400,1080,1280,720),"native upscale");
+            require(!AIQuality.needsEasu(i,1280,720,1280,720),"1:1 RCAS only");
+            require(!AIQuality.needsEasu(i,960,540,1280,720),"no EASU downscale");
+        }
+        require(!AIQuality.needsEasu(0,2400,1080,1280,720),"off EASU bypass");
+        require(AIQuality.needsEasu(1,1280,720,1100,600),"cropped source can upscale");
+        require(AIQuality.EASU.split("tap\\(sum,weight",-1).length-1==12,"EASU 12-tap kernel");
+        require(AIQuality.OUTPUT.contains("if(uQuality>0.)c=rcas(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"RCAS bypass and final grade");
+        System.out.println("QualityPolicyTest passed");
     }
 }
