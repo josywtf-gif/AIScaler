@@ -427,3 +427,35 @@ if version and version.startswith(b"OpenGL ES 3"):
                 values=result[channel::4]
                 assert max(values)-min(values)<=1,("rejected color band",t,channel)
     print("Moving bar and rejected color bands passed")
+
+    # A two-code checker pattern must not change the fallback phase of a whole band.
+    for low,high in [((15,)*3,(235,)*3),((235,)*3,(15,)*3),((4,)*3,(58,)*3),((23,222,38),(230,22,195))]:
+        a=bytes((*low,255))*w*h
+        plain=bytes((*high,255))
+        raised=bytes(tuple(c+2 for c in high)+(255,))
+        pattern=[(pair*((w+1)//2))[:4*w] for pair in (raised+plain,plain+raised)]
+        b=b"".join(pattern[y%2] if 200<=y<400 else plain*w for y in range(h))
+        result=pipeline(a,b)
+        for channel in range(3):
+            values=result[channel::4]
+            assert max(values)-min(values)<=3,("texture amplified in fallback",low,high,channel)
+    print("Textured exposure, shadow and color bands passed")
+
+    # Exercise the same moving edge at different light levels, with and without grain.
+    levels=[(15,235),(4,58),(90,175),(22,144),(60,110),(15,144),
+            (90,240),(0,45),(15,90),(5,30),(5,15),(60,89)]
+    for low,high in [((lo,)*3,(hi,)*3) for lo,hi in levels]+[((23,222,38),(230,22,195))]:
+        rows=[bytes((*color,255))*w for color in (low,high)]
+        first=moving_bar(297)
+        second=bytearray(moving_bar(282))
+        for grain in (False,True):
+            if grain:
+                for y in range(276,282):
+                    for x in range(y%2,w,2):
+                        for c in range(3):
+                            second[(y*w+x)*4+c]+=2
+            result=pipeline(first,second)
+            for channel in range(3):
+                values=result[280*w*4+channel:283*w*4:4]
+                assert max(values)-min(values)<=(3 if grain else 1),("moving stripe",low,high,grain,channel)
+    print("Moving textured color and shadow bands passed")
