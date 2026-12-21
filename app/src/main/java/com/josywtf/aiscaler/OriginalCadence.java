@@ -161,6 +161,22 @@ final class OriginalCadence {
         return target;
     }
     static boolean nativeRate(double period,long slot){return period<=slot*AIFrameGen.MIN_SYNTH_RATIO;}
+    // Exclude one unplayable gap from an established rate. A second long
+    // interval is evidence of a slowdown. Raw pair validation stays independent.
+    static double sourcePeriod(long[] samples,int n,long sum){
+        if(n>=6){
+            long gap=0;
+            for(int i=0;i<n;i++)if(samples[i]>AIFrameGen.MAX_PAIR){
+                if(gap!=0)return sum/(double)n;
+                gap=samples[i];
+            }
+            if(gap!=0)return (sum-gap)/(double)(n-1);
+        }
+        return sum/(double)n;
+    }
+    static boolean canIdle(boolean held,long shown,long newest,boolean pending){
+        return held&&!pending&&shown>=newest;
+    }
     static boolean originalsOnly(double period,long slot,int intervals,boolean hot){
         return hot||intervals<6||nativeRate(period,slot)||period>slot*2.50;
     }
