@@ -5,6 +5,7 @@ import android.graphics.Rect;
 import android.media.Image;
 import android.media.ImageReader;
 import android.opengl.GLES20;
+import android.opengl.GLES30;
 import android.opengl.Matrix;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -79,8 +80,14 @@ final class RgbaCapture implements AutoCloseable {
         check("allocation");
         String ext=GLES20.glGetString(GLES20.GL_EXTENSIONS);rowLengthSupported=(version!=null&&version.startsWith("OpenGL ES 3"))||(ext!=null&&(" "+ext+" ").contains(" GL_EXT_unpack_subimage "));
     }
-    long uploadLatest(int tex,float[] transform){return uploadLatest(tex,transform,null);}
-    long uploadLatest(int tex,float[] transform,Image[] retained){
+    void allocateUnpackBuffer(int buffer){
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER,buffer);
+        GLES30.glBufferData(GLES30.GL_PIXEL_UNPACK_BUFFER,width*height*4,null,GLES30.GL_STREAM_DRAW);
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER,0);
+        check("unpack buffer allocation");
+    }
+    long uploadLatest(int tex,float[] transform){return uploadLatest(tex,transform,null,0);}
+    long uploadLatest(int tex,float[] transform,Image[] retained,int unpackBuffer){
         long acquireStart=System.nanoTime();Image image;
         boolean stale;
         synchronized(mailbox){
@@ -133,6 +140,18 @@ final class RgbaCapture implements AutoCloseable {
             ByteBuffer src=plane.getBuffer();
             int base=src.position(),limit=src.limit(),row=width*4,stride=plane.getRowStride();
             if(stride<row||(long)base+(long)(height-1)*stride+row>limit)throw new IllegalStateException("Invalid RGBA row stride");
+            if(unpackBuffer!=0){
+                long uploadStart=System.nanoTime();
+                if(!GpuNative.uploadRgba(src,base,stride,tex,unpackBuffer,width,height))
+                    throw new IllegalStateException("Shared RGBA pixel unpack upload failed");
+                synchronized(statsLock){
+                    rowStride=stride;packedRows++;uploads++;
+                    uploadMax=Math.max(uploadMax,System.nanoTime()-uploadStart);
+                }
+                if(!importRequested)hardwarePath="rgba_pbo_upload";
+                setTransform(image,transform);
+                return image.getTimestamp();
+            }
             synchronized(statsLock){rowStride=stride;}long packStart=System.nanoTime();
             boolean useRowLength=stride!=row&&rowLengthSupported&&stride%4==0;
             ByteBuffer upload;
