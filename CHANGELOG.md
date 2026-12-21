@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.72
+- Reduce false motion on repetitive horizontal pans and prevent rejected vectors from producing block edges during exposure changes. Keep adaptive playout and the existing pass count.
+- TXT diagnostics separate source gaps, slow frames and CPU submission times. With logging, sample motion confidence and rejection causes on up to two generated frames per second when time permits. No images are saved.
+- Exercise both pan directions from 16 to 40 pixels, exposure changes and rejected vectors at several phases on software GLES.
+
 ## 0.9.71
 - Use adaptive timing throughout 25–45 FPS, including fractional input and 30 FPS. Remove the half-slot delay change and midpoint lock from playback.
 - Reuse nearby originals, ease unreliable motion through the midpoint and refine low-contrast motion in shadows. No extra rendering passes.
