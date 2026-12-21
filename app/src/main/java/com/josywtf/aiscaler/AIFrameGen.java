@@ -38,8 +38,9 @@ final class AIFrameGen {
         // Confidence measures fit and relative improvement, not the product of
         // repeated ambiguity penalties. The reciprocal check is done at synthesis.
         "float fitConfidence(float zero,float err,float mag){float fit=1.-smoothstep(.018,.115,err);"+
-        "float gain=smoothstep(.035,.38,(zero-err)/max(zero,.008));"+
-        "return mag<.35?fit:fit*mix(.35,1.,gain);}";
+        // A large relative gain can still leave a visible RGB mismatch.
+        "float gain=smoothstep(.035,.65,(zero-err)/max(zero,.008));"+
+        "return mag<.35?fit:fit*gain*(1.-smoothstep(.008,.060,err));}";
     // All levels encode displacement in the same normalized flow units.
     // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback or temporal history.
     static final String PYRAMID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
@@ -64,17 +65,21 @@ final class AIFrameGen {
         "if(zero>FG_COARSE_STATIC){for(int level=0;level<4;level++){if(v<.004&&v<zero*.20)break;float k=level==0?16.:(level==1?8.:(level==2?4.:2.));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);"+
         "if(level==0){for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(vec2(float(i),float(j))*8.,best,v);}}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
-    // Discrete neighbouring seeds are re-tested against this block.
-    // Never interpolate competing motion hypotheses before matching.
-    // Test the local neighborhood first so a distant repeating texture cannot
-    // displace every candidate. Finer steps still follow the best match.
-    static final String MID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,camera;uniform vec2 uStep,uPatch,uSeedStep;"+FLOW_COMMON+LUMA_MATCH+
+    // Check the camera and local coarse seed. REFINE still tests adjacent blocks.
+    // Maximum luma fetches per block: 20*18 + 3 + 80*3 = 603 versus 34*18 = 612.
+    static final String MID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;"+
         "candidate(decode(texture2D(camera,vec2(.5)).rgb),best,v);"+
         "candidate(decode(texture2D(seed,vUV).rgb),best,v);"+
-        "candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);"+
-        "candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
-        "if(zero>FG_REFINE_STATIC){for(int level=0;level<3;level++){if(v<.003&&v<zero*.18)break;float k=level==0?2.:(level==1?1.:.5);vec2 c=level==0?vec2(0.):best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);}}"+
+        // Reuse the saved trials for lateral pans. Three luma taps shortlist
+        // a displacement, then the original nine-tap cost must confirm it.
+        "if(zero>FG_REFINE_STATIC){for(int level=0;level<3;level++){if(v<.003&&v<zero*.18)break;float k=level==0?2.:(level==1?1.:.5);vec2 c=level==0?vec2(0.):best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if((i!=0||j!=0)&&(level==0||i==0||j==0))candidate(c+vec2(float(i),float(j))*k,best,v);}"+
+        "if(v>=.003||v>=zero*.18){vec2 pan=best;float p=v;"+
+        "vec2 px=vUV+vec2(uPatch.x,0.),py=vUV+vec2(0.,uPatch.y);vec3 ref=vec3(texture2D(a,vUV).r,texture2D(a,px).r,texture2D(a,py).r);"+
+        "for(int j=1;j<=40;j++){if(p<.001&&p<v)break;for(int i=0;i<2;i++){vec2 d=vec2(float(j)*(i==0?.25:-.25),0.);vec2 off=d*uStep;"+
+        "vec3 test=vec3(texture2D(b,vUV+off).r,texture2D(b,px+off).r,texture2D(b,py+off).r);"+
+        "float err=dot(abs(ref-test),vec3(1./3.))+.00012*abs(d.x);if(err<p){pan=d;p=err;}}}"+
+        "if(p<v){float full=score(pan);if(full<v*.95){best=pan;v=full;}}}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
     // a camera or foreground vector cannot spill into a block by averaging.
@@ -137,11 +142,9 @@ final class AIFrameGen {
         "float preferA=smoothstep(-.12,.12,confA-confB+(1.-2.*t)*.08);"+
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
-        "float fast=max(smoothstep(4.,10.,max(length(df),length(dg))),smoothstep(.72,.82,abs(dot(baseA-baseB,vec3(.2126,.7152,.0722))))*(1.-smoothstep(.05,.20,max(confA,confB))));"+
-        // A failed motion search can also return near-zero vectors. Detect a visible
-        // mismatch independently of vector magnitude and use the same temporal side.
-        "float confidence=max(confA,confB),speed=max(length(df),length(dg));"+
-        "float missing=(1.-smoothstep(.015,.08,max(f.b,g.b)))*(1.-smoothstep(.10,.45,speed));fast=max(fast,smoothstep(.12,.24,zero)*missing);"+
+        // Discarded vectors cannot select different fallback phases on adjacent blocks.
+        "float confidence=max(confA,confB),speed=max(length(df)*smoothstep(0.,FG_CONF_LOW,confA),length(dg)*smoothstep(0.,FG_CONF_LOW,confB));"+
+        "float fast=mix(1.,smoothstep(4.,10.,speed),smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence));"+
         // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
         "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+

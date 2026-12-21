@@ -166,7 +166,7 @@ fw,fh=(w+7)//8,(h+7)//8
 def flow(x,y,lx,ly,px,py):
     cam=draw(programs["CAMERA"],1,1,{"a":px,"b":py},step,nearest=True)
     coarse=draw(programs["MOTION"],cw,ch,{"a":px,"b":py,"camera":cam},step,extra={"uPatch":(1/pw,1/ph)},nearest=True)
-    mid=draw(programs["MID"],mw,mh,{"a":lx,"b":ly,"seed":coarse,"camera":cam},step,extra={"uPatch":(2/lw,2/lh),"uSeedStep":(1/cw,1/ch)},nearest=True)
+    mid=draw(programs["MID"],mw,mh,{"a":lx,"b":ly,"seed":coarse,"camera":cam},step,extra={"uPatch":(2/lw,2/lh)},nearest=True)
     return draw(programs["REFINE"],fw,fh,{"a":x,"b":y,"seed":mid},step,pixel=(1/w,1/h),extra={"uSeedStep":(1/mw,1/mh)})
 fa=flow(ta,tb,la,lb,pa,pb);fbwd=flow(tb,ta,lb,la,pb,pa)
 actual=synth(fa,fbwd,.5,(fw,fh))
@@ -199,6 +199,32 @@ shadow=pipeline(image(0,.04),image(2,.04))
 shadow_error=err(shadow,image(1,.04))
 print("moving shadow MAE",shadow_error)
 assert shadow_error<.05,"lost motion in a dark texture"
+
+# Repeated texture can alias on 1/16 luma even for a pure horizontal pan.
+# Check every whole-pixel displacement, including nonmultiples of four.
+worst=0.
+for dx in range(16,41):
+    for direction in (-1,1):
+        shift=dx*direction
+        trial=pipeline(image(0),image(shift))
+        expected=image(shift/2)
+        interior=[abs(trial[i]-expected[i]) for i in region if 32<=i//4%w<w-32]
+        mae=sum(interior)/len(interior)
+        worst=max(worst,mae)
+        assert mae<3. and sum(e>=60 for e in interior)<len(interior)*.02,("pan error",shift,mae)
+print("16..40 px bidirectional pans, worst mean error",worst)
+
+# Rejected flow must not create block edges in a uniform exposure change.
+dim=image(0,.15)
+bright=bytes(v if i%4==3 else v+150 for i,v in enumerate(dim))
+lift=pipeline(dim,bright)
+assert max(abs(lift[i]-lift[i+4]) for i in region)<8,"false edge during brightness change"
+ta,tb=texture(w,h,dim),texture(w,h,bright)
+for phase in (.25,.4,.5,.75):
+    reference=synth(constant_flow(0,0),constant_flow(0,0),phase)
+    mixed=texture(4,4,bytes(v for i in range(16) for v in (128+((i%4)*9),128,0,255)))
+    rejected=synth(mixed,mixed,phase)
+    assert max(abs(rejected[i]-reference[i]) for i in region)<=1,"rejected motion changes exposure"
 
 # Single-pass source detail filter, actual GLES shader.
 output=program((path/"OUTPUT.frag").read_text())
