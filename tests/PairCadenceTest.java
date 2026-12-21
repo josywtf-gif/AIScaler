@@ -214,7 +214,54 @@ public final class PairCadenceTest {
         }
         runRate(29.97,true);runRate(30.07,true);
     }
+    static void repeatOutput(){
+        for(int hz:new int[]{50,60,90,120,144}){
+            int cap=Math.min(60,hz);
+            for(int rate=25;rate<=45;rate++){
+                OriginalCadence.RepeatClock clock=new OriginalCadence.RepeatClock();
+                int shown=-1,originals=0,slots=0,run=0;
+                for(int n=0;n<10*hz;n++){
+                    long tick=1_000_000_000L+n*1_000_000_000L/hz;
+                    if(!clock.pulse(tick,hz,cap))continue;
+                    int source=n*rate/hz;
+                    if(shown!=source){
+                        require(source==shown+1,"skipped original "+hz+"/"+rate);
+                        if(hz==60&&shown>=0)require(run>=60/rate&&run<=(59+rate)/rate,"uneven repeat "+rate);
+                        shown=source;originals++;run=0;
+                    }
+                    run++;slots++;
+                }
+                require(slots==cap*10&&originals==rate*10,"output count "+hz+"/"+rate);
+            }
+        }
+        OriginalCadence.RepeatClock clock=new OriginalCadence.RepeatClock();
+        require(clock.pulse(100*MS,120,60)&&clock.pulse(300*MS,120,60),"resume immediately");
+        require(!clock.pulse(308*MS,120,60)&&clock.pulse(317*MS,120,60),"no catch-up burst");
+        require(clock.pulse(325*MS,60,60),"refresh change");
+        require(OriginalCadence.holdEarly(SLOT,SLOT,33_250_000.,12,0,33*MS),"early 30 fps original");
+        require(!OriginalCadence.holdEarly(2*SLOT,SLOT,33_250_000.,12,0,33*MS),"never hold twice");
+        require(!OriginalCadence.holdEarly(SLOT,SLOT,33_250_000.,12,0,Long.MIN_VALUE),"drain backlog");
+        for(int rate:new int[]{25,45,60}){
+            long delta=1_000_000_000L/rate;
+            require(!OriginalCadence.holdEarly(SLOT,SLOT,33_250_000.,12,0,delta),"release rate change "+rate);
+        }
+        // A 30 fps stream straddling VSync alternates early/late arrivals.
+        // Settle into two displays per frame, then immediately accept 45 fps.
+        long shownTick=0,shownPts=0;
+        int idx=1;
+        for(int tick=1;tick<=120;tick++){
+            long queued=2*idx*SLOT;
+            if(queued+(idx%2==0?-MS:MS)>tick*SLOT)continue;
+            if(OriginalCadence.holdEarly(tick*SLOT-shownTick,SLOT,2.*SLOT,idx-1,shownPts,queued))continue;
+            if(idx>8)require(tick*SLOT-shownTick==2*SLOT,"30 fps jitter "+idx);
+            shownTick=tick*SLOT;shownPts=queued;idx++;
+        }
+        require(idx==60,"jitter sequence lost frames");
+        require(!OriginalCadence.holdEarly(SLOT,SLOT,2.*SLOT,12,shownPts,shownPts+22*MS),"30 to 45 fps");
+        System.out.println("Original repeats passed, 25..45 fps on 50/60/90/120/144 Hz");
+    }
     public static void main(String[] args){
+        repeatOutput();
         adaptiveNearThirty();
         uniformRuntime();
         variableInput(false,false);variableInput(true,false);
