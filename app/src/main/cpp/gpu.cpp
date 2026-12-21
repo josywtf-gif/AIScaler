@@ -81,6 +81,39 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject
     if(!ok){glFinish();while(glGetError()!=GL_NO_ERROR){}}
     return ok?JNI_TRUE:JNI_FALSE;
 }
+
+extern "C" JNIEXPORT jboolean JNICALL JNI(uploadRgba)(JNIEnv* env,jclass,jobject pixels,
+        jint offset,jint stride,jint texture,jint unpackBuffer,jint width,jint height){
+    auto* source=static_cast<const unsigned char*>(env->GetDirectBufferAddress(pixels));
+    if(!source)return JNI_FALSE;
+    const size_t row=static_cast<size_t>(width)*4;
+    const size_t size=row*height;
+
+    // The slot owns this storage through the upload fence. Copy only visible
+    // pixels while the ImageReader plane is still acquired.
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,static_cast<GLuint>(unpackBuffer));
+    auto* destination=static_cast<unsigned char*>(
+        glMapBufferRange(GL_PIXEL_UNPACK_BUFFER,0,size,GL_MAP_WRITE_BIT));
+    bool ok=destination!=nullptr;
+    if(ok){
+        source+=offset;
+        if(static_cast<size_t>(stride)==row)std::memcpy(destination,source,size);
+        else{
+            for(int y=0;y<height;y++)
+                std::memcpy(destination+row*y,source+static_cast<size_t>(stride)*y,row);
+        }
+        ok=glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER)==GL_TRUE;
+    }
+    if(ok){
+        // A tight RGBA8 row is already aligned to four bytes. The upload
+        // context has no row-length override and GL reads from PBO offset 0.
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(texture));
+        glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+    }
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+    return glGetError()==GL_NO_ERROR&&ok?JNI_TRUE:JNI_FALSE;
+}
 static constexpr GLenum TIME_ELAPSED=0x88BF,DISJOINT=0x8FBB,RESULT=0x8866,AVAILABLE=0x8867;
 using GenQueries=void(*)(GLsizei,GLuint*);
 using DeleteQueries=void(*)(GLsizei,const GLuint*);

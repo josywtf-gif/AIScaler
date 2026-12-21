@@ -5,7 +5,7 @@ import android.os.Handler;
 /** Shared ES3 upload context: worker writes, renderer reads completed textures only. */
 final class AsyncRgbaUpload {
     private static final int FREE=0,WRITING=1,READY=2,ACTIVE=3,RETIRING=4;
-    private static final class Slot {int tex,state;long fence,at,stamp,arrival,readyAt;final float[] matrix=new float[16];final android.media.Image[] retained=new android.media.Image[1];}
+    private static final class Slot {int tex,unpackBuffer,state;long fence,at,stamp,arrival,readyAt;final float[] matrix=new float[16];final android.media.Image[] retained=new android.media.Image[1];}
     private final Slot[] slots={new Slot(),new Slot(),new Slot()};
     private final RgbaCapture source;
     private final Handler handler;
@@ -45,6 +45,12 @@ final class AsyncRgbaUpload {
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
                 source.allocateTexture(s.tex);
+                if(GpuNative.AVAILABLE){
+                    int[] buffer=new int[1];
+                    GLES30.glGenBuffers(1,buffer,0);
+                    s.unpackBuffer=buffer[0];
+                    source.allocateUnpackBuffer(s.unpackBuffer);
+                }
             }
             reason="shared_es3";state=1;pump();
         }catch(RuntimeException|LinkageError e){fail(e);}
@@ -76,7 +82,7 @@ final class AsyncRgbaUpload {
                 Slot free=null;
                 synchronized(this){for(Slot s:slots)if(s.state==FREE){free=s;s.state=WRITING;break;}if(free==null)starved++;}
                 if(free!=null){
-                    long stamp=source.uploadLatest(free.tex,free.matrix,free.retained);
+                    long stamp=source.uploadLatest(free.tex,free.matrix,free.retained,free.unpackBuffer);
                     if(stamp==Long.MIN_VALUE){synchronized(this){free.state=FREE;}}
                     else{
                         free.stamp=stamp;free.arrival=source.uploadedArrival();free.at=System.nanoTime();free.fence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -156,7 +162,12 @@ final class AsyncRgbaUpload {
         handler.post(()->{
             if(context!=null&&!EGL14.EGL_NO_CONTEXT.equals(context)){
                 if(surface!=null&&!EGL14.EGL_NO_SURFACE.equals(surface)&&EGL14.eglMakeCurrent(display,surface,surface,context)){
-                    GLES20.glFinish();for(Slot s:slots){releaseImage(s);if(s.fence!=0)GLES30.glDeleteSync(s.fence);if(s.tex!=0)GLES20.glDeleteTextures(1,new int[]{s.tex},0);}
+                    GLES20.glFinish();for(Slot s:slots){
+                        releaseImage(s);
+                        if(s.fence!=0)GLES30.glDeleteSync(s.fence);
+                        if(s.tex!=0)GLES20.glDeleteTextures(1,new int[]{s.tex},0);
+                        if(s.unpackBuffer!=0)GLES30.glDeleteBuffers(1,new int[]{s.unpackBuffer},0);
+                    }
                 }
                 if(GpuNative.AVAILABLE)GpuNative.releaseImports();
                 EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);

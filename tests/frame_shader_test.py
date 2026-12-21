@@ -348,12 +348,31 @@ if version and version.startswith(b"OpenGL ES 3"):
     mw,mh=(w+23)//24,(h+23)//24
     fw,fh=(w+7)//8,(h+7)//8
     step=(1/lw,1/lh)
-    def padded_input(dx):
+    def padded_input(dx, staged=False):
         pattern=b"".join(bytes((v,v,v,255)) for v in range(10,102))*16
         rows=[pattern[4*i:4*(i+w)] for i in ((y*13+dx)%92 for y in range(h))]
         data=bytes((255,0,255,255))*(stride//4-w)
         raw=data.join(rows)  # No padding beyond the last visible pixel.
         tex=texture(w,h)
+        if staged:
+            target=0x88EC  # GL_PIXEL_UNPACK_BUFFER
+            buffer=U()
+            g("GenBuffers",None,I,C.POINTER(U))(1,C.byref(buffer))
+            bind=g("BindBuffer",None,U,U)
+            bind(target,buffer.value)
+            row=w*4
+            g("BufferData",None,U,C.c_ssize_t,P,U)(target,row*h,None,0x88E0)
+            mapped=g("MapBufferRange",P,U,C.c_ssize_t,C.c_ssize_t,U)(target,0,row*h,0x0002)
+            assert mapped,"pixel unpack buffer mapping"
+            for y in range(h):
+                C.memmove(mapped+y*row,raw[y*stride:y*stride+row],row)
+            assert g("UnmapBuffer",C.c_ubyte,U)(target)
+            g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,w,h,0x1908,0x1401,None)
+            bind(target,0)
+            g("DeleteBuffers",None,I,C.POINTER(U))(1,C.byref(buffer))
+            assert g("GetError",U)()==0
+            assert read(tex,w,h)==b"".join(rows),"PBO upload included padding or changed pixels"
+            return tex
         store=g("PixelStorei",None,U,I)
         store(0x0CF5,1)
         store(0x0CF2,stride//4)
@@ -365,7 +384,9 @@ if version and version.startswith(b"OpenGL ES 3"):
             store(0x0CF5,4)
         assert read(tex,w,h)==b"".join(rows),"padded RGBA upload changed pixels"
         return tex
-    ta,tb=padded_input(0),padded_input(24)
+    ta,tb=padded_input(0,staged=True),padded_input(24,staged=True)
+    for source,dx in ((ta,0),(tb,24)):
+        assert read(source,w,h)==read(padded_input(dx),w,h),"PBO and direct uploads disagree"
 
     # Same framebuffer copy and vertical flip as GpuNative.copyBuffer.
     # This verifies the GLES part only. Android imports require a device.

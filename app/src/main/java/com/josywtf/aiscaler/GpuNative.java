@@ -1,10 +1,12 @@
 package com.josywtf.aiscaler;
 import android.hardware.HardwareBuffer;
+import java.nio.ByteBuffer;
 final class GpuNative {
     static final boolean AVAILABLE;
     static { boolean ok=false;try{System.loadLibrary("aiscaler_gpu");ok=true;}catch(LinkageError|SecurityException ignored){}AVAILABLE=ok; }
     private GpuNative(){}
     static native boolean copyBuffer(HardwareBuffer buffer,long id,int target,int w,int h,boolean flip);
+    static native boolean uploadRgba(ByteBuffer pixels,int offset,int stride,int target,int unpackBuffer,int width,int height);
     static native void releaseImports();
     static native boolean timerSupported();
     static native int beginTimer();
