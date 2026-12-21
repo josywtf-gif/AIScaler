@@ -9,27 +9,30 @@ public final class PairCadenceTest {
         int cur=-1,n=0,src=0,real=0,synth=0,repeat=0;long last=Long.MIN_VALUE;
         for(int k=0;k<600;k++){
             long target=k*SLOT;
-            long captureUntil=target+OriginalCadence.liveDelay(1e9/rate,SLOT,rate==30);
+            long captureUntil=target+OriginalCadence.liveDelay(1e9/rate,SLOT);
             while(true){
                 long stamp=Math.round(src*1e9/rate)+(jitter&&src>0?(src%3-1)*300_000L:0);
                 if(stamp>captureUntil)break;
                 cur=(cur+1)%ring.length;ring[cur]=stamp;n=Math.min(n+1,ring.length);src++;
             }
-            boolean locked=OriginalCadence.doubleRate(1e9/rate,SLOT);
-            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(1e9/rate,SLOT,locked),locked,OriginalCadence.originalsOnly(1e9/rate,SLOT,12,false),c);
+            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(1e9/rate,SLOT,false),false,OriginalCadence.originalsOnly(1e9/rate,SLOT,12,false),c);
             if(c.time<=last){repeat++;continue;}
             if(c.phase>0){
                 synth++;long a=ring[c.a],b=ring[c.b];
                 require(a<target&&target<b,"bracket "+rate);
-                if(locked)require(c.phase==.5f&&c.time==a+(b-a)/2,"discrete runtime midpoint "+rate);
-                else require(Math.abs(a+(b-a)*(double)c.phase-target)<100,"exact runtime phase "+rate);
+                require(c.phase>=AIFrameGen.MIN_PHASE&&c.phase<=AIFrameGen.MAX_PHASE,"unsafe phase "+rate);
+                require(Math.abs(a+(b-a)*(double)c.phase-target)<100,"exact runtime phase "+rate);
             }else{real++;require(Math.abs(c.time-target)<=SLOT*3/5,"original near grid "+rate);}
             last=c.time;
         }
         require(repeat==0,"no repeats at "+rate);
         if(rate==30)require(real==300&&synth==300,"30->60 exact alternation");
         if(rate==45)require(real==150&&synth==450,"uniform 45 to 60");
-        if(rate==25)require(real==50&&synth==550,"uniform 25 to 60");
+        if(rate==25){
+            // With jitter 34 more targets fall within 8% of a real frame.
+            int expected=jitter?84:50;
+            require(real==expected&&synth==600-expected,"uniform 25 to 60");
+        }
         if(rate<60)require(synth>0&&real+synth==600,"adaptive 60 FPS "+rate);
         if(rate==60)require(real==600&&synth==0,"native 60");
         if(rate==Math.rint(rate)&&!jitter)System.out.println(rate+" FPS on 60 Hz real="+real+" synth="+synth+" repeats="+repeat+" jitter="+jitter);
@@ -37,11 +40,9 @@ public final class PairCadenceTest {
     static void variableInput(boolean quantized,boolean ramp){
         long[] raw=new long[AIFrameGen.RING],logical=raw.clone(),window=new long[AIFrameGen.RATE_WINDOW+1];
         OriginalCadence.SourceTimeline timeline=new OriginalCadence.SourceTimeline();
-        OriginalCadence.CadenceLock lock=new OriginalCadence.CadenceLock();
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
         int cur=-1,frames=0,src=0,intervals=0,holds=0,generated=0;
-        long last=Long.MIN_VALUE,delay=OriginalCadence.liveDelay(2.*SLOT,SLOT,true);
-        boolean locked=false;
+        long last=Long.MIN_VALUE,delay=OriginalCadence.liveDelay(2.*SLOT,SLOT);
         double period=2.*SLOT,clock=0;
         int[] rates={30,25,35,40,45,50,55,60,45,25,30};
         for(int k=0;k<rates.length*120;k++){
@@ -52,8 +53,7 @@ public final class PairCadenceTest {
                 intervals=Math.min(src,window.length-1);
                 if(intervals>0)period=(pts-window[(src-intervals)%window.length])/(double)intervals;
                 window[src++%window.length]=pts;
-                locked=lock.update(period,SLOT,intervals)&&OriginalCadence.doubleRate(period,SLOT);
-                if(intervals>=12)delay=OriginalCadence.slewDelay(delay,OriginalCadence.liveDelay(period,SLOT,locked),SLOT);
+                if(intervals>=12)delay=OriginalCadence.slewDelay(delay,OriginalCadence.liveDelay(period,SLOT),SLOT);
                 cur=(cur+1)%raw.length;frames=Math.min(frames+1,raw.length);
                 raw[cur]=pts;logical[cur]=timeline.accept(pts,period,SLOT,intervals>=8);
                 double rate=ramp?45.-20.*Math.abs(clock/11e9-1.):rates[Math.min(rates.length-1,(int)(clock/2e9))];
@@ -62,7 +62,7 @@ public final class PairCadenceTest {
             if(k<30)continue;
             long target=tick-delay;
             boolean bypass=OriginalCadence.originalsOnly(period,SLOT,intervals,false);
-            OriginalCadence.selectUniform(logical,raw,cur,frames,target,SLOT,last,OriginalCadence.pairLimit(period,SLOT,locked),locked,bypass,choice);
+            OriginalCadence.selectUniform(logical,raw,cur,frames,target,SLOT,last,OriginalCadence.pairLimit(period,SLOT,false),false,bypass,choice);
             if(choice.time<=last){holds++;continue;}
             if(choice.phase>0){
                 generated++;
@@ -75,14 +75,13 @@ public final class PairCadenceTest {
     }
     static void runLongClock(long sourceStep){
         long[] ring=new long[AIFrameGen.RING];OriginalCadence.Choice c=new OriginalCadence.Choice();
-        boolean locked=OriginalCadence.doubleRate(sourceStep,SLOT);
-        long delay=OriginalCadence.liveDelay(sourceStep,SLOT,locked),last=Long.MIN_VALUE,src=0;
+        long delay=OriginalCadence.liveDelay(sourceStep,SLOT),last=Long.MIN_VALUE,src=0;
         int cur=-1,n=0,holds=0,synth=0;
         for(int k=0;k<36_000;k++){
             long target=k*SLOT;
             while(src*sourceStep<=target+delay){cur=(cur+1)%ring.length;ring[cur]=src++*sourceStep;n=Math.min(n+1,ring.length);}
             target=OriginalCadence.uniformTarget(target,ring[(cur-n+1+ring.length)%ring.length],ring[cur],delay,SLOT);
-            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(sourceStep,SLOT,locked),locked,false,c);
+            OriginalCadence.selectUniform(ring,ring,cur,n,target,SLOT,last,OriginalCadence.pairLimit(sourceStep,SLOT,false),false,false,c);
             require(c.reason!=OriginalCadence.RING_OVERRUN,"no long-run ring overrun");
             // LiteInterpolator holds the last displayed texture on an underrun.
             if(c.time<=last){
@@ -199,7 +198,24 @@ public final class PairCadenceTest {
         }
         require(original==300&&synth==300,"locked drift 30+30");
     }
+    static void adaptiveNearThirty(){
+        long slot=1_000_000_000L/60,base=OriginalCadence.liveDelay(2.*slot,slot);
+        OriginalCadence.Choice choice=new OriginalCadence.Choice();
+        for(double ratio:new double[]{1.993,1.995,2.,2.001,1.994,2.002}){
+            double period=ratio*slot;
+            require(Math.abs(OriginalCadence.liveDelay(period,slot)-base)<40_000,"delay jump near 30");
+            long[] pair={0,Math.round(period)};
+            for(float t:new float[]{.055f,.24f,.49f,.51f,.76f,.945f}){
+                long target=Math.round(pair[1]*(double)t);
+                OriginalCadence.selectUniform(pair,pair,1,2,target,slot,-slot,OriginalCadence.pairLimit(period,slot,false),false,false,choice);
+                if(t<.08f||t>.92f)require(choice.a==choice.b&&choice.time==pair[t<.5f?0:1],"fresh endpoint");
+                else phase(choice,t,"adaptive phase even at 30");
+            }
+        }
+        runRate(29.97,true);runRate(30.07,true);
+    }
     public static void main(String[] args){
+        adaptiveNearThirty();
         uniformRuntime();
         variableInput(false,false);variableInput(true,false);
         variableInput(false,true);variableInput(true,true);

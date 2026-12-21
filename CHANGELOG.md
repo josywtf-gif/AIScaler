@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.71
+- Use adaptive timing throughout 25–45 FPS, including fractional input and 30 FPS. Remove the half-slot delay change and midpoint lock from playback.
+- Reuse nearby originals, ease unreliable motion through the midpoint and refine low-contrast motion in shadows. No extra rendering passes.
+- Test fluctuating source timing, endpoint selection, midpoint continuity and dim moving textures.
+
 ## 0.9.70
 - Restore the side handle during gameplay. Tap or swipe it to open the panel. Back closes the panel and has no effect when it is already closed during play.
 - Retain the 0.9.69 adaptive frame generation and capture paths.

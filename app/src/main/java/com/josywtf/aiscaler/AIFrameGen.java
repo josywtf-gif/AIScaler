@@ -15,8 +15,8 @@ final class AIFrameGen {
     static final String SIMPLE_SYNTH="precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform float uPhase;void main(){gl_FragColor=vec4(mix(texture2D(a,vUV).rgb,texture2D(b,vUV).rgb,clamp(uPhase,0.,1.)),128./255.);}";
     private static final String P=
         "#define FG_RANGE 30.\n"+
-        "#define FG_COARSE_STATIC .008\n"+
-        "#define FG_REFINE_STATIC .006\n"+
+        "#define FG_COARSE_STATIC .006\n"+
+        "#define FG_REFINE_STATIC .004\n"+
         "#define FG_RECIP_LOW .75\n"+
         "#define FG_RECIP_HIGH 3.5\n"+
         "#define FG_AGREE_LOW .035\n"+
@@ -142,8 +142,8 @@ final class AIFrameGen {
         // mismatch independently of vector magnitude and use the same temporal side.
         "float confidence=max(confA,confB),speed=max(length(df),length(dg));"+
         "float missing=(1.-smoothstep(.015,.08,max(f.b,g.b)))*(1.-smoothstep(.10,.45,speed));fast=max(fast,smoothstep(.12,.24,zero)*missing);"+
-        // In fast unreliable regions use one temporal source rather than double edges.
-        "vec3 base=mix(mix(baseA,baseB,t),t<.5?baseA:baseB,fast),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
+        // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
+        "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+
         // Only strongly inconsistent high-speed warps are damped; keep subpixel reconstruction.
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
