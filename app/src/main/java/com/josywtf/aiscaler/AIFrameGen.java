@@ -11,6 +11,13 @@ final class AIFrameGen {
                 .replace("texture2D(","fgSample(").replace("gl_FragColor","fgColor");
     }
     static String motionShader(String source,boolean es3){return es3?explicitLod(source):source;}
+    // Full-size RGBA copies must address exact pixels, not interpolate at
+    // normalized coordinates (notably odd-width textures). Keep crop filtering.
+    static final String RGBA_COPY_ES3="#version 300 es\nprecision highp float;precision highp int;in highp vec2 vUV;out highp vec4 fgColor;uniform highp sampler2D image;uniform mat4 uMatrix;"+
+        "void main(){ivec2 sz=textureSize(image,0);vec2 uv=(uMatrix*vec4(vUV,0.,1.)).xy;"+
+        "if(uMatrix[0][0]==1.&&abs(uMatrix[1][1])==1.&&uMatrix[3][0]==0.&&uMatrix[3][1]==(uMatrix[1][1]<0.?1.:0.)){"+
+        "ivec2 p=ivec2(gl_FragCoord.xy);if(uMatrix[1][1]<0.)p.y=sz.y-1-p.y;fgColor=vec4(texelFetch(image,clamp(p,ivec2(0),sz-1),0).rgb,1.);}"+
+        "else fgColor=vec4(textureLod(image,uv,0.).rgb,1.);}";
     static final int RING=5,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=12;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,

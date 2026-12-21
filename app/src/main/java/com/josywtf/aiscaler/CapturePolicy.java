@@ -3,6 +3,9 @@ final class CapturePolicy {
     static final String KEY="captureBackend", SYNTH_KEY="fgSynthesis";
     static final int SINGLE=0,SHARED_RGBA=1,SHARED_IMPORT=2,DEFAULT=SINGLE,SYNTH_DEFAULT=0;
     static int normalize(int v){return v>=SINGLE&&v<=SHARED_IMPORT?v:DEFAULT;}
+    static final String IMPORT_MIGRATION_KEY="captureImportMigration0985";
+    // One-time upgrade of the affected async PBO preference; explicit choices remain available.
+    static int migrate(int v,boolean migrated){return !migrated&&v==SHARED_RGBA?SHARED_IMPORT:normalize(v);}
     static boolean shared(int v){return normalize(v)!=SINGLE;}
     static boolean hardwareImport(int v){return normalize(v)==SHARED_IMPORT;}
     static boolean simple(int v){return v==1;}

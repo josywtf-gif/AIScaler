@@ -90,6 +90,14 @@ second=bytes(v for y in range(odd_h) for x in range(odd_w) for v in ((x*19+y*11)
 for phase in (0.,.5,1.):
     actual=read(draw(programs["SIMPLE_SYNTH"],odd_w,odd_h,{"a":texture(odd_w,odd_h,first),"b":texture(odd_w,odd_h,second)},(1/odd_w,1/odd_h),phase),odd_w,odd_h)
     assert all(abs(actual[i]-round(first[i]*(1-phase)+second[i]*phase))<=1 for i in range(len(actual)) if i%4!=3),"odd-width RGB blend regression"
+# Exact capture-to-ring transfer at the odd width reported by Adreno.
+rgba_copy=program((path/"RGBA_COPY_ES3.frag").read_text())
+copy_identity=(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)
+copy_flip=(1,0,0,0,0,-1,0,0,0,0,1,0,0,1,0,1)
+copy_src=texture(odd_w,odd_h,first)
+for matrix,expected in ((copy_identity,first),(copy_flip,b"".join(first[y*odd_w*4:(y+1)*odd_w*4] for y in reversed(range(odd_h))))):
+    actual=read(draw(rgba_copy,odd_w,odd_h,{"image":copy_src},(1/odd_w,1/odd_h),matrices={"uMatrix":matrix}),odd_w,odd_h)
+    assert actual==expected,"exact RGBA capture ring copy"
 w,h=128,96; lw,lh=w//4,h//4;step=(1/lw,1/lh)
 # Four bilinear taps must preserve the aligned 16-tap box within rounding.
 pyramid_input=texture(lw,lh,bytes(v for y in range(lh) for x in range(lw) for v in (lambda a:(a,a,a,255))((x*37+y*53+x*y*3)%256)))

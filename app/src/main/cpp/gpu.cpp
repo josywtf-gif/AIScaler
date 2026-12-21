@@ -109,6 +109,10 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(uploadRgba)(JNIEnv* env,jclass,jobject
         // context has no row-length override and GL reads from PBO offset 0.
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(texture));
+        glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
         glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
     }
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
