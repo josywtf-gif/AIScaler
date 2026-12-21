@@ -95,7 +95,7 @@ final class AIFrameGen {
     // Each direction is independently validated at its actual source coordinate.
     // Occlusions use the better visible side; only unreliable local regions blend.
     // No recurrent motion history, no global brightness switch.
-    static final String SYNTH="#ifdef GL_OES_standard_derivatives\n#extension GL_OES_standard_derivatives : enable\n#endif\n"+P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase;"+FLOW_COMMON+
+    static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase;"+FLOW_COMMON+
         // Bilinear flow is useful within a coherent surface but invalid across
         // motion discontinuities. Compare against the actual nearest vector.
         "vec3 field(sampler2D tex,vec2 p){vec2 n=max(uFieldSize,vec2(1.));vec2 q=(floor(clamp(p,vec2(0.),vec2(.999999))*n)+.5)/n;vec3 a=texture2D(tex,q).rgb,b=texture2D(tex,p).rgb;float same=1.-smoothstep(.45,1.5,length(decode(a)-decode(b)));vec3 v=mix(a,b,same);v.b*=mix(1.,.20+.80*same,smoothstep(3.,9.,length(decode(a))));return v;}"+
@@ -136,7 +136,7 @@ final class AIFrameGen {
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
         "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
-        "wa*=mix(shadow,1.,min(ga,photo(ea)));wb*=mix(shadow,1.,min(gb,photo(eb)));"+
+        "wa*=mix(shadow,1.,confA);wb*=mix(shadow,1.,confB);"+
         // Soft local visibility arbitration, not a hard full-screen A/B switch.
         "float disagree=smoothstep(.035,.18,pairErr);"+
         "float advantage=smoothstep(.04,.34,abs(confA-confB));"+
@@ -148,18 +148,18 @@ final class AIFrameGen {
         // The unwarped blend needs motion on both sides and at least one good fit.
         // Keep independent one-sided warps above. A stationary fit alone cannot shift the blend.
         "float missing=1.-smoothstep(FG_CONF_LOW,FG_CONF_HIGH,min(confidence,min(moveA,moveB)));"+
-        // Once both warps are rejected, use the unwarped inputs for the blend.
-        // A straight edge has no variation along one axis. Keep the temporal
-        // blend on textured transitions without sampling any extra texels.
-        "float detail=0.;\n#ifdef GL_OES_standard_derivatives\n"+
-        "detail=smoothstep(0.,.006,min(abs(dFdx(zero)),abs(dFdy(zero))));\n#endif\n"+
-        "float valid=smoothstep(0.,.025,sum);"+
-        "float fast=mix(1.-detail*max(limitA,limitB),max(smoothstep(4.,10.,speed),missing),valid);"+
+        // A straight moving edge can explain all the contrast at both anchors.
+        // Only the residual mismatch can support a textured transition.
+        // Use the existing color errors, without derivatives or search limits.
+        "float residual=abs((zeroA+zeroB)-(zero+pairErr));"+
+        "float detail=max(evA,evB)*smoothstep(.01,.03,min(abs(ea-eb),residual));"+
+        "detail*=smoothstep(0.,FG_CONF_LOW,max(f.b,g.b));"+
+        // Tie the phase transition to the same weight used for the final color.
+        "float weight=max(va,vb)*smoothstep(0.,.025,sum);"+
+        "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
+        "float fast=mix(1.-detail,max(smoothstep(4.,10.,speed),missing),weight);"+
         // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
         "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
-        "float weight=max(va,vb);weight*=valid;"+
-        // Only strongly inconsistent high-speed warps are damped; keep subpixel reconstruction.
-        "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
