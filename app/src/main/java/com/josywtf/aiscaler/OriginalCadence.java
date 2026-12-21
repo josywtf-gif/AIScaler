@@ -58,7 +58,7 @@ final class OriginalCadence {
         }
     }
     // Quantized capture timestamps need not be the game's evenly spaced simulation times.
-    // Normalize only stable 30/45 cadence, within one VSync of the real timestamp.
+    // Normalize quantized intervals within one VSync, including 25 to 59 FPS.
     // Missing source frames are never invented; a large gap reanchors to real PTS.
     static final class SourceTimeline {
         private long raw=Long.MIN_VALUE,logical=Long.MIN_VALUE;
@@ -68,10 +68,10 @@ final class OriginalCadence {
             long previous=raw;raw=pts;
             if(logical==Long.MIN_VALUE||previous==Long.MIN_VALUE||pts<=previous||slot<=0){logical=pts;adjustment=0;return logical;}
             double ratio=period/slot;
-            boolean thirty=ratio>=1.88&&ratio<=2.12,fortyFive=ratio>=1.27&&ratio<=1.40;
+            boolean regular=ratio>AIFrameGen.MIN_SYNTH_RATIO&&ratio<=2.50;
             long gap=pts-previous,ideal=Math.round(period),candidate=logical+ideal;
-            long tolerance=thirty?slot:slot*3/4;
-            if(stable&&(thirty||fortyFive)&&gap<=AIFrameGen.MAX_PAIR&&gap>=slot*0.70
+            long tolerance=ratio>=1.88?slot:slot*3/4;
+            if(stable&&regular&&gap<=AIFrameGen.MAX_PAIR&&gap>=slot*0.70
                     &&Math.abs(candidate-pts)<=tolerance&&candidate>logical){
                 // Small correction prevents a fixed-rate predictor accumulating drift.
                 long error=pts-candidate,step=slot/96;
@@ -93,11 +93,27 @@ final class OriginalCadence {
         for(int i=0;i<frames;i++){int j=(oldest+i)%n;long s=stamps[j],d=Math.abs(s-target);
             if(d<best){best=d;nearest=j;}if(s<=target)left=j;else if(right<0)right=j;}
         if(target<=lastTime){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
-        if(nativeRate||!locked){
+        if(nativeRate){
             // Pick a fresh nearby original even when the target falls just after the newest PTS.
             // A genuinely missing native frame is held, not fabricated from an unrelated pair.
             if(stamps[nearest]>lastTime&&best<=slot*3/5){out.original(nearest,stamps,NATIVE_RATE);return;}
             out.original(left<0?oldest:left,stamps,right<0||left<0?UNDERRUN:NATIVE_RATE);
+            return;
+        }
+        // For non-integer ratios sample the actual display instant. Successive
+        // slots may share a pair, but each has its own phase and output time.
+        if(!locked){
+            if(best<=Math.min(1_200_000L,slot/16)&&stamps[nearest]>lastTime){
+                out.original(nearest,stamps,NONE);return;
+            }
+            if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
+            if(right<0){out.original(left,stamps,UNDERRUN);return;}
+            long gap=stamps[right]-stamps[left],raw=rawStamps[right]-rawStamps[left];
+            long bound=Math.min(maxPair,AIFrameGen.MAX_PAIR);
+            if(gap<=0||gap>bound||raw<slot*.70||raw>bound){
+                out.original(left,stamps,PAIR_GAP);return;
+            }
+            out.set(left,right,(float)((double)(target-stamps[left])/gap),target);
             return;
         }
         // In a locked 2:1 stream, only originals and midpoints are valid
@@ -140,7 +156,10 @@ final class OriginalCadence {
         if(target<latest-delay-slot)return Math.min(latest-delay,target+slot/8);
         return target;
     }
-    static boolean nativeRate(double period,long slot){return period<=slot*1.10;}
+    static boolean nativeRate(double period,long slot){return period<=slot*AIFrameGen.MIN_SYNTH_RATIO;}
+    static boolean originalsOnly(double period,long slot,int intervals,boolean hot){
+        return hot||intervals<6||nativeRate(period,slot)||period>slot*2.50;
+    }
     // Preparation and presentation use the same locked 2:1 pair. A 50/16 ms
     // producer jitter cycle is safe only when logical spacing is still regular.
     static boolean allowMidpoint(long rawGap,long logicalGap,long slot,long maxPair){
@@ -151,7 +170,9 @@ final class OriginalCadence {
     static long liveDelay(double period,long slot){
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
-        return Math.min(delay(budget,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));
+        // Keep space for a 40 ms frame at 25 FPS, without extending delay on stalls.
+        if(period>slot*2.50)budget=AIFrameGen.DEFAULT_PERIOD;
+        return Math.min(delay(budget,slot),delay(40_000_000L,slot));
     }
     // Reserve half a display interval only for stable 30 to 60 fps playback.
     static long liveDelay(double period,long slot,boolean locked){
@@ -176,7 +197,7 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot){return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));}
     static boolean doubleRate(double period,long slot){return doubleRate(period,slot,false);}
     static boolean doubleRate(double period,long slot,boolean active){
-        double ratio=period/slot;return active?ratio>=1.80&&ratio<=2.20:ratio>=1.90&&ratio<=2.10;
+        double ratio=period/slot;return active?ratio>=1.80&&ratio<=2.20:ratio>=1.97&&ratio<=2.03;
     }
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,Choice out){
         select(stamps,current,frames,target,slot,lastTime,AIFrameGen.MAX_PAIR,out);
@@ -184,7 +205,10 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot,boolean locked){
         // A 30fps producer can deliver 50/16ms intervals while averaging 30fps.
         // Allow one extra VSync of jitter, still capped at the existing 55ms safety bound.
-        return locked?AIFrameGen.MAX_PAIR:!nativeRate(period,slot)?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
+        // A switch to 25 FPS can deliver three display slots before the rate window catches up.
+        if(locked)return AIFrameGen.MAX_PAIR;
+        if(nativeRate(period,slot))return pairLimit(period,slot);
+        return Math.min(AIFrameGen.MAX_PAIR,Math.max(3*slot+slot/4,(long)(period+slot+2_000_000L)));
     }
     // The display grid is independent from source-phase corrections. Limit the
     // total phase offset, not just the size of one correction.

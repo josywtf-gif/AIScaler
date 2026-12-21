@@ -145,7 +145,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();
             int qualityLevel=config.quality;
             // Keep one output pipeline in FG mode even when source FPS meets the cap.
-            // Pair selection bypasses synthesis outside stable 2:1 cadence without changing capture ownership.
+            // Only a stable 2:1 stream uses fixed midpoints. Other rates follow display time.
             if(mode>0){
                 try{
                     if(interpolation==null){long init=System.nanoTime();interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,simple);maxInit=Math.max(maxInit,System.nanoTime()-init);}
@@ -165,7 +165,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         slotInterval=1_000_000_000L/cap;
                         // Enabled generation always targets the display-capped 60Hz grid.
                         if(submittedTimestamp==Long.MIN_VALUE){cadenceLock.reset();doubleCadence=false;}
-                        boolean wasLocked=doubleCadence;doubleCadence=cadenceLock.update(sourcePeriod,slotInterval,intervalCount);
+                        boolean wasLocked=doubleCadence;doubleCadence=cadenceLock.update(sourcePeriod,slotInterval,intervalCount)
+                                && OriginalCadence.doubleRate(sourcePeriod,slotInterval);
                         if(wasLocked!=doubleCadence){cadenceSwitches++;event("cadence lock="+doubleCadence+" ratio="+sourcePeriod/slotInterval);}
                         long desiredDelay=OriginalCadence.liveDelay(sourcePeriod,slotInterval,doubleCadence&&!hot);
                         if(submittedTimestamp==Long.MIN_VALUE){
@@ -181,7 +182,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                             if(intervalCount>=12)playbackDelay=OriginalCadence.slewDelay(playbackDelay,desiredDelay,slotInterval);
                         }
                         logicalTimestamp=sourceTimeline.accept(lastTimestamp,sourcePeriod,slotInterval,intervalCount>=8);playoutGrid.observe(logicalTimestamp,slotInterval);maxTimelineAdjustment=Math.max(maxTimelineAdjustment,Math.abs(sourceTimeline.adjustment));
-                        stagingUsed=true;long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,logicalTimestamp,lastTimestamp,doubleCadence&&!hot&&!OriginalCadence.nativeRate(sourcePeriod,slotInterval),rgbaCapture);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
+                        stagingUsed=true;long t=System.nanoTime();interpolation.capture(inputTexture(),matrix,logicalTimestamp,lastTimestamp,!OriginalCadence.originalsOnly(sourcePeriod,slotInterval,intervalCount,hot),rgbaCapture);maxRingCopy=Math.max(maxRingCopy,System.nanoTime()-t);
                         if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
                         submittedId=sourceId;submittedTimestamp=lastTimestamp;lastOriginal=sourceId;
                     }
@@ -213,7 +214,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         presentationTarget=target;
                     }else redraws++;
                     // VSync controls presentation, source timing only bounds the phase.
-                    boolean nativeRate=hot||!doubleCadence||OriginalCadence.nativeRate(sourcePeriod,slotInterval);
+                    boolean nativeRate=OriginalCadence.originalsOnly(sourcePeriod,slotInterval,intervalCount,hot);
                     long maxPair=OriginalCadence.pairLimit(sourcePeriod,slotInterval,doubleCadence);
                     shownPhase=interpolation.select(target,slotInterval,scheduled,maxPair,doubleCadence&&!hot,nativeRate);
                     if(scheduled){
@@ -238,7 +239,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         interpolation.presented(shownPhase);
                     }
                     boolean gpuReady=!es3||preparationReady();
-                    if(es3&&!simple&&doubleCadence&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
+                    if(es3&&!simple&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
                         long prep=System.nanoTime();
                         long budget=Math.max(0,clockDue-prep);
                         // Use the remaining deadline, not total draw time: a completed draw

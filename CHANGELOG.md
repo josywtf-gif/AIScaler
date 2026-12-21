@@ -3,9 +3,9 @@
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
 ## 0.9.69
-- Restore the existing Motion path for locked 30 to 60 FPS generation on GLES 3. Correct the initial motion search on repeating patterns without adding samples. Keep Blend on GLES 2 and preserve the thermal bypass.
+- Restore the existing GLES 3 Motion path for 25–59 FPS input targeting 60 FPS. Use fixed midpoints at 30 FPS, interpolate at display time for other rates and bypass synthesis at native 60 FPS. Correct the initial motion search on repeating patterns without adding samples. Keep Blend on GLES 2 and preserve the thermal bypass.
 - Use the same raw and normalized timestamps for motion preparation and presentation. Recover after six stable intervals instead of nine. Skip redundant source-grid and release checks.
-- Exercise the runtime selector in cadence tests. Capture settings and image enhancement are unchanged. Verify heat and intermittent stripes on Adreno with both compatible and asynchronous RGBA capture.
+- Exercise the runtime selector at each integer input rate from 25 through 60 FPS and across rate changes. Capture settings and image enhancement are unchanged. Verify heat and intermittent stripes on Adreno with both compatible and asynchronous RGBA capture.
 
 ## 0.9.68
 - Clear the frame interval history on capture discontinuities and estimate the source rate over 12 intervals. Keep the existing clock anchor across forward gaps.

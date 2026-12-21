@@ -304,7 +304,7 @@ final class LiteInterpolator {
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[MID]);GLES20.glUniform2f(refine.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(refine.u("uPixel"),flowScale/w,flowScale/h);GLES20.glUniform2f(refine.u("uSeedStep"),1f/mw,1f/mh);draw(refine);
     }
     boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
-        if(simple||nativeRate||!locked)return false;
+        if(simple||nativeRate)return false;
         if(frames<2){precomputeNoPair++;prepTooFew++;return false;}
         OriginalCadence.selectUniform(stamps,rawStamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return false;}

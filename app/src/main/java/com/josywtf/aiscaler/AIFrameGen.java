@@ -9,7 +9,7 @@ final class AIFrameGen {
         MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
         STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
     // Reject pairs outside the current cadence rather than changing the display pipeline.
-    static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.10;
+    static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.01;
     static final float MIN_PHASE=.08f,MAX_PHASE=.92f;
     // Diagnostic midpoint: no motion fields or warped samples.
     static final String SIMPLE_SYNTH="precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform float uPhase;void main(){gl_FragColor=vec4(mix(texture2D(a,vUV).rgb,texture2D(b,vUV).rgb,clamp(uPhase,0.,1.)),128./255.);}";
