@@ -158,6 +158,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         updateTrace();
         submissionId++;
         try{
+            if(rgbaInput)rgbaCapture.checkAvailable();
             long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false,stagingUsed=false;
             ImageQuality.Settings config=settings;frameSettings=config;int hz=displayCap;
             int grade=config.grade;int requested=config.mode;if(requested==0)generationFault=false;

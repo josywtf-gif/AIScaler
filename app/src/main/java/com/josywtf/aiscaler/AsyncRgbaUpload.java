@@ -45,7 +45,7 @@ final class AsyncRgbaUpload {
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
                 source.allocateTexture(s.tex);
-                if(GpuNative.AVAILABLE){
+                if(GpuNative.AVAILABLE&&!source.gpuOnly()){
                     int[] buffer=new int[1];
                     GLES30.glGenBuffers(1,buffer,0);
                     s.unpackBuffer=buffer[0];
@@ -56,6 +56,7 @@ final class AsyncRgbaUpload {
         }catch(RuntimeException|LinkageError e){fail(e);}
     }
     int state(){return state;}
+    String failureReason(){return reason;}
     void kick(){if(!closed){handler.removeCallbacks(task);handler.post(task);}}
     private void retry(boolean firstPoll,boolean idleRetirement){if(!closed&&!handler.hasCallbacks(task)){int delay=firstPoll?1:idleRetirement?4+2*Math.min(4,idlePolls):2;idlePolls=idleRetirement?Math.min(4,idlePolls+1):0;handler.postDelayed(task,delay);}}
     private void pump(){

@@ -102,7 +102,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Существующий режим RGBA async однократно переводится на GPU import. Точное копирование RGBA в ring на ES3, явное состояние PBO. Motion, разрешение, качество и адаптивный тайминг сохранены. Аппаратная проверка Turnip обязательна."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Существующий режим RGBA async однократно переводится на GPU-only import (Android 13+ / ES3). CPU-маппинг GPU-only буфера исключён. Точное копирование RGBA в ring на ES3, явное состояние PBO. Motion, разрешение, качество и адаптивный тайминг сохранены. Аппаратная проверка Turnip обязательна."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
       - name: Retain latest 10 build releases

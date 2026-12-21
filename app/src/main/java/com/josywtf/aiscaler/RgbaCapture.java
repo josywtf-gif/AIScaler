@@ -2,6 +2,8 @@ package com.josywtf.aiscaler;
 
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.hardware.HardwareBuffer;
+import android.hardware.DataSpace;
 import android.media.Image;
 import android.media.ImageReader;
 import android.opengl.GLES20;
@@ -16,7 +18,7 @@ import java.nio.ByteBuffer;
 final class RgbaCapture implements AutoCloseable {
     final ImageReader reader;
     private final int width,height;
-    private final boolean importRequested;
+    private final boolean importRequested,gpuOnly;
     private int slowAcquires,resumeDrops,importAttempts;
     private long resumeCutoff=Long.MIN_VALUE;
     private ByteBuffer packed;
@@ -34,9 +36,19 @@ final class RgbaCapture implements AutoCloseable {
 
     RgbaCapture(int w,int h,boolean hardwareImport,ImageReader.OnImageAvailableListener listener){
         importRequested=hardwareImport;
-        hardwareDisabled=!hardwareImport;if(hardwareDisabled)hardwarePath="rgba_cpu_upload";
+        String version=GLES20.glGetString(GLES20.GL_VERSION);
+        gpuOnly=CapturePolicy.gpuOnly(hardwareImport,android.os.Build.VERSION.SDK_INT,version!=null&&version.startsWith("OpenGL ES 3"),GpuNative.AVAILABLE);
+        hardwareDisabled=!gpuOnly;if(hardwareDisabled)hardwarePath="rgba_cpu_upload";
         width=w;height=h;
-        reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,6); // acquired-image limit only; playout ring and mailbox remain unchanged
+        // API 33 builder explicitly requests the hardware format, with no CPU mapping usage.
+        // CPU compatibility is a separate reader/session, not a fallback on GPU-only buffers.
+        if(gpuOnly){
+            try{reader=new ImageReader.Builder(w,h).setMaxImages(6)
+                    .setDefaultHardwareBufferFormat(HardwareBuffer.RGBA_8888)
+                    .setDefaultDataSpace(DataSpace.DATASPACE_UNKNOWN)
+                    .setUsage(HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE).build();}
+            catch(RuntimeException e){throw new IllegalStateException("GPU import: не удалось создать GPU-only ImageReader. Выберите совместимый захват и перезапустите игру.",e);}
+        }else reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,6,HardwareBuffer.USAGE_CPU_READ_OFTEN);
         worker.start();handler=new Handler(worker.getLooper());
         reader.setOnImageAvailableListener(rr->{
             long start=System.nanoTime();Image image;
@@ -56,6 +68,8 @@ final class RgbaCapture implements AutoCloseable {
         async=new AsyncRgbaUpload(this,uploadHandler,()->listener.onImageAvailable(reader));
     }
     private static boolean hasExt(String all,String ext){return all!=null&&(" "+all+" ").contains(" "+ext+" ");}
+    boolean gpuOnly(){return gpuOnly;}
+    void checkAvailable(){AsyncRgbaUpload a=async;if(gpuOnly&&(a==null||a.state()==2))throw new IllegalStateException("GPU import недоступен ("+(a==null?"no_async":a.failureReason())+"). Выберите совместимый захват и перезапустите игру.");}
     boolean synchronous(){AsyncRgbaUpload a=async;return a==null||a.state()==2;}
     void discardBefore(long cutoff){
         synchronized(mailbox){resumeCutoff=cutoff;}
@@ -136,6 +150,7 @@ final class RgbaCapture implements AutoCloseable {
                 }
                 synchronized(statsLock){hardwareFallbacks++;}
             }else if(retained!=null&&importRequested){if("not_attempted".equals(hardwarePath))hardwarePath="native_or_api_unavailable";synchronized(statsLock){hardwareFallbacks++;}}
+            if(gpuOnly)throw new IllegalStateException("GPU-only import failed: "+hardwarePath); // Never map a GPU-only producer buffer.
             Image.Plane[] planes=image.getPlanes();
             if(planes.length!=1||planes[0].getPixelStride()!=4)throw new IllegalStateException("Unexpected RGBA pixel stride");
             Image.Plane plane=planes[0];
@@ -198,7 +213,7 @@ final class RgbaCapture implements AutoCloseable {
             transform[13]=c.bottom/(float)height;
     }
     boolean hasReady(){synchronized(mailbox){return ready!=null;}}
-    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" geometry_drops="+geometryDrops+" worker_acquire_over_16ms="+slowAcquires+" resume_mailbox_drops="+resumeDrops+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=geometryDrops=slowAcquires=resumeDrops=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000+" hardware_import_requested="+importRequested+" hardware_import_attempts="+importAttempts+" hardware_imports="+hardwareImports+" hardware_fallbacks="+hardwareFallbacks+" hardware_acquire_fence_timeouts="+hardwareFenceTimeouts+" hardware_import_cpu_max_us="+hardwareImportMax/1000+" hardware_acquire_fence_wait_max_us="+hardwareFenceWaitMax/1000;hardwareImportMax=hardwareFenceWaitMax=0;importAttempts=hardwareImports=hardwareFallbacks=hardwareFenceTimeouts=0;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}return s+workerStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy="+hardwarePath+" capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
+    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" geometry_drops="+geometryDrops+" worker_acquire_over_16ms="+slowAcquires+" resume_mailbox_drops="+resumeDrops+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=geometryDrops=slowAcquires=resumeDrops=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000+" reader_gpu_only="+gpuOnly+" reader_usage="+Long.toHexString(reader.getUsage())+" hardware_import_requested="+importRequested+" hardware_import_attempts="+importAttempts+" hardware_imports="+hardwareImports+" hardware_fallbacks="+hardwareFallbacks+" hardware_acquire_fence_timeouts="+hardwareFenceTimeouts+" hardware_import_cpu_max_us="+hardwareImportMax/1000+" hardware_acquire_fence_wait_max_us="+hardwareFenceWaitMax/1000;hardwareImportMax=hardwareFenceWaitMax=0;importAttempts=hardwareImports=hardwareFallbacks=hardwareFenceTimeouts=0;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}return s+workerStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy="+hardwarePath+" capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
     private static void check(String stage){
         int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("RGBA "+stage+" GL "+error);
     }

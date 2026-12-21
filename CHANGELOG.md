@@ -3,7 +3,7 @@
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
 ## 0.9.85
-- Migrate existing RGBA async selection once to the existing HardwareBuffer GPU import path; compatible and PBO choices remain selectable. Producer images are retained through the GPU copy fence.
+- Migrate existing RGBA async selection once to the existing HardwareBuffer GPU import path; compatible and PBO choices remain selectable. On API 33+ with native ES3 support, request GPU-only RGBA HardwareBuffers explicitly and do not map them on CPU; producer images are retained through the GPU copy fence. If import fails, restart using the separate compatible capture mode.
 - Copy full-size RGBA frames into the interpolation ring at exact texel coordinates on ES3; explicitly reset PBO unpack state. Preserve capture resolution, motion formulas, adaptive cadence and quality.
 - Report A/B copy deltas separately and clarify the presealed reuse counter. Device validation with Turnip is required.
 
