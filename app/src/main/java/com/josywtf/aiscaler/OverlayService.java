@@ -20,7 +20,8 @@ public final class OverlayService extends Service {
     static void playerStarted(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
     static void playerFinished(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
     static boolean playerBack(){OverlayService s=instance;if(s==null||!s.running||s.destroyed)return false;
-        if(s.expanded)s.collapse();else s.show(true);return !s.destroyed&&s.running;
+        if(s.expanded)s.collapse();
+        return true; // Consume Back while playing, even with the panel already closed.
     }
     private int selectedTab;private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
     private IEngineSession engine;private boolean activating;private final java.util.concurrent.ExecutorService taskWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -80,7 +81,6 @@ public final class OverlayService extends Service {
         if(destroyed)return;
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Разрешение отозвано");return;}
         remove();expanded=open;
-        if(!open&&GamePlayerActivity.isActive())return;
         boolean left="left".equals(Ui.prefs(this).getString("side","right"));
         android.util.DisplayMetrics real=new android.util.DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(real);
         Rect bounds=new Rect(0,0,real.widthPixels,real.heightPixels);

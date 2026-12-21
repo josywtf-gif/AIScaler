@@ -2,6 +2,10 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.70
+- Restore the side handle during gameplay. Tap or swipe it to open the panel. Back closes the panel and has no effect when it is already closed during play.
+- Retain the 0.9.69 adaptive frame generation and capture paths.
+
 ## 0.9.69
 - Restore the existing GLES 3 Motion path for 25–59 FPS input targeting 60 FPS. Use fixed midpoints at 30 FPS, interpolate at display time for other rates and bypass synthesis at native 60 FPS. Correct the initial motion search on repeating patterns without adding samples. Keep Blend on GLES 2 and preserve the thermal bypass.
 - Use the same raw and normalized timestamps for motion preparation and presentation. Recover after six stable intervals instead of nine. Skip redundant source-grid and release checks.
