@@ -34,7 +34,7 @@ final class OriginalCadence {
         void reset(){good=bad=0;locked=false;}
         boolean update(double period,long slot,int intervals){
             if(slot<=0||intervals<4)return locked;
-            if(doubleRate(period,slot,locked)){bad=0;if(!locked&&++good>=6){locked=true;good=0;}}
+            if(doubleRate(period,slot,locked)){bad=0;if(!locked&&++good>=3){locked=true;good=0;}}
             else{good=0;if(locked&&++bad>=8){locked=false;bad=0;}}
             return locked;
         }
@@ -58,7 +58,7 @@ final class OriginalCadence {
         }
     }
     // Quantized capture timestamps need not be the game's evenly spaced simulation times.
-    // Normalize only stable 30/45 cadence, within one VSync of the real timestamp.
+    // Normalize quantized intervals within one VSync, including 25 to 59 FPS.
     // Missing source frames are never invented; a large gap reanchors to real PTS.
     static final class SourceTimeline {
         private long raw=Long.MIN_VALUE,logical=Long.MIN_VALUE;
@@ -68,10 +68,10 @@ final class OriginalCadence {
             long previous=raw;raw=pts;
             if(logical==Long.MIN_VALUE||previous==Long.MIN_VALUE||pts<=previous||slot<=0){logical=pts;adjustment=0;return logical;}
             double ratio=period/slot;
-            boolean thirty=ratio>=1.88&&ratio<=2.12,fortyFive=ratio>=1.27&&ratio<=1.40;
+            boolean regular=ratio>AIFrameGen.MIN_SYNTH_RATIO&&ratio<=2.50;
             long gap=pts-previous,ideal=Math.round(period),candidate=logical+ideal;
-            long tolerance=thirty?slot:slot*3/4;
-            if(stable&&(thirty||fortyFive)&&gap<=AIFrameGen.MAX_PAIR&&gap>=slot*0.70
+            long tolerance=ratio>=1.88?slot:slot*3/4;
+            if(stable&&regular&&gap<=AIFrameGen.MAX_PAIR&&gap>=slot*0.70
                     &&Math.abs(candidate-pts)<=tolerance&&candidate>logical){
                 // Small correction prevents a fixed-rate predictor accumulating drift.
                 long error=pts-candidate,step=slot/96;
@@ -88,7 +88,7 @@ final class OriginalCadence {
     }
     // Runtime selection samples one independent time grid, without snapping
     // to the nearest arbitrary source frame or feeding selection error back.
-    static void selectUniform(long[] stamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
+    static void selectUniform(long[] stamps,long[] rawStamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
         int n=stamps.length,oldest=(current-frames+1+n)%n,left=-1,right=-1,nearest=oldest;long best=Long.MAX_VALUE;
         for(int i=0;i<frames;i++){int j=(oldest+i)%n;long s=stamps[j],d=Math.abs(s-target);
             if(d<best){best=d;nearest=j;}if(s<=target)left=j;else if(right<0)right=j;}
@@ -97,40 +97,50 @@ final class OriginalCadence {
             // Pick a fresh nearby original even when the target falls just after the newest PTS.
             // A genuinely missing native frame is held, not fabricated from an unrelated pair.
             if(stamps[nearest]>lastTime&&best<=slot*3/5){out.original(nearest,stamps,NATIVE_RATE);return;}
-            if(right<0||left<0){out.original(left<0?oldest:left,stamps,UNDERRUN);return;}
+            out.original(left<0?oldest:left,stamps,right<0||left<0?UNDERRUN:NATIVE_RATE);
+            return;
+        }
+        // For non-integer ratios sample the actual display instant. Successive
+        // slots may share a pair, but each has its own phase and output time.
+        if(!locked){
+            if(best<=Math.min(1_200_000L,slot/16)&&stamps[nearest]>lastTime){
+                out.original(nearest,stamps,NONE);return;
+            }
+            if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
+            if(right<0){out.original(left,stamps,UNDERRUN);return;}
+            long gap=stamps[right]-stamps[left],raw=rawStamps[right]-rawStamps[left];
+            long bound=Math.min(maxPair,AIFrameGen.MAX_PAIR);
+            if(gap<=0||gap>bound||raw<slot*.70||raw>bound){
+                out.original(left,stamps,PAIR_GAP);return;
+            }
+            out.set(left,right,(float)((double)(target-stamps[left])/gap),target);
+            return;
         }
         // In a locked 2:1 stream, only originals and midpoints are valid
         // samples of a regular pair. Prefer the earliest unshown sample within
         // the jitter window so phase drift cannot skip a valid midpoint.
-        if(locked&&!nativeRate){
-            long limit=slot*3/4,chosen=Long.MAX_VALUE;int ca=-1,cb=-1;
-            for(int i=0;i<frames;i++){
-                int a=(oldest+i)%n;long s=stamps[a],d=Math.abs(s-target);
-                if(s>lastTime&&d<=limit&&s<chosen){chosen=s;ca=cb=a;}
-                if(i+1<frames){int b=(a+1)%n;long gap=stamps[b]-s;
-                    if(gap>=slot*1.72&&gap<=slot*2.28&&gap<=maxPair){
-                        long mid=s+gap/2;d=Math.abs(mid-target);
-                        if(mid>lastTime&&d<=limit&&mid<chosen){chosen=mid;ca=a;cb=b;}
-                    }
+        long limit=slot*3/4,chosen=Long.MAX_VALUE;int ca=-1,cb=-1;
+        for(int i=0;i<frames;i++){
+            int a=(oldest+i)%n;long s=stamps[a],d=Math.abs(s-target);
+            if(s>lastTime&&d<=limit&&s<chosen){chosen=s;ca=cb=a;}
+            if(i+1<frames){int b=(a+1)%n;long gap=stamps[b]-s;
+                if(allowMidpoint(rawStamps[b]-rawStamps[a],gap,slot,maxPair)){
+                    long mid=s+gap/2;d=Math.abs(mid-target);
+                    if(mid>lastTime&&d<=limit&&mid<chosen){chosen=mid;ca=a;cb=b;}
                 }
             }
-            if(ca>=0){if(ca==cb)out.original(ca,stamps,NONE);else out.set(ca,cb,.5f,chosen);return;}
         }
-        long eps=Math.min(1_200_000L,slot/16);
-        if(best<=eps&&stamps[nearest]>lastTime){out.original(nearest,stamps,NONE);return;}
+        if(ca>=0){if(ca==cb)out.original(ca,stamps,NONE);else out.set(ca,cb,.5f,chosen);return;}
         if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}
         if(right<0){out.original(left,stamps,UNDERRUN);return;}
         long a=stamps[left],b=stamps[right],gap=b-a;
-        if(gap<=0||gap>maxPair){out.original(left,stamps,PAIR_GAP);return;}
-        if(nativeRate&&gap<=slot*1.08){out.original(stamps[nearest]>lastTime?nearest:right,stamps,NATIVE_RATE);return;}
-        // When the grid is late for a normal locked pair, hold its discrete
-        // midpoint instead of generating a second arbitrary phase.
-        if(locked&&gap>=slot*1.72&&gap<=slot*2.28){
-            long mid=a+gap/2;
-            if(mid>lastTime&&Math.abs(target-mid)<=slot){out.set(left,right,.5f,mid);return;}
-            out.original(left,stamps,UNDERRUN);return;
+        if(!allowMidpoint(rawStamps[right]-rawStamps[left],gap,slot,maxPair)){
+            out.original(left,stamps,PAIR_GAP);return;
         }
-        out.set(left,right,(float)((double)(target-a)/gap),target);
+        // A late grid may still use the one unshown midpoint.
+        long mid=a+gap/2;
+        if(mid>lastTime&&Math.abs(target-mid)<=slot){out.set(left,right,.5f,mid);return;}
+        out.original(left,stamps,UNDERRUN);
     }
     static long boundedAdvance(long previous,long desired,long slot){
         long expected=previous+slot,limit=Math.max(1,slot/64);
@@ -146,21 +156,23 @@ final class OriginalCadence {
         if(target<latest-delay-slot)return Math.min(latest-delay,target+slot/8);
         return target;
     }
-    static boolean nativeRate(double period,long slot){return period<=slot*1.10;}
-    // Runtime safety policy: only one midpoint for a stable 2:1 stream.
-    static boolean allowMidpoint(boolean locked,boolean hot,long rawGap,long slot){
-        return locked&&!hot&&slot>0&&rawGap>=slot*1.55&&rawGap<=slot*2.45;
+    static boolean nativeRate(double period,long slot){return period<=slot*AIFrameGen.MIN_SYNTH_RATIO;}
+    static boolean originalsOnly(double period,long slot,int intervals,boolean hot){
+        return hot||intervals<6||nativeRate(period,slot)||period>slot*2.50;
     }
-    // Blend does not warp pixels. Accept bounded producer jitter only when the
-    // normalized pair still belongs to the locked 2:1 playout grid.
-    static boolean allowBlendMidpoint(boolean locked,boolean hot,long rawGap,long logicalGap,long slot){
-        return locked&&!hot&&slot>0&&rawGap>=slot*.90&&rawGap<=Math.min(AIFrameGen.MAX_PAIR,slot*3.1)
-            &&logicalGap>=slot*1.72&&logicalGap<=slot*2.28;
+    // Preparation and presentation use the same locked 2:1 pair. A 50/16 ms
+    // producer jitter cycle is safe only when logical spacing is still regular.
+    static boolean allowMidpoint(long rawGap,long logicalGap,long slot,long maxPair){
+        long limit=Math.min(AIFrameGen.MAX_PAIR,maxPair);
+        return slot>0&&rawGap>=slot*.90&&rawGap<=Math.min(limit,slot*3.1)
+            &&logicalGap<=limit&&logicalGap>=slot*1.72&&logicalGap<=slot*2.28;
     }
     static long liveDelay(double period,long slot){
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
-        return Math.min(delay(budget,slot),delay(AIFrameGen.DEFAULT_PERIOD,slot));
+        // Keep space for a 40 ms frame at 25 FPS, without extending delay on stalls.
+        if(period>slot*2.50)budget=AIFrameGen.DEFAULT_PERIOD;
+        return Math.min(delay(budget,slot),delay(40_000_000L,slot));
     }
     // Reserve half a display interval only for stable 30 to 60 fps playback.
     static long liveDelay(double period,long slot,boolean locked){
@@ -185,7 +197,10 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot){return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));}
     static boolean doubleRate(double period,long slot){return doubleRate(period,slot,false);}
     static boolean doubleRate(double period,long slot,boolean active){
-        double ratio=period/slot;return active?ratio>=1.80&&ratio<=2.20:ratio>=1.90&&ratio<=2.10;
+        // One midpoint per pair cannot fill 60 slots if the source is slower
+        // than half rate. Allow for truncating two slots to whole nanoseconds.
+        double ratio=period/slot;
+        return active?ratio>=1.80&&ratio<=2.20:ratio>=1.994&&period<=2*slot+2;
     }
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,Choice out){
         select(stamps,current,frames,target,slot,lastTime,AIFrameGen.MAX_PAIR,out);
@@ -193,7 +208,10 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot,boolean locked){
         // A 30fps producer can deliver 50/16ms intervals while averaging 30fps.
         // Allow one extra VSync of jitter, still capped at the existing 55ms safety bound.
-        return locked?AIFrameGen.MAX_PAIR:!nativeRate(period,slot)?Math.min(AIFrameGen.MAX_PAIR,Math.max(pairLimit(period,slot),(long)(period+slot+2_000_000L))):pairLimit(period,slot);
+        // A switch to 25 FPS can deliver three display slots before the rate window catches up.
+        if(locked)return AIFrameGen.MAX_PAIR;
+        if(nativeRate(period,slot))return pairLimit(period,slot);
+        return Math.min(AIFrameGen.MAX_PAIR,Math.max(3*slot+slot/4,(long)(period+slot+2_000_000L)));
     }
     // The display grid is independent from source-phase corrections. Limit the
     // total phase offset, not just the size of one correction.

@@ -9,7 +9,7 @@ final class AIFrameGen {
         MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
         STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
     // Reject pairs outside the current cadence rather than changing the display pipeline.
-    static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.10;
+    static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.00125;
     static final float MIN_PHASE=.08f,MAX_PHASE=.92f;
     // Diagnostic midpoint: no motion fields or warped samples.
     static final String SIMPLE_SYNTH="precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform float uPhase;void main(){gl_FragColor=vec4(mix(texture2D(a,vUV).rgb,texture2D(b,vUV).rgb,clamp(uPhase,0.,1.)),128./255.);}";
@@ -66,13 +66,15 @@ final class AIFrameGen {
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Discrete neighbouring seeds are re-tested against this block.
     // Never interpolate competing motion hypotheses before matching.
+    // Test the local neighborhood first so a distant repeating texture cannot
+    // displace every candidate. Finer steps still follow the best match.
     static final String MID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,camera;uniform vec2 uStep,uPatch,uSeedStep;"+FLOW_COMMON+LUMA_MATCH+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;"+
         "candidate(decode(texture2D(camera,vec2(.5)).rgb),best,v);"+
         "candidate(decode(texture2D(seed,vUV).rgb),best,v);"+
         "candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);"+
         "candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
-        "if(zero>FG_REFINE_STATIC){for(int level=0;level<3;level++){if(v<.003&&v<zero*.18)break;float k=level==0?2.:(level==1?1.:.5);vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);}}"+
+        "if(zero>FG_REFINE_STATIC){for(int level=0;level<3;level++){if(v<.003&&v<zero*.18)break;float k=level==0?2.:(level==1?1.:.5);vec2 c=level==0?vec2(0.):best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
     // a camera or foreground vector cannot spill into a block by averaging.
