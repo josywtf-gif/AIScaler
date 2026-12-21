@@ -5,7 +5,7 @@ Changes are recorded by app version; GitHub Releases provide the signed APK and 
 ## 0.9.69
 - Restore the existing GLES 3 Motion path for 25–59 FPS input targeting 60 FPS. Use fixed midpoints at 30 FPS, interpolate at display time for other rates and bypass synthesis at native 60 FPS. Correct the initial motion search on repeating patterns without adding samples. Keep Blend on GLES 2 and preserve the thermal bypass.
 - Use the same raw and normalized timestamps for motion preparation and presentation. Recover after six stable intervals instead of nine. Skip redundant source-grid and release checks.
-- Exercise the runtime selector at each integer input rate from 25 through 60 FPS and across rate changes. Capture settings and image enhancement are unchanged. Verify heat and intermittent stripes on Adreno with both compatible and asynchronous RGBA capture.
+- Exercise the runtime selector from 25 through 60 FPS in 0.1 FPS increments, across rate changes and during a continuous 25–45–25 FPS sweep. Capture settings and image enhancement are unchanged. Verify heat and intermittent stripes on Adreno with both compatible and asynchronous RGBA capture.
 
 ## 0.9.68
 - Clear the frame interval history on capture discontinuities and estimate the source rate over 12 intervals. Keep the existing clock anchor across forward gaps.

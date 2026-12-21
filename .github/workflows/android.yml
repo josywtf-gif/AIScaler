@@ -102,7 +102,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Motion подстраивается под входные 25–59 FPS с целью 60 FPS на GLES 3. При исходных 60 FPS генерация пропускается. Ускорено восстановление после пауз. Захват и настройки качества сохранены. Нагрев и полосы на Adreno требуют проверки на устройстве."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Motion подстраивается под частоту игры от 25 до 60 FPS, включая дробные значения, с целью 60 FPS на GLES 3. При исходных 60 FPS генерация пропускается. Ускорено восстановление после пауз. Захват и настройки качества сохранены. Нагрев и полосы на Adreno требуют проверки на устройстве."
           fi
       - name: Retain latest 10 build releases
         if: github.ref == 'refs/heads/main'

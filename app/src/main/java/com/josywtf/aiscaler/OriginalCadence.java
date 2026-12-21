@@ -197,7 +197,10 @@ final class OriginalCadence {
     static long pairLimit(double period,long slot){return Math.min(AIFrameGen.MAX_PAIR,Math.max(slot*2,(long)(period*AIFrameGen.PAIR_GAP_FACTOR)));}
     static boolean doubleRate(double period,long slot){return doubleRate(period,slot,false);}
     static boolean doubleRate(double period,long slot,boolean active){
-        double ratio=period/slot;return active?ratio>=1.80&&ratio<=2.20:ratio>=1.97&&ratio<=2.03;
+        // One midpoint per pair cannot fill 60 slots if the source is slower
+        // than half rate. Allow for truncating two slots to whole nanoseconds.
+        double ratio=period/slot;
+        return active?ratio>=1.80&&ratio<=2.20:ratio>=1.994&&period<=2*slot+2;
     }
     static void select(long[] stamps,int current,int frames,long target,long slot,long lastTime,Choice out){
         select(stamps,current,frames,target,slot,lastTime,AIFrameGen.MAX_PAIR,out);
