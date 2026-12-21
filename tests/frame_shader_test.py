@@ -15,11 +15,11 @@ display=fn(egl,"eglGetDisplay",P,P)(None)
 major=I(); minor=I()
 assert display and fn(egl,"eglInitialize",U,P,C.POINTER(I),C.POINTER(I))(display,C.byref(major),C.byref(minor))
 assert fn(egl,"eglBindAPI",U,U)(0x30A0)
-attrs=(I*13)(0x3033,1,0x3040,4,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3038)
+attrs=(I*13)(0x3033,1,0x3040,0x40,0x3024,8,0x3023,8,0x3022,8,0x3021,8,0x3038)
 config=P(); count=I()
 assert fn(egl,"eglChooseConfig",U,P,C.POINTER(I),C.POINTER(P),I,C.POINTER(I))(display,attrs,C.byref(config),1,C.byref(count)) and count.value
 surface=fn(egl,"eglCreatePbufferSurface",P,P,P,C.POINTER(I))(display,config,(I*5)(0x3057,128,0x3056,96,0x3038))
-context=fn(egl,"eglCreateContext",P,P,P,P,C.POINTER(I))(display,config,None,(I*3)(0x3098,2,0x3038))
+context=fn(egl,"eglCreateContext",P,P,P,P,C.POINTER(I))(display,config,None,(I*3)(0x3098,3,0x3038))
 assert surface and context and fn(egl,"eglMakeCurrent",U,P,P,P,P)(display,surface,surface,context)
 def g(name,ret,*args): return fn(gl,"gl"+name,ret,*args)
 def shader(kind,source):
@@ -32,9 +32,10 @@ def shader(kind,source):
         buf=C.create_string_buffer(8192);g("GetShaderInfoLog",None,U,I,C.POINTER(I),P)(sid,len(buf),None,buf);raise AssertionError(buf.value.decode())
     return sid
 vertex=shader(0x8B31,"attribute vec2 pos; varying vec2 vUV; void main(){gl_Position=vec4(pos,0.,1.);vUV=pos*.5+.5;}")
+vertex300=shader(0x8B31,"#version 300 es\nin vec2 pos;out highp vec2 vUV;void main(){gl_Position=vec4(pos,0.,1.);vUV=pos*.5+.5;}")
 def program(source):
     pid=g("CreateProgram",U)();frag=shader(0x8B30,source)
-    attach=g("AttachShader",None,U,U);attach(pid,vertex);attach(pid,frag)
+    attach=g("AttachShader",None,U,U);attach(pid,vertex300 if source.startswith('#version 300 es') else vertex);attach(pid,frag)
     g("BindAttribLocation",None,U,U,C.c_char_p)(pid,0,b"pos");g("LinkProgram",None,U)(pid)
     ok=I();g("GetProgramiv",None,U,U,C.POINTER(I))(pid,0x8B82,C.byref(ok))
     if not ok.value:
@@ -77,7 +78,10 @@ def read(t,w,h):
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,t,0)
     buf=(C.c_ubyte*(w*h*4))();g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,buf);return bytes(buf)
 path=pathlib.Path(sys.argv[1])
-programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")}
+# The phone runs ES3; test the actual explicit-LOD variants, not legacy GLSL.
+names=("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")
+legacy={name:program((path/(name+".frag")).read_text()) for name in names}
+programs={name:program((path/(name+"_ES3.frag")).read_text()) if name!="SIMPLE_SYNTH" else legacy[name] for name in names}
 # Production Global Motion path: one displacement per pair for every output phase.
 # Exercise the simple Blend path at the odd capture width used by the device.
 odd_w,odd_h=1303,17

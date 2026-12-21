@@ -3,6 +3,14 @@ package com.josywtf.aiscaler;
 /** Pair-only GPU frame interpolation. Spatial quality remains in AIQuality. */
 final class AIFrameGen {
     private AIFrameGen(){}
+    // Motion uses non-uniform search loops. On ES3 explicitly sample the only
+    // allocated mip level instead of relying on implicit screen derivatives.
+    static String explicitLod(String source){
+        return "#version 300 es\n#define fgSample(s,p) textureLod(s,p,0.0)\n"+
+            source.replace("varying vec2 vUV;","in highp vec2 vUV;out highp vec4 fgColor;")
+                .replace("texture2D(","fgSample(").replace("gl_FragColor","fgColor");
+    }
+    static String motionShader(String source,boolean es3){return es3?explicitLod(source):source;}
     static final int RING=5,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=12;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
