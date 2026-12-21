@@ -235,7 +235,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         presentationTarget=target;
                     }else redraws++;
                     // VSync controls presentation, source timing only bounds the phase.
-                    boolean nativeRate=OriginalCadence.originalsOnly(sourcePeriod,slotInterval,intervalCount,hot);
+                    boolean missedDeadline=scheduled&&!simple&&System.nanoTime()-tick>=slotInterval;
+                    boolean nativeRate=missedDeadline||OriginalCadence.originalsOnly(sourcePeriod,slotInterval,intervalCount,hot);
                     long maxPair=OriginalCadence.pairLimit(sourcePeriod,slotInterval,false);
                     shownPhase=interpolation.select(target,slotInterval,scheduled,maxPair,false,nativeRate);
                     if(scheduled){

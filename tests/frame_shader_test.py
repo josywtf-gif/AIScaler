@@ -113,6 +113,11 @@ for t,expected in [(0.,a),(1.,b)]:
     assert err(synth(fwd,bwd,t),expected)<.1,"endpoint mismatch"
 mid=synth(fwd,bwd,.5);assert err(mid,truth)<baseline*.70,("known flow midpoint",err(mid,truth),baseline)
 one=synth(fwd,constant_flow(-2,0),.5);assert err(one,truth)<baseline*.85,("independent forward direction",err(one,truth),baseline)
+# Weak, inconsistent vectors over a moving texture must use the same
+# unwarped original at the midpoint, even where individual colours agree.
+weak_mid=synth(constant_flow(2,48),constant_flow(-1,48),.5)
+assert max(abs(weak_mid[i]-b[i]) for i in region)<=1,"weak motion warped a texture"
+assert all(weak_mid[i+3]>>5==3 for i in region),"weak motion diagnostic"
 # A low-contrast textured translation can have almost identical unwarped
 # output pixels; anchored matching must still move the visible structure.
 low_a=image(0,.3);low_b=image(8,.3);low_truth=image(4,.3)

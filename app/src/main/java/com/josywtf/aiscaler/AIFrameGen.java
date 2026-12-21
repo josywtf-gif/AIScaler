@@ -53,17 +53,17 @@ final class AIFrameGen {
     // improve its own matching cost before adopting it.
     static final String CAMERA=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform vec2 uStep;"+FLOW_COMMON+
         "float cost(vec2 d){float total=0.;for(int j=0;j<5;j++)for(int i=0;i<5;i++){vec2 p=(vec2(float(i),float(j))+1.)/6.;vec2 q=p+d*uStep;float e=abs(texture2D(a,p).r-texture2D(b,q).r);total+=min(e,.12)+.12*(1.-inside(q));}return total/25.;}"+
-        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;for(int level=0;level<5;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:(level==3?2.:1.)));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 d=clamp(c+vec2(float(i),float(j))*k,vec2(-FG_RANGE),vec2(FG_RANGE));float e=cost(d)+.0001*length(d);if(e<v){best=d;v=e;}}}gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
+        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;for(int level=0;level<5;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:(level==3?2.:1.)));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){if(i==0&&j==0)continue;vec2 d=clamp(c+vec2(float(i),float(j))*k,vec2(-FG_RANGE),vec2(FG_RANGE));float e=cost(d)+.0001*length(d);if(e<v){best=d;v=e;}}}gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
     private static final String LUMA_MATCH=
         "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;float x=texture2D(a,p).r,y=texture2D(b,z).r;return abs(x-y)*shadowScale(max(x,y))+.18*(1.-inside(z));}"+
         "float cost(vec2 d){vec2 s=uPatch;return .28*e(vUV,d)+.12*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d))+.06*(e(vUV+s,d)+e(vUV-s,d)+e(vUV+vec2(s.x,-s.y),d)+e(vUV+vec2(-s.x,s.y),d));}"+
         "float score(vec2 d){return cost(d)+.00012*length(d);}"+
-        "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=score(d);if(c<v){v=c;best=d;}}";
+        "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));if(all(equal(d,best)))return;float c=score(d);if(c<v){v=c;best=d;}}";
     static final String MOTION=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;"+
         "candidate(decode(texture2D(camera,vec2(.5)).rgb),best,v);"+
-        "if(zero>FG_COARSE_STATIC){for(int level=0;level<4;level++){if(v<.004&&v<zero*.20)break;float k=level==0?16.:(level==1?8.:(level==2?4.:2.));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(c+vec2(float(i),float(j))*k,best,v);"+
-        "if(level==0){for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)candidate(vec2(float(i),float(j))*8.,best,v);}}}"+
+        "if(zero>FG_COARSE_STATIC){for(int level=0;level<4;level++){if(v<.004&&v<zero*.20)break;float k=level==0?16.:(level==1?8.:(level==2?4.:2.));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if(i!=0||j!=0)candidate(c+vec2(float(i),float(j))*k,best,v);"+
+        "if(level==0){for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if(i!=0||j!=0)candidate(vec2(float(i),float(j))*8.,best,v);}}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Check the camera and local coarse seed. REFINE still tests adjacent blocks.
     // Maximum luma fetches per block: 20*18 + 3 + 80*3 = 603 versus 34*18 = 612.
@@ -77,17 +77,27 @@ final class AIFrameGen {
         "if(v>=.003||v>=zero*.18){vec2 pan=best;float p=v;"+
         "vec2 px=vUV+vec2(uPatch.x,0.),py=vUV+vec2(0.,uPatch.y);vec3 ref=vec3(texture2D(a,vUV).r,texture2D(a,px).r,texture2D(a,py).r);"+
         "for(int j=1;j<=40;j++){if(p<.001&&p<v)break;for(int i=0;i<2;i++){vec2 d=vec2(float(j)*(i==0?.25:-.25),0.);vec2 off=d*uStep;"+
-        "vec3 test=vec3(texture2D(b,vUV+off).r,texture2D(b,px+off).r,texture2D(b,py+off).r);"+
+        // The other two errors are nonnegative. Reject a pan as soon as its
+        // centre alone exceeds the best three-sample error.
+        "float centre=texture2D(b,vUV+off).r;if(abs(ref.x-centre)>3.*p)continue;"+
+        "vec3 test=vec3(centre,texture2D(b,px+off).r,texture2D(b,py+off).r);"+
         "float err=dot(abs(ref-test),vec3(1./3.))+.00012*abs(d.x);if(err<p){pan=d;p=err;}}}"+
         "if(p<v){float full=score(pan);if(full<v*.95){best=pan;v=full;}}}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
     // a camera or foreground vector cannot spill into a block by averaging.
     static final String REFINE=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed;uniform vec2 uStep,uPixel,uSeedStep;"+FLOW_COMMON+
-        "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;vec3 c=abs(x-y);return dot(c,vec3(.25,.5,.25))*shadowScale(max(peakRGB(x),peakRGB(y)))+.18*(1.-inside(z));}"+
-        "float cost(vec2 d){vec2 s=uPixel*3.;return .32*e(vUV,d)+.17*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
-        "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
-        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;vec2 seedD=decode(texture2D(seed,vUV).rgb);"+
+        // Cache the five reference colours once per block across all offsets.
+        "vec3 centre,left,right,top,bottom;"+
+        "float e(vec3 x,vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 y=texture2D(b,z).rgb;vec3 c=abs(x-y);return dot(c,vec3(.25,.5,.25))*shadowScale(max(peakRGB(x),peakRGB(y)))+.18*(1.-inside(z));}"+
+        "float cost(vec2 d){vec2 s=uPixel*3.;return .32*e(centre,vUV,d)+.17*("+
+        "e(right,vUV+vec2(s.x,0.),d)+e(left,vUV-vec2(s.x,0.),d)+"+
+        "e(top,vUV+vec2(0.,s.y),d)+e(bottom,vUV-vec2(0.,s.y),d));}"+
+        "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));if(all(equal(d,best)))return;float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
+        "void main(){vec2 s=uPixel*3.;centre=texture2D(a,vUV).rgb;"+
+        "right=texture2D(a,vUV+vec2(s.x,0.)).rgb;left=texture2D(a,vUV-vec2(s.x,0.)).rgb;"+
+        "top=texture2D(a,vUV+vec2(0.,s.y)).rgb;bottom=texture2D(a,vUV-vec2(0.,s.y)).rgb;"+
+        "vec2 best=vec2(0.);float zero=cost(best),v=zero;vec2 seedD=decode(texture2D(seed,vUV).rgb);"+
         "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),1.);return;}candidate(seedD,best,v);"+
         "if(v>FG_REFINE_STATIC){candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
         "for(int level=0;level<2;level++){if(v<.003&&v<zero*.18)break;float k=level==0?.5:.25;vec2 c=best;candidate(c+vec2(k,0.),best,v);candidate(c-vec2(k,0.),best,v);candidate(c+vec2(0.,k),best,v);candidate(c-vec2(0.,k),best,v);}}"+
@@ -114,6 +124,11 @@ final class AIFrameGen {
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
         "f=field(forwardFlow,pa);g=field(backwardFlow,pb);"+
         "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
+        // Neither direction can contribute a warp. Use the same fallback
+        // phase throughout the rejected region and preserve diagnostic reason 3.
+        "float rawConfidence=max(f.b,g.b);if(rawConfidence<FG_CONF_LOW){"+
+        "float weakMeta=(96.+8.*floor(rawConfidence*3.+.5))/255.;"+
+        "gl_FragColor=vec4(mix(baseA,baseB,smoothstep(.20,.50,t)),weakMeta);return;}"+
         "vec3 rev=field(backwardFlow,matchB),fwd=field(forwardFlow,matchA);"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
         "float ea=diff(ca,texture2D(b,matchB).rgb),eb=diff(cb,texture2D(a,matchA).rgb);"+
@@ -164,7 +179,7 @@ final class AIFrameGen {
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
         "float reason=7.;if(weight>=.5){reason=wa>=.5&&wb>=.5?0.:(wa>=wb?1.:2.);}"+
-        "else if(max(f.b,g.b)<FG_CONF_LOW)reason=3.;else if(max(ga,gb)<.35)reason=4.;"+
+        "else if(max(ga,gb)<.35)reason=4.;"+
         "else if(max(photo(ea),photo(eb))<.35)reason=5.;else if(max(evA,evB)<.35||max(length(df),length(dg))<.10)reason=6.;"+
         "float meta=(reason*32.+floor(clamp(confidence,0.,1.)*3.+.5)*8.+floor(clamp(weight,0.,1.)*7.+.5))/255.;"+
         "gl_FragColor=vec4(mix(base,warped,weight),meta);}";
