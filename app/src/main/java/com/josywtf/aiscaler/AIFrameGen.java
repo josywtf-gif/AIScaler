@@ -130,8 +130,9 @@ final class AIFrameGen {
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
-        "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*smoothstep(.10,.35,length(df));"+
-        "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*smoothstep(.10,.35,length(dg));"+
+        "float moveA=smoothstep(.10,.35,length(df)),moveB=smoothstep(.10,.35,length(dg));"+
+        "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*moveA;"+
+        "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*moveB;"+
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
         "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
@@ -144,9 +145,9 @@ final class AIFrameGen {
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
         // Discarded vectors cannot select different fallback phases on adjacent blocks.
         "float confidence=max(confA,confB),speed=max(length(df)*smoothstep(0.,FG_CONF_LOW,confA),length(dg)*smoothstep(0.,FG_CONF_LOW,confB));"+
-        // Keep the ordinary blend around occlusions unless both fields lack a fit
-        // or both searches clipped. A lone rejected vector cannot pick a side.
-        "float missing=1.-smoothstep(.015,.08,max(f.b,g.b));"+
+        // The unwarped blend needs motion on both sides and at least one good fit.
+        // Keep independent one-sided warps above. A stationary fit alone cannot shift the blend.
+        "float missing=1.-smoothstep(FG_CONF_LOW,FG_CONF_HIGH,min(max(f.b,g.b),min(moveA,moveB)));"+
         "float fast=max(smoothstep(4.,10.,speed),max(missing,1.-max(limitA,limitB)));"+
         // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
         "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+

@@ -41,7 +41,8 @@ final class LiteInterpolator {
     private final byte[] prevLuma=new byte[PW*PH];private long probeSerial,prevSerial=-1,nextProbeNs,probeCpuMax;
     private final long[] probeAt=new long[3],probeA=new long[3],probeB=new long[3];
     private long shownRawA,shownRawB,bandA,bandB;
-    private int bandRow=-1,bandScore,bandDeltaA,bandDeltaB,bandDeltaFg,bandPhase;
+    private static final int BAND_WIDTH=8;
+    private int probeOverruns,bandColumn,bandRow=-1,bandScore,bandDeltaA,bandDeltaB,bandDeltaFg,bandPhase;
     private long probeSampleAt;private int probeWorstReject,probeWorstPhase;
     private int probeSamples,probePairs,probeUnique,probeDrops,probeGenerated,probeNear,probeMoving,probeWarped,probeConfidence,probeWeight,probeStepCount;
     private final int[] probeReasons=new int[8];private double prevStep=-1,probeStepError;
@@ -58,25 +59,28 @@ final class LiteInterpolator {
     }
     private void consumeProbe(java.nio.ByteBuffer data,int i){
         int warpedBefore=probeWarped,changedPixels=0,total=0,da=0,db=0,moving=0,movingA=0,movingB=0;boolean adjacent=prevSerial+1==probeId[i]&&prevSerial>=0;
-        // Compare the same horizontal boundary in the two originals and synthesis.
-        // Probe rows arrive bottom-up. Keep only the strongest boundary per report.
-        int rowA=0,rowB=0,rowFg=0,prevA=0,prevB=0,prevFg=0;
+        // Compare corresponding local edges before averaging. Opposite changes
+        // in adjacent columns must not cancel. Probe rows arrive bottom-up.
+        int dA=0,dB=0,dFg=0;
         for(int p=0;p<PW*PH;p++){
             int y=data.get(p*4)&255,meta=data.get(p*4+1)&255,a=data.get(p*4+2)&255,b=data.get(p*4+3)&255;
             int x=Math.abs(y-a),z=Math.abs(y-b);
-            rowA+=a;rowB+=b;rowFg+=y;
-            if((p+1)%PW==0){
-                int row=p/PW;
-                if(row>0&&probeSynth[i]){
-                    int dA=prevA-rowA,dB=prevB-rowB,dFg=prevFg-rowFg;
-                    int score=Math.max(Math.abs(dFg),Math.max(Math.abs(dA),Math.abs(dB)));
+            if(p>=PW&&probeSynth[i]){
+                int above=(p-PW)*4;
+                dA+=Math.abs(a-(data.get(above+2)&255));
+                dB+=Math.abs(b-(data.get(above+3)&255));
+                dFg+=Math.abs(y-(data.get(above)&255));
+                if((p+1)%BAND_WIDTH==0){
+                    // Prefer a boundary amplified by motion over a strong edge already in both inputs.
+                    int input=Math.max(dA,dB);
+                    int score=Math.max(0,dFg-input)*(255*BAND_WIDTH+1)+Math.max(input,dFg);
                     if(bandRow<0||score>bandScore){
-                        bandScore=score;bandRow=PH-row;bandPhase=Math.round(probePhase[i]*1000);
-                        bandA=probeA[i];bandB=probeB[i];
-                        bandDeltaA=dA/PW;bandDeltaB=dB/PW;bandDeltaFg=dFg/PW;
+                        bandScore=score;bandRow=PH-p/PW;bandColumn=p%PW+1-BAND_WIDTH;
+                        bandPhase=Math.round(probePhase[i]*1000);bandA=probeA[i];bandB=probeB[i];
+                        bandDeltaA=dA/BAND_WIDTH;bandDeltaB=dB/BAND_WIDTH;bandDeltaFg=dFg/BAND_WIDTH;
                     }
+                    dA=dB=dFg=0;
                 }
-                prevA=rowA;prevB=rowB;prevFg=rowFg;rowA=rowB=rowFg=0;
             }
             if(adjacent){int d=Math.abs(y-(prevLuma[p]&255));total+=d;if(d>=3)changedPixels++;}
             prevLuma[p]=(byte)y;
@@ -142,13 +146,17 @@ final class LiteInterpolator {
         }catch(RuntimeException|LinkageError failure){probeFailed=true;probeDrops++;GLES20.glGetError();}
         finally{android.opengl.GLES30.glBindBuffer(android.opengl.GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             long cost=System.nanoTime()-started;probeCpuMax=Math.max(probeCpuMax,cost);
-            if(cost>2_000_000L)probeFailed=true;
+            // A cold first readback can exceed budget. Retry once in a later idle slot.
+            if(cost>2_000_000L&&!probeFailed){
+                if(++probeOverruns>=2)probeFailed=true;
+                else nextProbeNs=started+2_000_000_000L;
+            }
         }
     }
     String takeContentStats(long elapsed,int displaySlots){
         String s=" content_probe="+(probeFailed?"unavailable":probeProgram==null?"inactive":"async")
-            + " probe_cpu_max_us="+probeCpuMax/1000+" probe_sample_age_ms="+(probeSampleAt==0?-1:(System.nanoTime()-probeSampleAt)/1_000_000L)+" probe_reject_max_permille="+probeWorstReject+" probe_phase_permille="+probeWorstPhase
-            +(bandRow<0?" band_row=-1":" band_row="+bandRow+" band_rows="+PH+" band_dy_a="+bandDeltaA+" band_dy_b="+bandDeltaB+" band_dy_fg="+bandDeltaFg
+            + " probe_overruns="+probeOverruns+" probe_cpu_max_us="+probeCpuMax/1000+" probe_sample_age_ms="+(probeSampleAt==0?-1:(System.nanoTime()-probeSampleAt)/1_000_000L)+" probe_reject_max_permille="+probeWorstReject+" probe_phase_permille="+probeWorstPhase
+            +(bandRow<0?" band_row=-1":" band_row="+bandRow+" band_rows="+PH+" band_x="+bandColumn+" band_width="+BAND_WIDTH+" band_cols="+PW+" band_dy_a="+bandDeltaA+" band_dy_b="+bandDeltaB+" band_dy_fg="+bandDeltaFg
                     +" band_a_pts_us="+bandA/1000+" band_b_pts_us="+bandB/1000+" band_phase_permille="+bandPhase)
             +" content_samples="+probeSamples+" content_adjacent_pairs="+probePairs+" content_probe_drops="+probeDrops
             +" unique_output_fps_est="+(probePairs==0?-1:Math.round(probeUnique*(displaySlots*1000f/Math.max(1,elapsed))/probePairs))
@@ -295,6 +303,7 @@ final class LiteInterpolator {
     }
     private boolean samePixels(int a,int b){return FrameIdentity.same(stamps,equalPrevious,stamps[a],stamps[b]);}
     boolean staticPair(){return !heldSelection&&selectedA!=selectedB&&samePixels(selectedA,selectedB);}
+    int ringFrames(){return frames;}
     long oldestTimestamp(){return stamps[(current-frames+1+N)%N];}
     float select(long timestamp,long slot,boolean scheduled,long maxPair,boolean locked,boolean nativeRate){
         pollIdentity();if(frames==0)throw new IllegalStateException("No captured frames");

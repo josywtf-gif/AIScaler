@@ -61,6 +61,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private void observeInterval(long delta){if(delta<AIFrameGen.RATE_MIN_INTERVAL||delta>AIFrameGen.RATE_MAX_INTERVAL){clearIntervals();return;}if(intervalCount==sourceIntervals.length)intervalSum-=sourceIntervals[intervalIndex];else intervalCount++;sourceIntervals[intervalIndex]=delta;intervalSum+=delta;intervalIndex=(intervalIndex+1)%sourceIntervals.length;sourcePeriod=intervalSum/(double)intervalCount;}
     private long maxSynthesisSubmit,maxOutputSubmit,maxFlowSubmit,maxPrepSubmit;
     private int slowEvents;
+    private long latestSourceGap;
     private volatile SessionLog log;private int displaySlots,gaps,skipped,redraws,probes,sourceWins,lateSlots,historyResets,repeatSlots,originalSlots;private long maxGap,maxCapture,maxMotion,maxDraw,maxCrop,lastDraw,maxOutputGap,lastOutput,pairGap=AIFrameGen.DEFAULT_PERIOD,maxPulseDelay;
     void sessionLog(SessionLog value){log=value;}
     private void event(String message){SessionLog v=log;if(v!=null)v.event(message);}
@@ -243,6 +244,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                                 " generated="+interpolation.shownGenerated()+" held="+interpolation.holding()+
                                 " phase_permille="+Math.round(shownPhase*1000)+" pair_us="+interpolation.pairGap()/1000+
                                 " shown_a_pts_us="+interpolation.shownAUs()+" shown_b_pts_us="+interpolation.shownBUs()+
+                                " fresh="+fresh+" source_gap_us="+latestSourceGap/1000+
+                                " ring_frames="+interpolation.ringFrames()+" ring_span_us="+(logicalTimestamp-interpolation.oldestTimestamp())/1000+
+                                " capture_ready="+(rgbaCapture!=null&&rgbaCapture.captureReady())+
                                 " latest_source_pts_us="+lastTimestamp/1000+" latest_capture_age_us="+(submitted-captureArrival)/1000);
                         }
                     }
@@ -315,7 +319,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(ts==Long.MIN_VALUE||ts==lastTimestamp)return false;
         long old=lastTimestamp;if(!first)event("source transform="+java.util.Arrays.toString(matrix));
         lastTimestamp=ts;sourceId++;count++;captureArrival=rgbaInput?rgbaCapture.captureArrival():now;if(captureArrival<=0||captureArrival>System.nanoTime())captureArrival=now;maxCaptureToRender=Math.max(maxCaptureToRender,Math.max(0,System.nanoTime()-captureArrival));
-        if(first){long delta=ts-old;maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;
+        latestSourceGap=first?ts-old:0;
+        if(first){long delta=latestSourceGap;maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;
             if(log!=null&&delta>AIFrameGen.MAX_PAIR)event((resumeWindow?"resume_gap":"source_gap")+" gap_us="+delta/1000+" pts_us="+ts/1000+" age_us="+(System.nanoTime()-captureArrival)/1000);
             if(delta<=0||delta>AIFrameGen.HISTORY_MIN_GAP){clearIntervals();if(delta<=0)timeAnchor=0;if(interpolation!=null){interpolation.reset();historyResets++;event("history reset capture_gap_ns="+delta);}clockDue=0;submittedTimestamp=Long.MIN_VALUE;submittedId=-1;recovering=true;sourceTimeline.reset();}
             else{observeInterval(delta);if(delta>=6_000_000L){double weight=(delta>period*1.5||delta<period*.65)?.055:.18;period=period*(1.-weight)+delta*weight;}}

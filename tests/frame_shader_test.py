@@ -142,6 +142,11 @@ assert err(untrusted,light)<1.,"untrusted high-contrast fallback"
 medium_a=bytes((80,80,80,255))*w*h;medium_b=bytes((145,145,145,255))*w*h
 ta,tb=texture(w,h,medium_a),texture(w,h,medium_b)
 assert err(synth(constant_flow(0,0),constant_flow(0,0),.5),medium_b)<1.,"moderate contrast failed-motion fallback"
+# Nonzero vectors below the confidence threshold must not create a band at any phase.
+weak=texture(4,4,b"".join(bytes((136,128,c,255))*4 for c in (0,32,32,0)))
+for phase in (.25,.4,.5,.75):
+    weak_result=synth(weak,weak,phase)
+    assert max(weak_result[0::4])-min(weak_result[0::4])<=1,("weak-flow band",phase)
 # Color corruption must not be manufactured from a rejected motion pair.
 # Equal-luma-ish saturated colors exercise RGB rather than a luminance-only gate.
 red=bytes((240,25,25,255))*w*h;green=bytes((25,95,25,255))*w*h
@@ -188,7 +193,8 @@ def pipeline(a,b):
     global ta,tb
     ta,tb=texture(w,h,a),texture(w,h,b)
     la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h));lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
-    pa=draw(programs["PYRAMID_FAST"],pw,ph,{"image":la},step);pb=draw(programs["PYRAMID_FAST"],pw,ph,{"image":lb},step)
+    pyramid=programs["PYRAMID_FAST" if lw==4*pw and lh==4*ph else "PYRAMID"]
+    pa=draw(pyramid,pw,ph,{"image":la},step);pb=draw(pyramid,pw,ph,{"image":lb},step)
     return synth(flow(ta,tb,la,lb,pa,pb),flow(tb,ta,lb,la,pb,pa),.5,(fw,fh))
 for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional camera"),(scene(0,0),scene(8,-6),scene(4,-3),"camera and moving object")]:
     result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)
@@ -370,3 +376,15 @@ if version and version.startswith(b"OpenGL ES 3"):
     assert rgb[0::4]==rgb[1::4]==rgb[2::4],"colored pixels in grayscale synthesis"
     assert min(rgb[0::4])>=9 and max(rgb[0::4])<=102,"unexpected brightness in synthesis"
     print("1303x600 padded RGBA upload and motion synthesis passed")
+
+    # A faint horizontal boundary must not split rejected blocks into different phases.
+    flat=bytes((95,95,95,255))*w*h
+    for outside,inside in [((122,122,122),(119,119,119)),((116,116,116),(113,113,113)),((203,95,95),(191,95,95))]:
+        rows=[bytes((*color,255))*w for color in (outside,inside)]
+        striped=b"".join(rows[1] if h//3<=y<2*h//3 else rows[0] for y in range(h))
+        result=pipeline(flat,striped)
+        for channel in range(3):
+            values=result[channel::4]
+            span=max(values)-min(values)
+            assert span<=abs(outside[channel]-inside[channel])+1,("amplified band",outside,channel,span)
+        print("Rejected motion, red channel range",min(result[0::4]),max(result[0::4]))
