@@ -35,11 +35,13 @@ final class LiteInterpolator {
     private static final String PROBE="precision highp float;varying vec2 vUV;uniform highp sampler2D image,a,b;uniform float generated;uniform vec2 sourceSize;"+
         "float y(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}"+
         "void main(){vec2 uv=(floor(vUV*sourceSize)+.5)/sourceSize;vec4 c=texture2D(image,uv);float l=y(c.rgb);"+
-        "gl_FragColor=vec4(l,c.a*generated,abs(l-y(texture2D(a,uv).rgb))*generated,abs(l-y(texture2D(b,uv).rgb))*generated);}";
+        "gl_FragColor=vec4(l,c.a*generated,y(texture2D(a,uv).rgb),y(texture2D(b,uv).rgb));}";
     private final int[] probePbo=new int[3],probeTex=new int[1],probeFbo=new int[1];
     private final long[] probeFence=new long[3],probeId=new long[3];private final boolean[] probeSynth=new boolean[3];private final float[] probePhase=new float[3];
     private final byte[] prevLuma=new byte[PW*PH];private long probeSerial,prevSerial=-1,nextProbeNs,probeCpuMax;
-    private final long[] probeAt=new long[3];
+    private final long[] probeAt=new long[3],probeA=new long[3],probeB=new long[3];
+    private long shownRawA,shownRawB,bandA,bandB;
+    private int bandRow=-1,bandScore,bandDeltaA,bandDeltaB,bandDeltaFg,bandPhase;
     private long probeSampleAt;private int probeWorstReject,probeWorstPhase;
     private int probeSamples,probePairs,probeUnique,probeDrops,probeGenerated,probeNear,probeMoving,probeWarped,probeConfidence,probeWeight,probeStepCount;
     private final int[] probeReasons=new int[8];private double prevStep=-1,probeStepError;
@@ -56,8 +58,26 @@ final class LiteInterpolator {
     }
     private void consumeProbe(java.nio.ByteBuffer data,int i){
         int warpedBefore=probeWarped,changedPixels=0,total=0,da=0,db=0,moving=0,movingA=0,movingB=0;boolean adjacent=prevSerial+1==probeId[i]&&prevSerial>=0;
+        // Compare the same horizontal boundary in the two originals and synthesis.
+        // Probe rows arrive bottom-up. Keep only the strongest boundary per report.
+        int rowA=0,rowB=0,rowFg=0,prevA=0,prevB=0,prevFg=0;
         for(int p=0;p<PW*PH;p++){
-            int y=data.get(p*4)&255,meta=data.get(p*4+1)&255,x=data.get(p*4+2)&255,z=data.get(p*4+3)&255;
+            int y=data.get(p*4)&255,meta=data.get(p*4+1)&255,a=data.get(p*4+2)&255,b=data.get(p*4+3)&255;
+            int x=Math.abs(y-a),z=Math.abs(y-b);
+            rowA+=a;rowB+=b;rowFg+=y;
+            if((p+1)%PW==0){
+                int row=p/PW;
+                if(row>0&&probeSynth[i]){
+                    int dA=prevA-rowA,dB=prevB-rowB,dFg=prevFg-rowFg;
+                    int score=Math.max(Math.abs(dFg),Math.max(Math.abs(dA),Math.abs(dB)));
+                    if(bandRow<0||score>bandScore){
+                        bandScore=score;bandRow=PH-row;bandPhase=Math.round(probePhase[i]*1000);
+                        bandA=probeA[i];bandB=probeB[i];
+                        bandDeltaA=dA/PW;bandDeltaB=dB/PW;bandDeltaFg=dFg/PW;
+                    }
+                }
+                prevA=rowA;prevB=rowB;prevFg=rowFg;rowA=rowB=rowFg=0;
+            }
             if(adjacent){int d=Math.abs(y-(prevLuma[p]&255));total+=d;if(d>=3)changedPixels++;}
             prevLuma[p]=(byte)y;
             if(probeSynth[i]){da+=x;db+=z;if(x+z>=6){moving++;movingA+=x;movingB+=z;probeMoving++;probeConfidence+=(meta>>3)&3;probeWeight+=meta&7;probeReasons[meta>>5]++;if((meta&7)>=4)probeWarped++;}}
@@ -113,7 +133,7 @@ final class LiteInterpolator {
             bind(probeProgram,"a",1,generated?textures[selectedA]:shownTexture);bind(probeProgram,"b",2,generated?textures[selectedB]:shownTexture);
             GLES20.glUniform2f(probeProgram.u("sourceSize"),w,h);
             GLES20.glUniform1f(probeProgram.u("generated"),generated?1f:0f);draw(probeProgram);
-            probeAt[i]=started;
+            probeAt[i]=started;probeA[i]=shownRawA;probeB[i]=shownRawB;
             android.opengl.GLES30.glBindBuffer(android.opengl.GLES30.GL_PIXEL_PACK_BUFFER,probePbo[i]);
             android.opengl.GLES30.glReadPixels(0,0,PW,PH,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,0);
             probeId[i]=probeSerial;probeSynth[i]=generated;probePhase[i]=phase;probeFence[i]=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -128,6 +148,8 @@ final class LiteInterpolator {
     String takeContentStats(long elapsed,int displaySlots){
         String s=" content_probe="+(probeFailed?"unavailable":probeProgram==null?"inactive":"async")
             + " probe_cpu_max_us="+probeCpuMax/1000+" probe_sample_age_ms="+(probeSampleAt==0?-1:(System.nanoTime()-probeSampleAt)/1_000_000L)+" probe_reject_max_permille="+probeWorstReject+" probe_phase_permille="+probeWorstPhase
+            +(bandRow<0?" band_row=-1":" band_row="+bandRow+" band_rows="+PH+" band_dy_a="+bandDeltaA+" band_dy_b="+bandDeltaB+" band_dy_fg="+bandDeltaFg
+                    +" band_a_pts_us="+bandA/1000+" band_b_pts_us="+bandB/1000+" band_phase_permille="+bandPhase)
             +" content_samples="+probeSamples+" content_adjacent_pairs="+probePairs+" content_probe_drops="+probeDrops
             +" unique_output_fps_est="+(probePairs==0?-1:Math.round(probeUnique*(displaySlots*1000f/Math.max(1,elapsed))/probePairs))
             +" content_changed_permille="+(probePairs==0?-1:probeUnique*1000/probePairs)
@@ -142,7 +164,8 @@ final class LiteInterpolator {
             +" warp_both_pixels="+probeReasons[0]+" warp_forward_only_pixels="+probeReasons[1]+" warp_backward_only_pixels="+probeReasons[2]
             +" reject_flow_pixels="+probeReasons[3]+" reject_geometry_pixels="+probeReasons[4]+" reject_photo_pixels="+probeReasons[5]
             +" reject_evidence_pixels="+probeReasons[6]+" reject_visibility_pixels="+probeReasons[7];
-        probeCpuMax=probeSampleAt=0;probeWorstReject=probeWorstPhase=0;java.util.Arrays.fill(probeReasons,0);
+        probeCpuMax=0;bandRow=-1;bandScore=0;
+        probeSampleAt=0;probeWorstReject=probeWorstPhase=0;java.util.Arrays.fill(probeReasons,0);
         probeSamples=probePairs=probeUnique=probeDrops=probeGenerated=probeNear=probeMoving=probeWarped=probeConfidence=probeWeight=probeStepCount=0;probeStepError=0;probeMovingFrames=probeMovingNear=0;probePhaseError=0;return s;
     }
     private void releaseProbe(){
@@ -305,6 +328,8 @@ final class LiteInterpolator {
     boolean holding(){return heldSelection;}
     boolean sameOutput(){return sameOutput;}
     boolean shownGenerated(){return shownGenerated;}
+    long shownAUs(){return shownRawA/1000;}
+    long shownBUs(){return shownRawB/1000;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
     String takeSkipReasons(){String s=" fg_storage=isolated_rgba8 ring_copies="+ringCopies+" ring_texture_exchanges="+ringExchanges+" hold_texture_exchanges="+holdExchanges+" identity_status="+(simple?"disabled_blend":identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;ringCopies=ringExchanges=holdExchanges=identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(rawStamps[selectedB]-rawStamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
@@ -368,7 +393,11 @@ final class LiteInterpolator {
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         sameOutput=heldSelection||(!synthetic&&lastRenderedOriginal!=Long.MIN_VALUE&&FrameIdentity.same(stamps,equalPrevious,lastRenderedOriginal,stamps[selectedA]));
-        if(!heldSelection){shownGenerated=synthetic;lastRenderedOriginal=synthetic?Long.MIN_VALUE:stamps[selectedA];}
+        if(!heldSelection){
+            // A held frame can outlive its ring slots. Snapshot the actual inputs.
+            shownRawA=rawStamps[selectedA];shownRawB=synthetic?rawStamps[selectedB]:shownRawA;
+            shownGenerated=synthetic;lastRenderedOriginal=synthetic?Long.MIN_VALUE:stamps[selectedA];
+        }
         shownTexture=tex;
         return tex;
     }
