@@ -18,7 +18,7 @@ static thread_local EGLDisplay display=EGL_NO_DISPLAY;
 static thread_local EGLImageKHR images[IMPORTS]{};
 static thread_local jlong ids[IMPORTS]{};
 static thread_local unsigned cursor;
-static thread_local GLuint src,fb[2];
+static thread_local GLuint src,externalSrc,externalProgram,fb[2];
 static thread_local PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client;
 static thread_local PFNEGLCREATEIMAGEKHRPROC createImage;
 static thread_local PFNEGLDESTROYIMAGEKHRPROC destroyImage;
@@ -27,12 +27,38 @@ static thread_local PFNGLEGLIMAGETARGETTEXTURE2DOESPROC bindImage;
 extern "C" JNIEXPORT void JNICALL JNI(releaseImports)(JNIEnv*,jclass){
     if(display==EGL_NO_DISPLAY)return;
     if(eglGetCurrentDisplay()==display){
-        glDeleteFramebuffers(2,fb);glDeleteTextures(1,&src);
+        glDeleteFramebuffers(2,fb);glDeleteTextures(1,&src);glDeleteTextures(1,&externalSrc);if(externalProgram)glDeleteProgram(externalProgram);
     }
     for(auto& image:images)if(image!=EGL_NO_IMAGE_KHR){
         destroyImage(display,image);image=EGL_NO_IMAGE_KHR;
     }
-    src=fb[0]=fb[1]=0;display=EGL_NO_DISPLAY;
+    src=externalSrc=externalProgram=fb[0]=fb[1]=0;display=EGL_NO_DISPLAY;
+}
+static GLuint importShader(GLenum type,const char* text){
+    GLuint shader=glCreateShader(type);if(!shader)return 0;
+    glShaderSource(shader,1,&text,nullptr);glCompileShader(shader);GLint ok=0;
+    glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);if(!ok){glDeleteShader(shader);return 0;}
+    return shader;
+}
+static void initExternal(){
+    if(!ext(reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS)),"GL_OES_EGL_image_external_essl3"))return;
+    const char* vertex="#version 300 es\n"
+        "uniform bool flipY;out highp vec2 uv;void main(){"
+        "vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));"
+        "uv=vec2(p.x,flipY?1.-p.y:p.y);gl_Position=vec4(p*2.-1.,0.,1.);}";
+    const char* fragment="#version 300 es\n#extension GL_OES_EGL_image_external_essl3 : require\n"
+        "precision highp float;in highp vec2 uv;uniform highp samplerExternalOES image;out vec4 color;"
+        "void main(){color=texture(image,uv);}";
+    GLuint v=importShader(GL_VERTEX_SHADER,vertex),f=importShader(GL_FRAGMENT_SHADER,fragment);
+    if(v&&f){externalProgram=glCreateProgram();if(externalProgram){glAttachShader(externalProgram,v);glAttachShader(externalProgram,f);glLinkProgram(externalProgram);GLint ok=0;glGetProgramiv(externalProgram,GL_LINK_STATUS,&ok);if(!ok){glDeleteProgram(externalProgram);externalProgram=0;}}}
+    if(v)glDeleteShader(v);if(f)glDeleteShader(f);
+    if(externalProgram){
+        glGenTextures(1,&externalSrc);glBindTexture(GL_TEXTURE_EXTERNAL_OES,externalSrc);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES,0);
+    }
+    if(glGetError()!=GL_NO_ERROR){if(externalSrc)glDeleteTextures(1,&externalSrc);if(externalProgram)glDeleteProgram(externalProgram);externalSrc=externalProgram=0;while(glGetError()!=GL_NO_ERROR){}}
 }
 static bool initImports(){
     EGLDisplay d=eglGetCurrentDisplay();if(d==EGL_NO_DISPLAY)return false;
@@ -48,9 +74,9 @@ static bool initImports(){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D,0);
-    return src&&fb[0]&&fb[1]&&glGetError()==GL_NO_ERROR;
+    bool ok=src&&fb[0]&&fb[1]&&glGetError()==GL_NO_ERROR;if(ok)initExternal();return ok;
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong id,jint target,jint w,jint h,jboolean flip){
+extern "C" JNIEXPORT jint JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong id,jint target,jint w,jint h,jboolean flip){
     if(!object||target<=0||w<=0||h<=0)return JNI_FALSE;
     if(display==EGL_NO_DISPLAY&&!initImports())return JNI_FALSE;
     EGLImageKHR image=EGL_NO_IMAGE_KHR;
@@ -67,6 +93,24 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject
         if(images[cursor])destroyImage(display,images[cursor]);
         images[cursor]=image;ids[cursor]=id;cursor=(cursor+1)%IMPORTS;
     }
+    // Prefer hardware sampling of the producer EGLImage. The GPU-only blit
+    // remains a compatibility route; neither maps the buffer on CPU.
+    if(externalSrc&&externalProgram){
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,externalSrc);bindImage(GL_TEXTURE_EXTERNAL_OES,image);
+        bool externalOk=glGetError()==GL_NO_ERROR;
+        if(externalOk){
+            glBindFramebuffer(GL_FRAMEBUFFER,fb[1]);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,(GLuint)target,0);
+            externalOk=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+            if(externalOk){
+                glViewport(0,0,w,h);glDisable(GL_BLEND);glDisable(GL_DITHER);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+                glUseProgram(externalProgram);glUniform1i(glGetUniformLocation(externalProgram,"image"),0);glUniform1i(glGetUniformLocation(externalProgram,"flipY"),flip?1:0);
+                glDrawArrays(GL_TRIANGLES,0,3);externalOk=glGetError()==GL_NO_ERROR;glUseProgram(0);
+            }
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,0);
+        if(externalOk)return 2;
+        glFinish();glDeleteTextures(1,&externalSrc);glDeleteProgram(externalProgram);externalSrc=externalProgram=0;while(glGetError()!=GL_NO_ERROR){}
+    }
     // Rebind after every acquire fence. The blit keeps playout independent
     // of the producer queue; Image.close still waits for the upload fence.
     glBindTexture(GL_TEXTURE_2D,src);bindImage(GL_TEXTURE_2D,image);
@@ -79,7 +123,7 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject
     }
     glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);
     if(!ok){glFinish();while(glGetError()!=GL_NO_ERROR){}}
-    return ok?JNI_TRUE:JNI_FALSE;
+    return ok?1:0;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL JNI(uploadRgba)(JNIEnv* env,jclass,jobject pixels,
@@ -109,6 +153,10 @@ extern "C" JNIEXPORT jboolean JNICALL JNI(uploadRgba)(JNIEnv* env,jclass,jobject
         // context has no row-length override and GL reads from PBO offset 0.
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(texture));
+        glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
         glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
     }
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);

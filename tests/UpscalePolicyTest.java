@@ -2,7 +2,7 @@ package com.josywtf.aiscaler;
 public final class UpscalePolicyTest {
     public static void main(String[] args){
         if(UpscaleGeometry.SOURCE_RESOLUTION!=720)throw new AssertionError("720p short edge");
-        for(int[] geometry:new int[][]{{1280,720,1280,720},{1920,1080,1280,720},{2400,1080,1600,720},{1080,2400,720,1600},{720,1280,720,1280},{2510,1156,1563,720},{1156,2510,720,1563},{2560,1440,1280,720},{2000,2000,720,720},{4000,1000,2560,640}}){
+        for(int[] geometry:new int[][]{{1280,720,1280,720},{1920,1080,1280,720},{2400,1080,1600,720},{1080,2400,720,1600},{720,1280,720,1280},{2510,1156,1568,720},{1156,2510,720,1568},{2560,1440,1280,720},{2000,2000,720,720},{4000,1000,2560,640}}){
             int[] output=UpscaleGeometry.outputSize(geometry[0],geometry[1]);
             if(!java.util.Arrays.equals(output,new int[]{geometry[2],geometry[3]}))throw new AssertionError("aspect-preserving output "+java.util.Arrays.toString(output));
             int[] expected={geometry[2],geometry[3],240};
@@ -13,7 +13,7 @@ public final class UpscalePolicyTest {
             if(UpscaleGeometry.size(geometry[0],geometry[1],60)[2]!=72)throw new AssertionError("minimum DPI");
             if(UpscaleGeometry.size(geometry[0],geometry[1],500)[2]!=480)throw new AssertionError("maximum DPI");
         }
-        for(int[] geometry:new int[][]{{2510,1156,1303,600},{1156,2510,600,1303},{1920,1080,1067,600},{1080,1920,600,1067},{2400,1080,1333,600},{2000,2000,600,600},{4000,1000,2400,600}}){
+        for(int[] geometry:new int[][]{{2510,1156,1296,600},{1156,2510,600,1296},{1920,1080,1072,600},{1080,1920,600,1072},{2400,1080,1328,600},{2000,2000,600,600},{4000,1000,2400,600}}){
             int[] output=UpscaleGeometry.outputSize(geometry[0],geometry[1],600);
             if(!java.util.Arrays.equals(output,new int[]{geometry[2],geometry[3]}))throw new AssertionError("600p aspect-preserving geometry");
             if(!java.util.Arrays.equals(UpscaleGeometry.orient(output[0],output[1],geometry[0]<geometry[1]),new int[]{output[1],output[0]}))throw new AssertionError("600p rotation retains selected size");
@@ -23,7 +23,7 @@ public final class UpscalePolicyTest {
             if(UpscaleGeometry.normalize(invalid)!=720)throw new AssertionError("legacy resolution fallback");
         }
         if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(2510,1156,720),UpscaleGeometry.outputSize(2510,1156)))throw new AssertionError("default geometry retained");
-        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,600),new int[]{1067,600}))throw new AssertionError("600p fallback");
+        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,600),new int[]{1072,600}))throw new AssertionError("600p fallback");
         // Screenshot regressions: about 6% and 12% side bars, with the
         // equally scaled picture aligned to the top of the output.
         if(!ContentCropPolicy.centeredInset(new int[]{30,30,30,0},512,256))throw new AssertionError("narrow inset");

@@ -7,6 +7,7 @@ public final class FrameShaderDump {
             java.nio.file.Files.writeString(dir.resolve(name+".frag"),source);
             if(!name.equals("SIMPLE_SYNTH"))java.nio.file.Files.writeString(dir.resolve(name+"_ES3.frag"),AIFrameGen.motionShader(source,true));
         }
+        java.nio.file.Files.writeString(dir.resolve("RGBA_COPY_ES3.frag"),AIFrameGen.RGBA_COPY_ES3);
         java.nio.file.Files.writeString(dir.resolve("POST.frag"),"precision highp float;varying vec2 vUV;uniform sampler2D image;"+PostProcess.GLSL+"void main(){gl_FragColor=vec4(postGrade(texture2D(image,vUV).rgb),1.);}");
         java.nio.file.Files.writeString(dir.resolve("OUTPUT.frag"),AIQuality.OUTPUT.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("OUTPUT_BYPASS.frag"),AIQuality.OUTPUT_BYPASS.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));

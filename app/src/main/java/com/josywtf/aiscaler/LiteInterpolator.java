@@ -228,7 +228,7 @@ final class LiteInterpolator {
         try{
             String version=GLES20.glGetString(GLES20.GL_VERSION);
             boolean es3=version!=null&&version.startsWith("OpenGL ES 3");
-            copy=new Program(rgbaInput?RgbaCapture.sampler2D(COPY):COPY);if(!simple){luma=new Program(AIFrameGen.motionShader(AIFrameGen.LUMA,es3));pyramid=new Program(AIFrameGen.motionShader(lw==pw*4&&lh==ph*4?AIFrameGen.PYRAMID_FAST:AIFrameGen.PYRAMID,es3));camera=new Program(AIFrameGen.motionShader(AIFrameGen.CAMERA,es3));motion=new Program(AIFrameGen.motionShader(AIFrameGen.MOTION,es3));mid=new Program(AIFrameGen.motionShader(AIFrameGen.MID,es3));
+            copy=new Program(rgbaInput?(es3?AIFrameGen.RGBA_COPY_ES3:RgbaCapture.sampler2D(COPY)):COPY);if(!simple){luma=new Program(AIFrameGen.motionShader(AIFrameGen.LUMA,es3));pyramid=new Program(AIFrameGen.motionShader(lw==pw*4&&lh==ph*4?AIFrameGen.PYRAMID_FAST:AIFrameGen.PYRAMID,es3));camera=new Program(AIFrameGen.motionShader(AIFrameGen.CAMERA,es3));motion=new Program(AIFrameGen.motionShader(AIFrameGen.MOTION,es3));mid=new Program(AIFrameGen.motionShader(AIFrameGen.MID,es3));
             refine=new Program(AIFrameGen.motionShader(AIFrameGen.REFINE,es3));}synth=new Program(simple?AIFrameGen.SIMPLE_SYNTH:AIFrameGen.motionShader(AIFrameGen.SYNTH,es3));holdCopy=new Program(HOLD_COPY);
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){

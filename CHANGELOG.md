@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.85
+- Migrate existing capture selections once to the existing HardwareBuffer GPU import path on eligible devices; compatible and PBO choices remain selectable. On API 33+ with native ES3 support, request GPU-only RGBA HardwareBuffers explicitly and do not map them on CPU; prefer external EGLImage sampling with GPU-only blit fallback; producer images are retained through the GPU copy fence. If import fails, restart using the separate compatible capture mode.
+- Copy full-size RGBA frames into the interpolation ring at exact texel coordinates on ES3; explicitly reset PBO unpack state. Align the long edge of the capture and output to 16 pixels while keeping the selected 600/720 short edge; preserve motion formulas, adaptive cadence and quality.
+- Report A/B copy deltas separately and clarify the presealed reuse counter. Device validation with Turnip is required.
+
 ## 0.9.72
 - Reduce false motion on repetitive horizontal pans and prevent rejected vectors from producing block edges during exposure changes. Keep adaptive playout and the existing pass count.
 - TXT diagnostics separate source gaps, slow frames and CPU submission times. With logging, sample motion confidence and rejection causes on up to two generated frames per second when time permits. No images are saved.

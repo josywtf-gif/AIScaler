@@ -117,7 +117,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         nextDue=Long.MAX_VALUE;nextAllowed=0;
     }
     void displayCap(int cap){displayCap=Math.max(1,cap);}
-    GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;settingsChanged();frameSettings=settings;listener=l;rgbaInput=true;capturePath=CapturePolicy.normalize(p.getInt(CapturePolicy.KEY,CapturePolicy.DEFAULT));power=v.getContext().getSystemService(android.os.PowerManager.class);}
+    GameRenderer(GLSurfaceView v,SharedPreferences p,int width,int height,Listener l){sourceWidth=width;sourceHeight=height;view=v;prefs=p;settingsChanged();frameSettings=settings;listener=l;rgbaInput=true;int stored=p.getInt(CapturePolicy.KEY,CapturePolicy.DEFAULT);boolean migrated=p.getBoolean(CapturePolicy.IMPORT_MIGRATION_KEY,false);boolean eligible=CapturePolicy.gpuOnly(true,android.os.Build.VERSION.SDK_INT,((android.app.ActivityManager)v.getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE)).getDeviceConfigurationInfo().reqGlEsVersion>=0x30000,GpuNative.AVAILABLE);capturePath=CapturePolicy.migrate(stored,migrated,eligible);if(!migrated){SharedPreferences.Editor editor=p.edit().putBoolean(CapturePolicy.IMPORT_MIGRATION_KEY,true);if(capturePath!=stored)editor.putInt(CapturePolicy.KEY,capturePath);editor.apply();}power=v.getContext().getSystemService(android.os.PowerManager.class);}
     @Override public void onSurfaceCreated(GL10 unused,EGLConfig config){
         try{
             release();resizing=false;valid=false;first=false;generationFault=false;resetTiming();
@@ -158,6 +158,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         updateTrace();
         submissionId++;
         try{
+            if(rgbaInput)rgbaCapture.checkAvailable();
             long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false,stagingUsed=false;
             ImageQuality.Settings config=settings;frameSettings=config;int hz=displayCap;
             int grade=config.grade;int requested=config.mode;if(requested==0)generationFault=false;

@@ -45,7 +45,7 @@ final class AsyncRgbaUpload {
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
                 source.allocateTexture(s.tex);
-                if(GpuNative.AVAILABLE){
+                if(GpuNative.AVAILABLE&&!source.gpuOnly()){
                     int[] buffer=new int[1];
                     GLES30.glGenBuffers(1,buffer,0);
                     s.unpackBuffer=buffer[0];
@@ -56,6 +56,7 @@ final class AsyncRgbaUpload {
         }catch(RuntimeException|LinkageError e){fail(e);}
     }
     int state(){return state;}
+    String failureReason(){return reason;}
     void kick(){if(!closed){handler.removeCallbacks(task);handler.post(task);}}
     private void retry(boolean firstPoll,boolean idleRetirement){if(!closed&&!handler.hasCallbacks(task)){int delay=firstPoll?1:idleRetirement?4+2*Math.min(4,idlePolls):2;idlePolls=idleRetirement?Math.min(4,idlePolls+1):0;handler.postDelayed(task,delay);}}
     private void pump(){
@@ -153,7 +154,7 @@ final class AsyncRgbaUpload {
         if(s.fence!=0)GLES30.glDeleteSync(s.fence);
         s.fence=f;s.at=System.nanoTime();GLES20.glFlush();
     }
-    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_texture_exchanges="+textureExchanges+" async_completed="+completed+" async_ready_drops="+drops+" async_stale_drops="+staleDrops+" async_ordered_drops="+orderedDrops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_upload_fence_p50_us="+uploadPercentile(.50)+" async_upload_fence_p95_us="+uploadPercentile(.95)+" async_upload_fence_p99_us="+uploadPercentile(.99)+" async_release_fence_max_us="+releaseMax/1000+" async_release_age_at_retire_max_us="+releaseAgeMax/1000+" async_release_immediate="+releaseImmediate+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_early_release="+earlyRelease;textureExchanges=completed=drops=starved=earlyRelease=readyDepthMax=releaseImmediate=uploadAgeCount=staleDrops=orderedDrops=0;fenceMax=releaseMax=readyAgeMax=releaseAgeMax=0;return s;}
+    synchronized String takeStats(){String s=" async_rgba="+state+" async_reason="+reason+" async_texture_exchanges="+textureExchanges+" async_completed="+completed+" async_ready_drops="+drops+" async_stale_drops="+staleDrops+" async_ordered_drops="+orderedDrops+" async_starved="+starved+" async_upload_fence_max_us="+fenceMax/1000+" async_upload_fence_p50_us="+uploadPercentile(.50)+" async_upload_fence_p95_us="+uploadPercentile(.95)+" async_upload_fence_p99_us="+uploadPercentile(.99)+" async_release_fence_max_us="+releaseMax/1000+" async_release_age_at_retire_max_us="+releaseAgeMax/1000+" async_release_immediate="+releaseImmediate+" async_ready_age_max_us="+readyAgeMax/1000+" async_ready_depth_max="+readyDepthMax+" async_presealed_reuse="+earlyRelease;textureExchanges=completed=drops=starved=earlyRelease=readyDepthMax=releaseImmediate=uploadAgeCount=staleDrops=orderedDrops=0;fenceMax=releaseMax=readyAgeMax=releaseAgeMax=0;return s;}
     private static void releaseImage(Slot s){android.media.Image i=s.retained[0];s.retained[0]=null;if(i!=null)i.close();}
     private void fail(Throwable e){if(EGL14.eglGetCurrentContext().equals(context)&&!EGL14.EGL_NO_CONTEXT.equals(context)){GLES20.glFinish();if(GpuNative.AVAILABLE)GpuNative.releaseImports();for(Slot s:slots)releaseImage(s);}
         reason=e.getClass().getSimpleName()+"_"+String.valueOf(e.getMessage()).replaceAll("[^a-zA-Z0-9_]+","_");state=2;handler.removeCallbacks(task);notify.run();}
