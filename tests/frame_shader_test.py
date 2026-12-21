@@ -193,6 +193,7 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)
     print(label,"MAE",e,"blend",ref)
     assert e<ref,label+" failed to improve reference blend"
+    if label=="camera and moving object":assert e<9.0,"moving foreground boundary regression"
 
 # Track a dim moving texture with the real motion search and refinement.
 shadow=pipeline(image(0,.04),image(2,.04))

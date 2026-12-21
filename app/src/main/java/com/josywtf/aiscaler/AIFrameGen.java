@@ -39,8 +39,8 @@ final class AIFrameGen {
         // repeated ambiguity penalties. The reciprocal check is done at synthesis.
         "float fitConfidence(float zero,float err,float mag){float fit=1.-smoothstep(.018,.115,err);"+
         // A large relative gain can still leave a visible RGB mismatch.
-        "float gain=smoothstep(.035,.65,(zero-err)/max(zero,.008));"+
-        "return mag<.35?fit:fit*gain*(1.-smoothstep(.008,.060,err));}";
+        "float gain=smoothstep(.035,.50,(zero-err)/max(zero,.008));"+
+        "return mag<.35?fit:fit*gain*(1.-smoothstep(.012,.085,err));}";
     // All levels encode displacement in the same normalized flow units.
     // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback or temporal history.
     static final String PYRAMID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
@@ -144,7 +144,10 @@ final class AIFrameGen {
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
         // Discarded vectors cannot select different fallback phases on adjacent blocks.
         "float confidence=max(confA,confB),speed=max(length(df)*smoothstep(0.,FG_CONF_LOW,confA),length(dg)*smoothstep(0.,FG_CONF_LOW,confB));"+
-        "float fast=mix(1.,smoothstep(4.,10.,speed),smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confidence));"+
+        // Keep the ordinary blend around occlusions unless both fields lack a fit
+        // or both searches clipped. A lone rejected vector cannot pick a side.
+        "float missing=1.-smoothstep(.015,.08,max(f.b,g.b));"+
+        "float fast=max(smoothstep(4.,10.,speed),max(missing,1.-max(limitA,limitB)));"+
         // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
         "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         "float weight=max(va,vb);weight*=smoothstep(0.,.025,sum);"+
