@@ -148,6 +148,11 @@ red=bytes((240,25,25,255))*w*h;green=bytes((25,95,25,255))*w*h
 ta,tb=texture(w,h,red),texture(w,h,green)
 rejected=synth(constant_flow(30,0),constant_flow(30,0),.5)
 assert all(abs(rejected[i+c]-green[i+c])<=1 for i in region for c in range(3)),"chromatic rejected-flow fallback"
+# Cross the midpoint with unreliable motion in a dark region.
+ta,tb=[texture(w,h,bytes((v,v,v,255))*w*h) for v in (4,68)]
+missing=constant_flow(0,0)
+before,center,after=[synth(missing,missing,t) for t in (.499,.5,.501)]
+assert max(err(before,center),err(center,after))<=1.,"midpoint flash"
 ta,tb=texture(w,h,a),texture(w,h,b)
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
@@ -188,6 +193,12 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)
     print(label,"MAE",e,"blend",ref)
     assert e<ref,label+" failed to improve reference blend"
+
+# Track a dim moving texture with the real motion search and refinement.
+shadow=pipeline(image(0,.04),image(2,.04))
+shadow_error=err(shadow,image(1,.04))
+print("moving shadow MAE",shadow_error)
+assert shadow_error<.05,"lost motion in a dark texture"
 
 # Single-pass source detail filter, actual GLES shader.
 output=program((path/"OUTPUT.frag").read_text())

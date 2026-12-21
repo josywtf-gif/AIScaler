@@ -113,7 +113,11 @@ final class OriginalCadence {
             if(gap<=0||gap>bound||raw<slot*.70||raw>bound){
                 out.original(left,stamps,PAIR_GAP);return;
             }
-            out.set(left,right,(float)((double)(target-stamps[left])/gap),target);
+            float phase=(float)((double)(target-stamps[left])/gap);
+            // Snap only to an unshown endpoint of this validated pair.
+            if(phase<AIFrameGen.MIN_PHASE&&stamps[left]>lastTime){out.original(left,stamps,NONE);return;}
+            if(phase>AIFrameGen.MAX_PHASE){out.original(right,stamps,NONE);return;}
+            out.set(left,right,phase,target);
             return;
         }
         // In a locked 2:1 stream, only originals and midpoints are valid
