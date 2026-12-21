@@ -139,9 +139,10 @@ final class RgbaCapture implements AutoCloseable {
                     try(android.hardware.HardwareBuffer buffer=image.getHardwareBuffer()){
                         Rect c=image.getCropRect();boolean flip=c.left==0&&c.top==0&&c.right==width&&c.bottom==height;
                         synchronized(statsLock){importAttempts++;}
-                        if(buffer!=null&&GpuNative.copyBuffer(buffer,buffer.getId(),tex,width,height,flip)){
+                        int imported=buffer==null?0:GpuNative.copyBuffer(buffer,buffer.getId(),tex,width,height,flip);
+                        if(imported!=0){
                             // Keep the producer Image acquired until the GPU copy fence signals.
-                            retained[0]=image;setTransform(image,transform);if(flip)Matrix.setIdentityM(transform,0);hardwarePath="gpu_import_blit";
+                            retained[0]=image;setTransform(image,transform);if(flip)Matrix.setIdentityM(transform,0);hardwarePath=imported==2?"gpu_import_external":"gpu_import_blit";
                             synchronized(statsLock){hardwareImports++;hardwareImportMax=Math.max(hardwareImportMax,System.nanoTime()-importStart);}
                             return image.getTimestamp();
                         }
