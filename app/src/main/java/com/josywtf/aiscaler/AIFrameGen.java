@@ -100,6 +100,9 @@ final class AIFrameGen {
             }
             float gain=(ref.b-cost)/max(ref.b,.035);
             float trust=smoothstep(.12,.52,gain)*(1.-smoothstep(.16,.50,best.b));
+            // A fast pan outside the search range may produce a spurious
+            // match on a repeated pattern. Only project a strong consensus.
+            trust=smoothstep(.67,.93,trust);
             float cut=step(.66,min(best.a,ref.a))*step(.65,cost);
             gl_FragColor=vec4(best.rg,trust,cut);
         }

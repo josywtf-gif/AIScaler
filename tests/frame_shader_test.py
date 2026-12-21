@@ -117,6 +117,11 @@ for width,height,dx,dy in [(321,181,8,0),(321,181,-5,4),(1303,600,24,-8)]:
         raw=sum(abs(first[i]*(1-phase)+second[i]*phase-expected[i]) for i in area)/len(area)
         assert mae<.60*raw,("pan error",dx,dy,phase,mae,raw)
 
+# Repeating textures outside the search window can suggest a false shift.
+for dx,dy in [(100,-1),(-98,14)]:
+    m,frame=global_pair(pan_scene(641,301,0,0),pan_scene(641,301,dx,dy),641,301)
+    assert m[2]==0,("unreliable pan must not warp",dx,dy,list(m))
+
 # A fixed solid HUD over a translating background must stay at the same pixels.
 width,height=321,181
 def with_hud(dx):
