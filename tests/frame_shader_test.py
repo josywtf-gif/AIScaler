@@ -77,8 +77,77 @@ def read(t,w,h):
     g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,t,0)
     buf=(C.c_ubyte*(w*h*4))();g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,buf);return bytes(buf)
 path=pathlib.Path(sys.argv[1])
-programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")}
-# Exercise the active Blend path at the odd capture width used by the device.
+programs={name:program((path/(name+".frag")).read_text()) for name in ("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","GLOBAL_COST","GLOBAL_PICK","GLOBAL_SYNTH","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")}
+# Production Global Motion path: one displacement per pair for every output phase.
+def global_pair(first,second,width,height):
+    lsize=((width+3)//4,(height+3)//4)
+    pixel=(1/width,1/height)
+    inputs={"a":texture(width,height,first),"b":texture(width,height,second)}
+    def search(pair,seed,radius):
+        params={"uRadius":radius}
+        scores=draw(programs["GLOBAL_COST"],2*radius+2,2*radius+1,dict(pair,camera=seed),pixel,
+                    pixel=pixel,floats=params,nearest=True)
+        return draw(programs["GLOBAL_PICK"],1,1,{"scores":scores},pixel,floats=params,nearest=True)
+    luma={k:draw(programs["LUMA"],*lsize,{"image":v},pixel) for k,v in inputs.items()}
+    camera=search(inputs,search(luma,luma["a"],8),4)
+    def frame(t):
+        result=draw(programs["GLOBAL_SYNTH"],width,height,dict(inputs,camera=camera),pixel,t,pixel=pixel)
+        return read(result,width,height)
+    return read(camera,1,1),frame
+
+def pan_scene(width,height,dx,dy):
+    data=bytearray()
+    for y in range(height):
+        for x in range(width):
+            p=x-dx;q=y-dy
+            value=round(120+40*math.sin(p*.063+q*.029)+31*math.cos(p*.022-q*.106)+32*math.sin(p*.121-q*.013))
+            data.extend((value,value,value,255))
+    return bytes(data)
+for width,height,dx,dy in [(321,181,8,0),(321,181,-5,4),(1303,600,24,-8)]:
+    first=pan_scene(width,height,0,0)
+    second=pan_scene(width,height,dx,dy)
+    m,generated=global_pair(first,second,width,height)
+    assert list(m)==[128+dx,128+dy,255,0],("wrong pan",dx,dy,list(m))
+    for phase in (.25,.5,.75):
+        actual=generated(phase)
+        expected=pan_scene(width,height,phase*dx,phase*dy)
+        area=range(0,width*height*4,4*13)
+        area=[i for i in area if 30<i//4%width<width-30 and 10<i//4//width<height-10]
+        mae=sum(abs(actual[i]-expected[i]) for i in area)/len(area)
+        raw=sum(abs(first[i]*(1-phase)+second[i]*phase-expected[i]) for i in area)/len(area)
+        assert mae<.60*raw,("pan error",dx,dy,phase,mae,raw)
+
+# A fixed solid HUD over a translating background must stay at the same pixels.
+width,height=321,181
+def with_hud(dx):
+    data=bytearray(pan_scene(width,height,dx,0))
+    for y in range(10,30):
+        start=(y*width+20)*4
+        data[start:start+120]=bytes([240,55,80,255])*30
+    return bytes(data)
+m,frame=global_pair(with_hud(0),with_hud(12),width,height)
+assert abs(m[0]-140)<=1 and m[2]>128,("HUD pan",list(m))
+actual=frame(.5)
+for y in range(10,30):
+    for x in range(20,50):
+        i=(y*width+x)*4
+        assert actual[i:i+3]==bytes([240,55,80]),"HUD movement"
+# Equally bright but differently colored cuts must also select an original.
+def solid(rgb):
+    return bytes([*rgb,255])*width*height
+a0,b0=solid((220,0,0)),solid((0,65,0))
+m,frame=global_pair(a0,b0,width,height)
+assert m[3]==255,"cut not recognized"
+for t,source in [(.33,a0),(.5,b0),(.83,b0)]:
+    result=frame(t)
+    assert all(result[c::4]==source[c::4] for c in range(3)),"cross-fade on scene cut"
+m,frame=global_pair(a0,a0,width,height)
+assert m[2:]==bytes([0,0]) and frame(.5)[:3]==a0[:3],"stationary frame"
+m,frame=global_pair(solid((20,20,20)),solid((30,30,30)),width,height)
+assert m[2:]==bytes([0,0]) and abs(frame(.4)[0]-24)<=1,"unreliable motion must blend"
+print("Global motion, adaptive blend, static HUD and scene cuts passed")
+
+# Exercise the simple Blend path at the odd capture width used by the device.
 odd_w,odd_h=1303,17
 first=bytes(v for y in range(odd_h) for x in range(odd_w) for v in ((x*13+y*71)%256,(x*7+y*41)%256,(x*3+y*17)%256,255))
 second=bytes(v for y in range(odd_h) for x in range(odd_w) for v in ((x*19+y*11)%256,(x*5+y*83)%256,(x*23+y*3)%256,255))

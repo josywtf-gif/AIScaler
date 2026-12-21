@@ -13,6 +13,9 @@ final class OriginalCadence {
     static final class RepeatClock {
         private long due;
         private int refresh;
+        // Use the selected 60 Hz instant for interpolation on faster panels.
+        // On 90 Hz, for example, callbacks alternate between 1 and 2 refreshes.
+        long gridTime(long tick,int cap){return refresh<=cap?tick:due-1_000_000_000L/cap;}
         boolean pulse(long tick,int hz,int cap){
             if(refresh!=hz){refresh=hz;due=0;}
             if(hz<=cap)return true;

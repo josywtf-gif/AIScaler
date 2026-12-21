@@ -223,6 +223,9 @@ public final class PairCadenceTest {
                 for(int n=0;n<10*hz;n++){
                     long tick=1_000_000_000L+n*1_000_000_000L/hz;
                     if(!clock.pulse(tick,hz,cap))continue;
+                    long grid=clock.gridTime(tick,cap);
+                    if(hz>cap)require(grid==1_000_000_000L+slots*(1_000_000_000L/cap),"double pacing "+hz);
+                    else require(grid==tick,"native timestamp");
                     int source=n*rate/hz;
                     if(shown!=source){
                         require(source==shown+1,"skipped original "+hz+"/"+rate);
@@ -343,6 +346,9 @@ public final class PairCadenceTest {
         require(OriginalCadence.vsyncMissed(0,2*SLOT,SLOT)==1,"one missed VSYNC");
         require(OriginalCadence.vsyncMissed(0,SLOT+500_000L,SLOT)==0,"no false missed VSYNC");
         runLongClock(33_250_000L);runLongClock(33_366_700L);runLongClock(33_420_000L);
+        for(double rate:new double[]{25.03,26.73,29.97,30.06,38.42,41.28,44.99}){
+            runRate(rate,false);runRate(rate,true);
+        }
         for(int tenths=250;tenths<=600;tenths++){
             double rate=tenths/10.;runRate(rate,false);runRate(rate,true);
         }
