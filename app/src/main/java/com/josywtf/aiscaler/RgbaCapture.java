@@ -68,10 +68,6 @@ final class RgbaCapture implements AutoCloseable {
     int exchangeTexture(int expected,int replacement){AsyncRgbaUpload a=async;return a==null||syncFresh?0:a.exchangeTexture(expected,replacement);}
     int returnTexture(int texture){AsyncRgbaUpload a=async;return a==null?0:a.returnTexture(texture);}
     boolean captureReady(){AsyncRgbaUpload a=async;return synchronous()?hasReady():a.state()==1&&a.hasReady();}
-    long singleReadyStamp(){
-        if(!synchronous())return async.singleReadyStamp();
-        synchronized(mailbox){return ready==null?Long.MIN_VALUE:ready.getTimestamp();}
-    }
     static String sampler2D(String source){
         return source.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D");
     }

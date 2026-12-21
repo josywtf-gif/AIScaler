@@ -9,29 +9,6 @@ final class OriginalCadence {
         void original(int i,long[] stamps,int why){set(i,i,0f,stamps[i]);reason=why;}
     }
     private OriginalCadence(){}
-    // Called by Choreographer on the UI thread, independently of capture callbacks.
-    static final class RepeatClock {
-        private long due;
-        private int refresh;
-        // Use the selected 60 Hz instant for interpolation on faster panels.
-        // On 90 Hz, for example, callbacks alternate between 1 and 2 refreshes.
-        long gridTime(long tick,int cap){return refresh<=cap?tick:due-1_000_000_000L/cap;}
-        boolean pulse(long tick,int hz,int cap){
-            if(refresh!=hz){refresh=hz;due=0;}
-            if(hz<=cap)return true;
-            if(tick+AIFrameGen.PULSE_TOLERANCE<due)return false;
-            long slot=1_000_000_000L/cap;
-            // Keep the grid on 90/120 Hz screens. Never replay a missed tick.
-            due=nextDue(due,tick,slot);
-            return true;
-        }
-    }
-    // A slightly early 30 fps image can otherwise cause alternating 1/3-slot holds.
-    // Wait at most one tick. A faster producer or a backlog must drain immediately.
-    static boolean holdEarly(long elapsed,long slot,double period,int samples,long current,long queued){
-        if(samples<6||elapsed<=0||elapsed>=slot*3/2||queued<=current)return false;
-        return Math.abs(period-2.*slot)<=slot*.025 && Math.abs(queued-current-2.*slot)<=slot*.12;
-    }
     static final class Clock {
         private final long[] samples=new long[32]; private int size,index;
         long anchor,error,correction;

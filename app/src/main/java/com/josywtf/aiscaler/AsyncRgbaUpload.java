@@ -95,14 +95,6 @@ final class AsyncRgbaUpload {
         }catch(RuntimeException|LinkageError e){fail(e);}
     }
     synchronized boolean hasReady(){for(Slot s:slots)if(s.state==READY)return true;return false;}
-    synchronized long singleReadyStamp(){
-        long stamp=Long.MIN_VALUE;
-        for(Slot s:slots)if(s.state==READY){
-            if(stamp!=Long.MIN_VALUE)return Long.MIN_VALUE;
-            stamp=s.stamp;
-        }
-        return stamp;
-    }
     private long resumeCutoff=Long.MIN_VALUE;
     void discardBefore(long cutoff){resumeCutoff=cutoff;} // renderer thread only
     long acquire(float[] matrix){
