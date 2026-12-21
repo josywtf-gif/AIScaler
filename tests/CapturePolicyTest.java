@@ -8,10 +8,12 @@ public final class CapturePolicyTest {
         check(CapturePolicy.shared(CapturePolicy.SHARED_RGBA)&&!CapturePolicy.hardwareImport(CapturePolicy.SHARED_RGBA));
         check(CapturePolicy.shared(CapturePolicy.SHARED_IMPORT)&&CapturePolicy.hardwareImport(CapturePolicy.SHARED_IMPORT));
         check(CapturePolicy.normalize(-1)==CapturePolicy.DEFAULT&&CapturePolicy.normalize(99)==CapturePolicy.DEFAULT);
-        check(CapturePolicy.migrate(CapturePolicy.SHARED_RGBA,false)==CapturePolicy.SHARED_IMPORT);
-        check(CapturePolicy.migrate(CapturePolicy.SHARED_RGBA,true)==CapturePolicy.SHARED_RGBA);
-        check(CapturePolicy.migrate(CapturePolicy.SINGLE,false)==CapturePolicy.SINGLE);
-        check(CapturePolicy.migrate(CapturePolicy.SHARED_IMPORT,false)==CapturePolicy.SHARED_IMPORT);
+        check(CapturePolicy.migrate(CapturePolicy.SHARED_RGBA,false,true)==CapturePolicy.SHARED_IMPORT);
+        check(CapturePolicy.migrate(CapturePolicy.SHARED_RGBA,true,true)==CapturePolicy.SHARED_RGBA);
+        check(CapturePolicy.migrate(CapturePolicy.SINGLE,false,true)==CapturePolicy.SHARED_IMPORT);
+        check(CapturePolicy.migrate(CapturePolicy.SHARED_IMPORT,false,true)==CapturePolicy.SHARED_IMPORT);
+        check(CapturePolicy.migrate(CapturePolicy.SINGLE,false,false)==CapturePolicy.SINGLE);
+        check(CapturePolicy.migrate(CapturePolicy.SINGLE,true,true)==CapturePolicy.SINGLE);
         check(CapturePolicy.gpuOnly(true,37,true,true));
         check(!CapturePolicy.gpuOnly(true,32,true,true)&&!CapturePolicy.gpuOnly(true,37,false,true)&&!CapturePolicy.gpuOnly(true,37,true,false)&&!CapturePolicy.gpuOnly(false,37,true,true));
         check(!CapturePolicy.simple(CapturePolicy.SYNTH_DEFAULT));

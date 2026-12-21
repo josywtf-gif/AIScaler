@@ -11,8 +11,12 @@ final class UpscaleGeometry {
         if(width<=0||height<=0){width=16;height=9;}
         // Respect the virtual-display service's existing 2560 long-edge limit.
         double scale=Math.min(shortEdge/(double)Math.min(width,height),2560.0/Math.max(width,height));
-        return new int[]{Math.max(1,(int)Math.round(width*scale)),Math.max(1,(int)Math.round(height*scale))};
+        int w=Math.max(1,(int)Math.round(width*scale)),h=Math.max(1,(int)Math.round(height*scale));
+        // Align the long edge to 16 pixels; preserve the selected 600/720 short edge.
+        if(w>h)w=alignLong(w,h);else if(h>w)h=alignLong(h,w);
+        return new int[]{w,h};
     }
+    private static int alignLong(int longer,int shorter){return Math.max(shorter,Math.min(2560,((longer+8)/16)*16));}
     static int[] orient(int width,int height,boolean landscape){
         int longer=Math.max(width,height),shorter=Math.min(width,height);
         return landscape?new int[]{longer,shorter}:new int[]{shorter,longer};
