@@ -366,6 +366,21 @@ if version and version.startswith(b"OpenGL ES 3"):
         assert read(tex,w,h)==b"".join(rows),"padded RGBA upload changed pixels"
         return tex
     ta,tb=padded_input(0),padded_input(24)
+
+    # Same framebuffer copy and vertical flip as GpuNative.copyBuffer.
+    # This verifies the GLES part only. Android imports require a device.
+    original=read(ta,w,h)
+    copied=texture(w,h)
+    dest=U()
+    g("GenFramebuffers",None,I,C.POINTER(U))(1,C.byref(dest))
+    g("BindFramebuffer",None,U,U)(0x8CA9,dest.value)
+    g("FramebufferTexture2D",None,U,U,U,U,I)(0x8CA9,0x8CE0,0x0DE1,copied,0)
+    assert g("CheckFramebufferStatus",U,U)(0x8CA9)==0x8CD5
+    g("BlitFramebuffer",None,I,I,I,I,I,I,I,I,U,U)(0,0,w,h,0,h,w,0,0x4000,0x2600)
+    assert g("GetError",U)()==0
+    assert read(copied,w,h)==b"".join(original[y*w*4:(y+1)*w*4] for y in reversed(range(h))),"GPU capture copy changed RGB or orientation"
+    g("DeleteFramebuffers",None,I,C.POINTER(U))(1,C.byref(dest))
+    print("1303x600 GPU capture blit passed")
     la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
     lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
     pa=draw(programs["PYRAMID"],pw,ph,{"image":la},step)
@@ -388,3 +403,27 @@ if version and version.startswith(b"OpenGL ES 3"):
             span=max(values)-min(values)
             assert span<=abs(outside[channel]-inside[channel])+1,("amplified band",outside,channel,span)
         print("Rejected motion, red channel range",min(result[0::4]),max(result[0::4]))
+
+    # No boundary exists at rows 280/281 in either input. With geometry
+    # rejected, raw flow used to introduce a 110-level jump across the frame.
+    for low,high in [((15,15,15),(235,235,235)),((23,222,38),(230,22,195))]:
+        rows=[bytes((*color,255))*w for color in (low,high)]
+        def moving_bar(center):
+            return b"".join(rows[int(abs(y-center)<15)] for y in range(h))
+        result=pipeline(moving_bar(297),moving_bar(282))
+        for y in (280,281):
+            first=result[y*w*4:(y+1)*w*4]
+            second=result[(y+1)*w*4:(y+2)*w*4]
+            assert max(abs(u-v) for i,(u,v) in enumerate(zip(first,second)) if i%4!=3)<=1,"false motion stripe"
+
+        # Even a high raw confidence cannot validate a mismatched color.
+        ta,tb=texture(w,h,rows[0]*h),texture(w,h,rows[1]*h)
+        def band_flow(dx):
+            return texture(fw,fh,b"".join(bytes((128+dx*4,128,255 if fh//3<=y<2*fh//3 else 0,255))*fw for y in range(fh)))
+        forward,backward=band_flow(2),band_flow(-2)
+        for t in (.25,.4,.5,.75):
+            result=synth(forward,backward,t,(fw,fh))
+            for channel in range(3):
+                values=result[channel::4]
+                assert max(values)-min(values)<=1,("rejected color band",t,channel)
+    print("Moving bar and rejected color bands passed")

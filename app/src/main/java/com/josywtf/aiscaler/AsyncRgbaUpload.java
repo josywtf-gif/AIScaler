@@ -89,16 +89,22 @@ final class AsyncRgbaUpload {
         }catch(RuntimeException|LinkageError e){fail(e);}
     }
     synchronized boolean hasReady(){for(Slot s:slots)if(s.state==READY)return true;return false;}
+    private long resumeCutoff=Long.MIN_VALUE;
+    void discardBefore(long cutoff){resumeCutoff=cutoff;} // renderer thread only
     long acquire(float[] matrix){
         Slot old,next=null;
         synchronized(this){
             Slot newest=null;
             for(Slot s:slots)if(s.state==READY){
+                if(s.arrival<resumeCutoff){s.state=FREE;drops++;staleDrops++;continue;}
                 if(active!=null&&s.stamp<=active.stamp){s.state=FREE;drops++;orderedDrops++;continue;}
                 if(next==null||s.stamp<next.stamp)next=s;
                 if(newest==null||s.stamp>newest.stamp)newest=s;
             }
-            if(next==null)return Long.MIN_VALUE;
+            if(next==null){
+                if(source.hasReady())kick();
+                return Long.MIN_VALUE;
+            }
             if(newest!=next&&System.nanoTime()-next.readyAt>50_000_000L){next.state=FREE;drops++;staleDrops++;next=newest;}
             readyAgeMax=Math.max(readyAgeMax,System.nanoTime()-next.readyAt);
             old=active;active=next;activeView=0;next.state=ACTIVE;sourceUsed=false;System.arraycopy(next.matrix,0,matrix,0,16);

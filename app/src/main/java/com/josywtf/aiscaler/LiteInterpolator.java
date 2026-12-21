@@ -31,13 +31,18 @@ final class LiteInterpolator {
     private final OriginalCadence.Choice choice=new OriginalCadence.Choice();
     // A small async diagnostic readback only while session logging is enabled.
     // Never wait on a fence; skip a sample rather than stalling the renderer.
-    private static final int PW=48,PH=27,PB=PW*PH*4;
+    private static final int PW=32,PH=24,PB=PW*PH*4;
     private static final String PROBE="precision highp float;varying vec2 vUV;uniform highp sampler2D image,a,b;uniform float generated;uniform vec2 sourceSize;"+
-        "float y(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}"+
+        // Reserve the low bit of each diagnostic luma byte for green/magenta bias.
+        "float y(vec3 c){float tint=abs(c.g-.5*(c.r+c.b));"+
+        "return (2.*floor(dot(c,vec3(.2126,.7152,.0722))*127.+.5)+step(.25,tint))/255.;}"+
         "void main(){vec2 uv=(floor(vUV*sourceSize)+.5)/sourceSize;vec4 c=texture2D(image,uv);float l=y(c.rgb);"+
         "gl_FragColor=vec4(l,c.a*generated,y(texture2D(a,uv).rgb),y(texture2D(b,uv).rgb));}";
     private final int[] probePbo=new int[3],probeTex=new int[1],probeFbo=new int[1];
     private final long[] probeFence=new long[3],probeId=new long[3];private final boolean[] probeSynth=new boolean[3];private final float[] probePhase=new float[3];
+    private final byte[] probeBytes=new byte[PB];
+    private int tintA,tintB,tintFg,tintNew,brightNew;
+    private long probeInterval=500_000_000L;
     private final byte[] prevLuma=new byte[PW*PH];private long probeSerial,prevSerial=-1,nextProbeNs,probeCpuMax;
     private final long[] probeAt=new long[3],probeA=new long[3],probeB=new long[3];
     private long shownRawA,shownRawB,bandA,bandB;
@@ -61,15 +66,20 @@ final class LiteInterpolator {
         int warpedBefore=probeWarped,changedPixels=0,total=0,da=0,db=0,moving=0,movingA=0,movingB=0;boolean adjacent=prevSerial+1==probeId[i]&&prevSerial>=0;
         // Compare corresponding local edges before averaging. Opposite changes
         // in adjacent columns must not cancel. Probe rows arrive bottom-up.
+        data.get(probeBytes);
         int dA=0,dB=0,dFg=0;
         for(int p=0;p<PW*PH;p++){
-            int y=data.get(p*4)&255,meta=data.get(p*4+1)&255,a=data.get(p*4+2)&255,b=data.get(p*4+3)&255;
+            int y=probeBytes[p*4]&255,meta=probeBytes[p*4+1]&255,a=probeBytes[p*4+2]&255,b=probeBytes[p*4+3]&255;
+            tintA+=a&1;tintB+=b&1;tintFg+=y&1;
+            if((y&1)!=0&&((a|b)&1)==0)tintNew++;
+            a&=254;b&=254;y&=254;
+            if(y>=240&&y-Math.max(a,b)>=48)brightNew++;
             int x=Math.abs(y-a),z=Math.abs(y-b);
             if(p>=PW&&probeSynth[i]){
                 int above=(p-PW)*4;
-                dA+=Math.abs(a-(data.get(above+2)&255));
-                dB+=Math.abs(b-(data.get(above+3)&255));
-                dFg+=Math.abs(y-(data.get(above)&255));
+                dA+=Math.abs(a-(probeBytes[above+2]&254));
+                dB+=Math.abs(b-(probeBytes[above+3]&254));
+                dFg+=Math.abs(y-(probeBytes[above]&254));
                 if((p+1)%BAND_WIDTH==0){
                     // Prefer a boundary amplified by motion over a strong edge already in both inputs.
                     int input=Math.max(dA,dB);
@@ -123,10 +133,13 @@ final class LiteInterpolator {
         if(!enabled){if(probeProgram!=null)releaseProbe();prevSerial=-1;prevStep=-1;return;}
         if(probeProgram==null||probeFailed||shownTexture<0){prevSerial=-1;prevStep=-1;probeSerial+=2;return;}
         // Sparse diagnostics only. A gap between samples is never an adjacent frame.
-        long started=System.nanoTime();if(started<nextProbeNs)return;
-        nextProbeNs=started+500_000_000L;probeSerial+=2;
+        long started=System.nanoTime();
+        boolean pending=probeFence[0]!=0||probeFence[1]!=0||probeFence[2]!=0;
+        if(!pending&&started<nextProbeNs)return;
         try{
-            pollProbe();
+            // Collect the previous sample in a separate idle slot, even during backoff.
+            if(pending){pollProbe();return;}
+            nextProbeNs=started+probeInterval;probeSerial+=2;
             int i=-1;for(int j=0;j<probeFence.length;j++)if(probeFence[j]==0){i=j;break;}
             if(i<0){probeDrops++;return;}
             boolean generated=!heldSelection&&phase>0f&&selectedA!=selectedB&&shownTexture==textures[SYNTH];
@@ -146,10 +159,11 @@ final class LiteInterpolator {
         }catch(RuntimeException|LinkageError failure){probeFailed=true;probeDrops++;GLES20.glGetError();}
         finally{android.opengl.GLES30.glBindBuffer(android.opengl.GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             long cost=System.nanoTime()-started;probeCpuMax=Math.max(probeCpuMax,cost);
-            // A cold first readback can exceed budget. Retry once in a later idle slot.
+            // Readback cost is device dependent. Back off without silencing the log.
             if(cost>2_000_000L&&!probeFailed){
-                if(++probeOverruns>=2)probeFailed=true;
-                else nextProbeNs=started+2_000_000_000L;
+                probeOverruns++;
+                probeInterval=Math.min(8_000_000_000L,probeInterval*4);
+                nextProbeNs=started+probeInterval;
             }
         }
     }
@@ -158,6 +172,8 @@ final class LiteInterpolator {
             + " probe_overruns="+probeOverruns+" probe_cpu_max_us="+probeCpuMax/1000+" probe_sample_age_ms="+(probeSampleAt==0?-1:(System.nanoTime()-probeSampleAt)/1_000_000L)+" probe_reject_max_permille="+probeWorstReject+" probe_phase_permille="+probeWorstPhase
             +(bandRow<0?" band_row=-1":" band_row="+bandRow+" band_rows="+PH+" band_x="+bandColumn+" band_width="+BAND_WIDTH+" band_cols="+PW+" band_dy_a="+bandDeltaA+" band_dy_b="+bandDeltaB+" band_dy_fg="+bandDeltaFg
                     +" band_a_pts_us="+bandA/1000+" band_b_pts_us="+bandB/1000+" band_phase_permille="+bandPhase)
+            +" probe_interval_ms="+probeInterval/1_000_000L+" probe_pixels="+(probeSamples*PW*PH)
+            +" tint_a="+tintA+" tint_b="+tintB+" tint_fg="+tintFg+" tint_fg_only="+tintNew+" bright_fg_only="+brightNew
             +" content_samples="+probeSamples+" content_adjacent_pairs="+probePairs+" content_probe_drops="+probeDrops
             +" unique_output_fps_est="+(probePairs==0?-1:Math.round(probeUnique*(displaySlots*1000f/Math.max(1,elapsed))/probePairs))
             +" content_changed_permille="+(probePairs==0?-1:probeUnique*1000/probePairs)
@@ -172,6 +188,7 @@ final class LiteInterpolator {
             +" warp_both_pixels="+probeReasons[0]+" warp_forward_only_pixels="+probeReasons[1]+" warp_backward_only_pixels="+probeReasons[2]
             +" reject_flow_pixels="+probeReasons[3]+" reject_geometry_pixels="+probeReasons[4]+" reject_photo_pixels="+probeReasons[5]
             +" reject_evidence_pixels="+probeReasons[6]+" reject_visibility_pixels="+probeReasons[7];
+        tintA=tintB=tintFg=tintNew=brightNew=0;
         probeCpuMax=0;bandRow=-1;bandScore=0;
         probeSampleAt=0;probeWorstReject=probeWorstPhase=0;java.util.Arrays.fill(probeReasons,0);
         probeSamples=probePairs=probeUnique=probeDrops=probeGenerated=probeNear=probeMoving=probeWarped=probeConfidence=probeWeight=probeStepCount=0;probeStepError=0;probeMovingFrames=probeMovingNear=0;probePhaseError=0;return s;
