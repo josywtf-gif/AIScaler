@@ -70,7 +70,17 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     // These are GL-thread events, before pausing and after resuming GLSurfaceView.
     void pauseGeneration(){event("pause");generationPaused=true;resetGeneration();}
-    void resumeGeneration(){event("resume");generationPaused=false;nextAllowed=0;view.requestRender();}
+    private boolean resumeWindow;
+    void resumeGeneration(){
+        event("resume");
+        if(generationPaused){
+            // Only statistics restart here. Capture timestamps still drive normal recovery.
+            resetReport(SystemClock.elapsedRealtime());
+            lastOutput=lastPresentSubmit=0;
+            resumeWindow=true;
+        }
+        generationPaused=false;nextAllowed=0;view.requestRender();
+    }
     private void resetGeneration(){
         clearPreparation();
         sourceClock.reset(0);sourceTimeline.reset();recovering=false;recoveryUntil=0;
@@ -232,7 +242,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                                 " synth_us="+(synthesisEnd-renderStart)/1000+" output_us="+(submitted-synthesisEnd)/1000+
                                 " generated="+interpolation.shownGenerated()+" held="+interpolation.holding()+
                                 " phase_permille="+Math.round(shownPhase*1000)+" pair_us="+interpolation.pairGap()/1000+
-                                " source_pts_us="+lastTimestamp/1000+" capture_age_us="+(submitted-captureArrival)/1000);
+                                " shown_a_pts_us="+interpolation.shownAUs()+" shown_b_pts_us="+interpolation.shownBUs()+
+                                " latest_source_pts_us="+lastTimestamp/1000+" latest_capture_age_us="+(submitted-captureArrival)/1000);
                         }
                     }
                     if(scheduled){
@@ -305,7 +316,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         long old=lastTimestamp;if(!first)event("source transform="+java.util.Arrays.toString(matrix));
         lastTimestamp=ts;sourceId++;count++;captureArrival=rgbaInput?rgbaCapture.captureArrival():now;if(captureArrival<=0||captureArrival>System.nanoTime())captureArrival=now;maxCaptureToRender=Math.max(maxCaptureToRender,Math.max(0,System.nanoTime()-captureArrival));
         if(first){long delta=ts-old;maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;
-            if(log!=null&&delta>AIFrameGen.MAX_PAIR)event("source_gap gap_us="+delta/1000+" pts_us="+ts/1000+" age_us="+(System.nanoTime()-captureArrival)/1000);
+            if(log!=null&&delta>AIFrameGen.MAX_PAIR)event((resumeWindow?"resume_gap":"source_gap")+" gap_us="+delta/1000+" pts_us="+ts/1000+" age_us="+(System.nanoTime()-captureArrival)/1000);
             if(delta<=0||delta>AIFrameGen.HISTORY_MIN_GAP){clearIntervals();if(delta<=0)timeAnchor=0;if(interpolation!=null){interpolation.reset();historyResets++;event("history reset capture_gap_ns="+delta);}clockDue=0;submittedTimestamp=Long.MIN_VALUE;submittedId=-1;recovering=true;sourceTimeline.reset();}
             else{observeInterval(delta);if(delta>=6_000_000L){double weight=(delta>period*1.5||delta<period*.65)?.055:.18;period=period*(1.-weight)+delta*weight;}}
         }else{first=true;resizeWaitUntil=0;if(retiredCapture!=null){event("resize first frame "+sourceWidth+"x"+sourceHeight);retiredCapture.close();retiredCapture=null;}listener.frame(0,0,0);}
@@ -318,10 +329,14 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(elapsed>=1000){
             int in=Math.round(count*1000f/elapsed),out=Math.round(outputCount*1000f/elapsed),fg=Math.round(generatedCount*1000f/elapsed);
             listener.frame(in,out,fg);
-            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" scheduled_fps="+Math.round(displaySlots*1000f/elapsed)+" mode="+lastMode+" cap="+lastTarget+" fg_synthesis="+(lastSimple?"blend":"motion")+" capture_path="+CapturePolicy.label(capturePath)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" quality="+frameSettings.quality+" sat="+frameSettings.saturation+" stretch="+lastStretch+" repeat_slots="+repeatSlots+" original_slots="+originalSlots+" gaps="+gaps+" history_resets="+historyResets+" late_slots="+lateSlots+" skipped_fg="+skipped+" source_period_us="+(long)(sourcePeriod/1000)+" playout_delay_us="+playbackDelay/1000+" pair_gap_us="+pairGap/1000+" capture_cpu_max_us="+maxCapture/1000+" draw_cpu_max_us="+maxDraw/1000+" ring_copy_cpu_max_us="+maxRingCopy/1000+" motion_cpu_max_us="+maxMotion/1000+" flow_submit_max_us="+maxFlowSubmit/1000+" prep_submit_max_us="+maxPrepSubmit/1000+" synth_submit_max_us="+maxSynthesisSubmit/1000+" output_submit_max_us="+maxOutputSubmit/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" submit_gap_max_us="+maxPresentSubmitGap/1000+" slow_frames="+slowEvents+" prep_gpu_busy="+prepGpuBusy+" prep_deadline="+prepDeadline+" render_submit_max_us="+maxRenderSubmit/1000+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" capture_to_render_max_us="+maxCaptureToRender/1000+" clock_error_max_us="+maxClockError/1000+" capture_callbacks="+callbacks.getAndSet(0)+" coalesced_callbacks="+coalesced.getAndSet(0)+" gpu_timer=disabled_live actual_present=disabled_live integrity=disabled_live"+(interpolation==null?"":interpolation.takeSkipReasons()+(es3&&!lastSimple?interpolation.takeContentStats(elapsed,displaySlots):""))+(rgbaCapture==null?"":rgbaCapture.takeStats()));
+            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" window="+(resumeWindow?"resume":"play")+" scheduled_fps="+Math.round(displaySlots*1000f/elapsed)+" mode="+lastMode+" cap="+lastTarget+" fg_synthesis="+(lastSimple?"blend":"motion")+" capture_path="+CapturePolicy.label(capturePath)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" quality="+frameSettings.quality+" sat="+frameSettings.saturation+" stretch="+lastStretch+" repeat_slots="+repeatSlots+" original_slots="+originalSlots+" gaps="+gaps+" history_resets="+historyResets+" late_slots="+lateSlots+" skipped_fg="+skipped+" source_period_us="+(long)(sourcePeriod/1000)+" playout_delay_us="+playbackDelay/1000+" pair_gap_us="+pairGap/1000+" capture_cpu_max_us="+maxCapture/1000+" draw_cpu_max_us="+maxDraw/1000+" ring_copy_cpu_max_us="+maxRingCopy/1000+" motion_cpu_max_us="+maxMotion/1000+" flow_submit_max_us="+maxFlowSubmit/1000+" prep_submit_max_us="+maxPrepSubmit/1000+" synth_submit_max_us="+maxSynthesisSubmit/1000+" output_submit_max_us="+maxOutputSubmit/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" submit_gap_max_us="+maxPresentSubmitGap/1000+" slow_frames="+slowEvents+" prep_gpu_busy="+prepGpuBusy+" prep_deadline="+prepDeadline+" render_submit_max_us="+maxRenderSubmit/1000+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" capture_to_render_max_us="+maxCaptureToRender/1000+" clock_error_max_us="+maxClockError/1000+" capture_callbacks="+callbacks.getAndSet(0)+" coalesced_callbacks="+coalesced.getAndSet(0)+" gpu_timer=disabled_live actual_present=disabled_live integrity=disabled_live"+(interpolation==null?"":interpolation.takeSkipReasons()+(es3&&!lastSimple?interpolation.takeContentStats(elapsed,displaySlots):""))+(rgbaCapture==null?"":rgbaCapture.takeStats()));
+            resetReport(now);
+            resumeWindow=false;
+        }
+    }
+    private void resetReport(long now){
             maxSynthesisSubmit=maxOutputSubmit=maxFlowSubmit=maxPrepSubmit=0;slowEvents=0;
             count=outputCount=generatedCount=displaySlots=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=repeatSlots=originalSlots=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;captureEmpty=captureSlow=drawSlow=phaseAdjusts=0;maxRingCopy=maxPhaseAdjust=maxPresentSubmitGap=maxRenderSubmit=maxInit=maxRebase=maxPlayoutLag=0;targetRebases=gpuBusy=gpuFenceSamples=0;gpuFenceMax=drawFenceMax=0;drawFenceSamples=drawFenceDropped=drawFenceObservedCount=0;maxClockError=maxCaptureToRender=clockSlewAbs=0;precomputeDeferred=prepCpuBusy=prepDeadline=prepCaptureBusy=prepNewPulse=prepGpuBusy=drainedFrames=recoveryFrames=0;maxTimelineAdjustment=0;since=now;
-        }
     }
     private void resetTiming(){clearPreparation();diagnosticFrame=0;sourceTimeline.reset();maxTimelineAdjustment=0;recovering=false;recoveryUntil=0;sourceClock.reset(0);captureArrival=0;gridStarted=false;lastGrid=phaseDrift=0;lastPresentSubmit=0;clearIntervals();shownPhase=0f;lastOutput=0;pairGap=AIFrameGen.DEFAULT_PERIOD;clockDue=0;count=outputCount=generatedCount=displaySlots=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=AIFrameGen.DEFAULT_PERIOD;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.

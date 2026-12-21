@@ -163,6 +163,7 @@ pb=draw(programs["PYRAMID_FAST"],pw,ph,{"image":lb},step)
 cw,ch=(w+47)//48,(h+47)//48
 mw,mh=(w+23)//24,(h+23)//24
 fw,fh=(w+7)//8,(h+7)//8
+assert g("GetUniformLocation",I,U,C.c_char_p)(programs["REFINE"],b"uSeedStep")>=0,"missing refinement seed step"
 def flow(x,y,lx,ly,px,py):
     cam=draw(programs["CAMERA"],1,1,{"a":px,"b":py},step,nearest=True)
     coarse=draw(programs["MOTION"],cw,ch,{"a":px,"b":py,"camera":cam},step,extra={"uPatch":(1/pw,1/ph)},nearest=True)
@@ -330,3 +331,42 @@ matrix=(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)
 packed_bytes=read(draw(packed,cw//4,ch,{"image":texture(cw,ch,source)},(0,0),matrices={"m":matrix}),cw//4,ch)
 assert packed_bytes==bytes(max(source[i:i+3]) for i in range(0,len(source),4)),"packed crop brightness mismatch"
 print("Exact RGB shader and packed border readback passed")
+
+# Phone capture has 1303 visible RGBA pixels in a 5376-byte row. Padding
+# is magenta to make any leak into the grayscale motion pair obvious.
+if version and version.startswith(b"OpenGL ES 3"):
+    w,h,stride=1303,600,5376
+    lw,lh=(w+3)//4,(h+3)//4
+    pw,ph=(lw+3)//4,(lh+3)//4
+    cw,ch=(w+47)//48,(h+47)//48
+    mw,mh=(w+23)//24,(h+23)//24
+    fw,fh=(w+7)//8,(h+7)//8
+    step=(1/lw,1/lh)
+    def padded_input(dx):
+        pattern=b"".join(bytes((v,v,v,255)) for v in range(10,102))*16
+        rows=[pattern[4*i:4*(i+w)] for i in ((y*13+dx)%92 for y in range(h))]
+        data=bytes((255,0,255,255))*(stride//4-w)
+        raw=data.join(rows)  # No padding beyond the last visible pixel.
+        tex=texture(w,h)
+        store=g("PixelStorei",None,U,I)
+        store(0x0CF5,1)
+        store(0x0CF2,stride//4)
+        try:
+            g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,w,h,0x1908,0x1401,C.c_char_p(raw))
+            assert g("GetError",U)()==0
+        finally:
+            store(0x0CF2,0)
+            store(0x0CF5,4)
+        assert read(tex,w,h)==b"".join(rows),"padded RGBA upload changed pixels"
+        return tex
+    ta,tb=padded_input(0),padded_input(24)
+    la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
+    lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
+    pa=draw(programs["PYRAMID"],pw,ph,{"image":la},step)
+    pb=draw(programs["PYRAMID"],pw,ph,{"image":lb},step)
+    fa=flow(ta,tb,la,lb,pa,pb)
+    fbwd=flow(tb,ta,lb,la,pb,pa)
+    rgb=synth(fa,fbwd,.5,(fw,fh))
+    assert rgb[0::4]==rgb[1::4]==rgb[2::4],"colored pixels in grayscale synthesis"
+    assert min(rgb[0::4])>=9 and max(rgb[0::4])<=102,"unexpected brightness in synthesis"
+    print("1303x600 padded RGBA upload and motion synthesis passed")

@@ -131,7 +131,7 @@ public final class GamePlayerActivity extends Activity {
         statRow(text,p,"stat_charge","Заряд",batteryPct<0?"—":batteryPct+" %",blue,yellow);
         statRow(text,p,"stat_source","Вход",fps+" FPS",pink,Ui.TEXT);
         statRow(text,p,"stat_generated","FG",generatedFps+" FPS",pink,Ui.TEXT);
-        statRow(text,p,"stat_fps","FPS",outputFps+" FPS",pink,Ui.TEXT);
+        statRow(text,p,"stat_fps","Выход",outputFps+" FPS",pink,Ui.TEXT);
         statRow(text,p,"stat_ms","Кадр ≈",outputFps>0?String.format(java.util.Locale.US,"%.1f ms",1000.0/outputFps):"—",pink,Ui.TEXT);
         String size=sourceWidth+"×"+sourceHeight+(resizing||!verified?" …":verifiedWidth!=sourceWidth||verifiedHeight!=sourceHeight?" !":"");
         statRow(text,p,"stat_resolution","Захват",size,blue,Ui.TEXT);
