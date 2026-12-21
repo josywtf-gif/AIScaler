@@ -138,7 +138,16 @@ extern "C" JNIEXPORT jlong JNICALL JNI(pollTimer)(JNIEnv*,jclass,jint id){
 extern "C" JNIEXPORT jboolean JNICALL JNI(presentSupported)(JNIEnv*,jclass){
     EGLDisplay d=eglGetCurrentDisplay();EGLSurface s=eglGetCurrentSurface(EGL_DRAW);if(d==EGL_NO_DISPLAY||s==EGL_NO_SURFACE||!ext(eglQueryString(d,EGL_EXTENSIONS),"EGL_ANDROID_get_frame_timestamps"))return JNI_FALSE;
     auto supported=proc<PFNEGLGETFRAMETIMESTAMPSUPPORTEDANDROIDPROC>("eglGetFrameTimestampSupportedANDROID");
-    return supported&&proc<PFNEGLGETNEXTFRAMEIDANDROIDPROC>("eglGetNextFrameIdANDROID")&&proc<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>("eglGetFrameTimestampsANDROID")&&eglSurfaceAttrib(d,s,EGL_TIMESTAMPS_ANDROID,EGL_TRUE)&&supported(d,s,EGL_DISPLAY_PRESENT_TIME_ANDROID);
+    if(!supported||!proc<PFNEGLGETNEXTFRAMEIDANDROIDPROC>("eglGetNextFrameIdANDROID")||
+       !proc<PFNEGLGETFRAMETIMESTAMPSANDROIDPROC>("eglGetFrameTimestampsANDROID")||
+       !eglSurfaceAttrib(d,s,EGL_TIMESTAMPS_ANDROID,EGL_TRUE))return JNI_FALSE;
+    if(supported(d,s,EGL_DISPLAY_PRESENT_TIME_ANDROID))return JNI_TRUE;
+    eglSurfaceAttrib(d,s,EGL_TIMESTAMPS_ANDROID,EGL_FALSE);
+    return JNI_FALSE;
+}
+extern "C" JNIEXPORT void JNICALL JNI(stopPresent)(JNIEnv*,jclass){
+    EGLDisplay d=eglGetCurrentDisplay();EGLSurface s=eglGetCurrentSurface(EGL_DRAW);
+    if(d!=EGL_NO_DISPLAY&&s!=EGL_NO_SURFACE)eglSurfaceAttrib(d,s,EGL_TIMESTAMPS_ANDROID,EGL_FALSE);
 }
 extern "C" JNIEXPORT jlong JNICALL JNI(nextFrameId)(JNIEnv*,jclass){
     auto next=proc<PFNEGLGETNEXTFRAMEIDANDROIDPROC>("eglGetNextFrameIdANDROID");EGLuint64KHR id=0;return next&&next(eglGetCurrentDisplay(),eglGetCurrentSurface(EGL_DRAW),&id)?(jlong)id:-1;

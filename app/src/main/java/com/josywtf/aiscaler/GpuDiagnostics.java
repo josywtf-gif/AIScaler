@@ -3,6 +3,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import android.opengl.EGL14;
 final class GpuDiagnostics {
+    static final String TRACE_KEY="gpuTrace30";
     private static final String[] STAGES={"copy","luma","motion","refine","synth","output","probe"};
     private static final class Query {final int id,stage;Query(int id,int stage){this.id=id;this.stage=stage;}}
     private final ArrayDeque<Query> queries=new ArrayDeque<>();
@@ -18,6 +19,7 @@ final class GpuDiagnostics {
         outputKind=0;if(!GpuNative.AVAILABLE||!logging&&!enabled&&queries.isEmpty()&&presents.isEmpty())return;
         android.opengl.EGLContext c=EGL14.eglGetCurrentContext();android.opengl.EGLSurface s=EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW);
         if(!c.equals(context)||!s.equals(surface)){reset();context=c;surface=s;}
+        if(enabled&&!logging){reset();return;}
         enabled=logging;
         if(!logging){if(!queries.isEmpty()||!presents.isEmpty()){for(Query q:queries)GpuNative.deleteTimer(q.id);queries.clear();presents.clear();}return;}
         if(!checked){timer=GpuNative.timerSupported();present=GpuNative.presentSupported();checked=true;}
@@ -50,5 +52,7 @@ final class GpuDiagnostics {
         b.append(" presented_original=").append(shownOriginal).append(" presented_synth=").append(shownSynth).append(" presented_repeat=").append(shownRepeat).append(" presented_other=").append(shownOther);
         shownOriginal=shownSynth=shownRepeat=shownOther=0;presentCount=presentInvalid=presentDropped=disjoint=queryDropped=0;return b.toString();
     }
-    void reset(){if(GpuNative.AVAILABLE&&context!=null&&context.equals(EGL14.eglGetCurrentContext()))for(Query q:queries)GpuNative.deleteTimer(q.id);queries.clear();presents.clear();Arrays.fill(counts,0);presentCount=presentInvalid=presentDropped=disjoint=queryDropped=frame=0;lastPresent=0;outputKind=shownOriginal=shownSynth=shownRepeat=shownOther=0;enabled=sampled=timer=present=checked=false;context=null;surface=null;}
+    void reset(){
+        if(present&&surface!=null&&surface.equals(EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)))GpuNative.stopPresent();
+        if(GpuNative.AVAILABLE&&context!=null&&context.equals(EGL14.eglGetCurrentContext()))for(Query q:queries)GpuNative.deleteTimer(q.id);queries.clear();presents.clear();Arrays.fill(counts,0);presentCount=presentInvalid=presentDropped=disjoint=queryDropped=frame=0;lastPresent=0;outputKind=shownOriginal=shownSynth=shownRepeat=shownOther=0;enabled=sampled=timer=present=checked=false;context=null;surface=null;}
 }

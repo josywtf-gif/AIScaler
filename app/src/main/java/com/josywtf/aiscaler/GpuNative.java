@@ -15,6 +15,7 @@ final class GpuNative {
     static native long pollTimer(int query);
     static native void deleteTimer(int query);
     static native boolean presentSupported();
+    static native void stopPresent();
     static native long nextFrameId();
     // -1 pending, -2 unsupported/invalid, positive monotonic timestamp.
     static native long pollPresent(long frameId);

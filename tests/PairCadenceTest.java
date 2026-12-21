@@ -214,7 +214,21 @@ public final class PairCadenceTest {
         }
         runRate(29.97,true);runRate(30.07,true);
     }
+    static void stalledSource(){
+        long[] gaps=new long[12];
+        java.util.Arrays.fill(gaps,40*MS);
+        gaps[3]=80*MS;
+        double rate=OriginalCadence.sourcePeriod(gaps,12,520*MS);
+        require(rate==40*MS&&!OriginalCadence.originalsOnly(rate,SLOT,12,false),"one miss must not disable 25 FPS");
+        gaps[5]=80*MS;
+        require(OriginalCadence.originalsOnly(OriginalCadence.sourcePeriod(gaps,12,560*MS),SLOT,12,false),"sustained slowdown");
+        require(!OriginalCadence.canIdle(true,40,80,false),"unplayed pair");
+        require(!OriginalCadence.canIdle(false,80,80,false),"fresh output");
+        require(!OriginalCadence.canIdle(true,80,80,true),"upload must wake playout");
+        require(OriginalCadence.canIdle(true,80,80,false),"exhausted ring");
+    }
     public static void main(String[] args){
+        stalledSource();
         adaptiveNearThirty();
         uniformRuntime();
         variableInput(false,false);variableInput(true,false);

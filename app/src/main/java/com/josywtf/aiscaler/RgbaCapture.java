@@ -20,6 +20,8 @@ final class RgbaCapture implements AutoCloseable {
     private int slowAcquires,resumeDrops,importAttempts;
     private long resumeCutoff=Long.MIN_VALUE;
     private ByteBuffer packed;
+    final FrameStrip strips=new FrameStrip();
+    volatile boolean traceStrips;
     private final HandlerThread worker=new HandlerThread("AIScaler-rgba");
     private final Handler handler;
     private HandlerThread uploadWorker;private Handler uploadHandler;
@@ -140,6 +142,12 @@ final class RgbaCapture implements AutoCloseable {
             ByteBuffer src=plane.getBuffer();
             int base=src.position(),limit=src.limit(),row=width*4,stride=plane.getRowStride();
             if(stride<row||(long)base+(long)(height-1)*stride+row>limit)throw new IllegalStateException("Invalid RGBA row stride");
+            // Only inspect already mapped CPU planes. Hardware imports never map for tracing.
+            if(traceStrips){
+                Rect crop=image.getCropRect();
+                boolean full=crop.left==0&&crop.top==0&&crop.right==width&&crop.bottom==height;
+                strips.record(image.getTimestamp(),full?FrameStrip.cpu(src,width,height,stride):"cropped");
+            }
             if(unpackBuffer!=0){
                 long uploadStart=System.nanoTime();
                 if(!GpuNative.uploadRgba(src,base,stride,tex,unpackBuffer,width,height))

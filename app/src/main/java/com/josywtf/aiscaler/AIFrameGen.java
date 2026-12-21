@@ -159,6 +159,10 @@ final class AIFrameGen {
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
         "float fast=mix(1.-detail,max(smoothstep(4.,10.,speed),missing),weight);"+
         // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
+        // Unreliable flow in a dim, low-contrast fade must follow the display phase.
+        // Leave supported warps, bright transitions and disocclusions unchanged.
+        "float dim=(1.-smoothstep(.13,.22,max(peakRGB(baseA),peakRGB(baseB))))*(1.-smoothstep(.095,.16,peakRGB(abs(baseA-baseB))));"+
+        "fast*=1.-dim*(1.-smoothstep(.05,.45,weight));"+
         "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,

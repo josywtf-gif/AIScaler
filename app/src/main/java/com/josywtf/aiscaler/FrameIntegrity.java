@@ -6,17 +6,21 @@ import java.nio.*;
 
 /** Sparse asynchronous diagnostic fingerprints, not a full-image corruption detector. */
 final class FrameIntegrity {
-    private static final int W=16,H=12,BYTES=W*H*4,STAGES=4;
+    private static final int W=FrameStrip.W,H=FrameStrip.H,BYTES=W*H*4,STAGES=6;
     private static final String V="attribute vec2 aPos;varying vec2 uv;void main(){gl_Position=vec4(aPos,0.,1.);uv=aPos*.5+.5;}";
-    private static final String F="precision highp float;varying vec2 uv;uniform sampler2D image;uniform mat4 transform;void main(){gl_FragColor=vec4(texture2D(image,(transform*vec4(uv,0.,1.)).xy).rgb,1.);}";
+    private static final String F="precision highp float;varying vec2 uv;uniform highp sampler2D image;uniform mat4 transform;void main(){gl_FragColor=vec4(texture2D(image,(transform*vec4(uv,0.,1.)).xy).rgb,1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final int[] tex=new int[1],fbo=new int[1],pbo=new int[STAGES];
     private final long[] fence=new long[STAGES];
     private final byte[][] data=new byte[STAGES][BYTES];
     private int program,pos,sampler,transform,submitted,received,serial;private long next,deadline;
+    private final float[] strip=new float[16],mappedStrip=new float[16];
+    private int width,height,phase,unmatched;
+    private long a,b,outputId;
+    private String cpuA,cpuB;
     private boolean active,failed,generated;private String latest="";
     FrameIntegrity(){quad.put(new float[]{-1,-1,1,-1,-1,1,1,1}).position(0);}
-    void begin(boolean enabled,long now,boolean fresh){
+    void begin(boolean enabled,long now,boolean fresh,int w,int h){
         active=false;
         if(!enabled){if(program!=0)release();return;}
         if(failed)return;
@@ -28,9 +32,14 @@ final class FrameIntegrity {
                     publish();submitted=received=0;
                 }else{active=true;return;}
             }
-            if(!fresh||now<next)return;
+            if(!fresh||now<next||w<W||h<H)return;
+            width=w;height=h;
+            android.opengl.Matrix.setIdentityM(strip,0);
+            strip[0]=W/(float)w;strip[5]=H/(float)h;
+            strip[12]=((w-W)/2)/(float)w;strip[13]=((h-H)/2)/(float)h;
+            a=b=Long.MIN_VALUE;cpuA=cpuB="na";phase=-1;outputId=-1;
             if(program==0)init();
-            next=now+3_000_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
+            next=now+1_100_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
         }catch(RuntimeException|LinkageError e){fail();}
     }
     private void init(){
@@ -44,12 +53,26 @@ final class FrameIntegrity {
         for(int p:pbo){GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,p);GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER,BYTES,null,GLES30.GL_STREAM_READ);}
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);check();
     }
-    void capture(int source,float[] matrix,int ring){if(active&&(submitted&1)==0){sample(0,source,matrix);sample(1,ring,SuperResolution.IDENTITY);}}
-    void selected(int texture,boolean synth){
-        if(active&&(submitted&4)==0&&(synth||System.nanoTime()>=deadline-60_000_000L)){generated=synth;sample(2,texture,SuperResolution.IDENTITY);}
+    void capture(int source,float[] matrix,int ring,long stamp,RgbaCapture capture){
+        if(!active||(submitted&4)!=0)return;
+        if((submitted&1)==0){
+            a=stamp;cpuA=capture.strips.lookup(stamp);
+            sample(0,source,matrix);
+            if(ring!=0)sample(1,ring,SuperResolution.IDENTITY);
+        }else if((submitted&16)==0&&stamp!=a){
+            b=stamp;cpuB=capture.strips.lookup(stamp);
+            sample(4,source,matrix);sample(5,ring,SuperResolution.IDENTITY);
+        }
     }
-    void output(int x,int y,int w,int h){
-        if(!active||(submitted&4)==0||(submitted&8)!=0||w<W||h<H)return;
+    void selected(int texture,float[] matrix,boolean synth,long left,long right,float t,long id){
+        if(!active||(submitted&4)!=0||left!=a||right!=(synth?b:a))return;
+        // An original displayed before its midpoint must not consume the pair.
+        if(!synth&&(submitted&2)!=0&&System.nanoTime()<deadline-60_000_000L)return;
+        generated=synth;phase=Math.round(t*1000);outputId=id;
+        sample(2,texture,matrix);
+    }
+    void output(int x,int y,int w,int h,long id){
+        if(!active||id!=outputId||(submitted&4)==0||(submitted&8)!=0||w!=width||h!=height)return;
         try{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);read(3,x+(w-W)/2,y+(h-H)/2);}
         catch(RuntimeException|LinkageError e){fail();}
     }
@@ -58,7 +81,8 @@ final class FrameIntegrity {
         try{
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,W,H);
             GLES20.glUseProgram(program);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,input);
-            GLES20.glUniform1i(sampler,0);GLES20.glUniformMatrix4fv(transform,1,false,matrix,0);
+            GLES20.glUniform1i(sampler,0);android.opengl.Matrix.multiplyMM(mappedStrip,0,matrix,0,strip,0);
+            GLES20.glUniformMatrix4fv(transform,1,false,mappedStrip,0);
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);quad.position(0);GLES20.glEnableVertexAttribArray(pos);
             try{GLES20.glVertexAttribPointer(pos,2,GLES20.GL_FLOAT,false,0,quad);GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}
             finally{GLES20.glDisableVertexAttribArray(pos);}
@@ -86,14 +110,17 @@ final class FrameIntegrity {
             }finally{GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);}
         }
     }
-    private String hash(int i){if((received&(1<<i))==0)return "na";int h=0x811c9dc5;for(int p=0;p<BYTES;p++)if((p&3)!=3)h=(h^(data[i][p]&255))*0x01000193;return Integer.toHexString(h);}
+    private String hash(int i){return (received&(1<<i))==0?"na":FrameStrip.summary(ByteBuffer.wrap(data[i]),0,W*4);}
     private void publish(){
         int max=0,sum=0;if((received&3)==3)for(int p=0;p<BYTES;p++)if((p&3)!=3){int d=Math.abs((data[0][p]&255)-(data[1][p]&255));max=Math.max(max,d);sum+=d;}
-        latest=" integrity_seq="+serial+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1);
+        if((received&12)!=12)unmatched++;
+        latest=" integrity_seq="+serial+" strip_rgb_tint_bright=64x8 integrity_a_ns="+a+
+            " integrity_b_ns="+(b==Long.MIN_VALUE?-1:b)+" integrity_phase="+phase+" integrity_output_id="+outputId+
+            " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1);
     }
-    String stats(){String s=failed?" integrity=unavailable":latest.isEmpty()?" integrity=idle":latest;latest="";return s;}
+    String stats(){String s=failed?" integrity=unavailable":latest.isEmpty()?" integrity=idle":latest;latest="";return s+" integrity_unmatched="+unmatched;}
     private static void check(){if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("integrity GL");}
-    private void fail(){release();failed=true;}
+    private void fail(){release();failed=true;GLES20.glGetError();}
     void release(){
         for(int i=0;i<STAGES;i++)if(fence[i]!=0){GLES30.glDeleteSync(fence[i]);fence[i]=0;}
         if(program!=0){GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES30.glDeleteBuffers(STAGES,pbo,0);GLES20.glDeleteFramebuffers(1,fbo,0);GLES20.glDeleteTextures(1,tex,0);GLES20.glDeleteProgram(program);}

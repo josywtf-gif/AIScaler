@@ -209,6 +209,41 @@ shadow_error=err(shadow,image(1,.04))
 print("moving shadow MAE",shadow_error)
 assert shadow_error<.05,"lost motion in a dark texture"
 
+# Regression: the rejected-flow path used to reveal the next dark frame
+# by t=.5, producing 8,16,16,24,24 instead of a gradual five-step fade.
+def gray(v):
+    return bytes((v,v,v,255))*w*h
+for low,high in [(8,16),(16,24),(24,16),(16,8),(8,32),(32,8)]:
+    result=pipeline(gray(low),gray(high))
+    assert max(abs(result[i]-(low+high)/2) for i in region)<=1,"uneven dark fade"
+    for t in (.1,.25,.4,.6,.75,.9):
+        val=synth(missing,missing,t)
+        assert abs(val[region[0]]-((1-t)*low+t*high))<=1,"shadow fallback phase"
+grain=bytes(v for y in range(h) for x in range(w) for v in ((19,)*3+(255,) if (x+y)%2 else (13,)*3+(255,)))
+noisy=pipeline(gray(16),grain)
+assert max(abs(noisy[i]-16) for i in region)<=2,"grain jumped to next frame"
+def shadow_edge(x):
+    return (bytes((32,32,32,255))*x+bytes((8,8,8,255))*(w-x))*h
+edge_mid=pipeline(shadow_edge(50),shadow_edge(58))
+assert err(edge_mid,shadow_edge(54))<.5,"moving shadow lost its warp"
+
+# Attribute a single contaminated source to its two neighboring pairs.
+clean=[image(x,.15) for x in (0,2,4)]
+bad=bytearray(clean[1])
+for y in range(20,54):
+    bad[4*w*y:4*(w*y+87)]=bytes([(0,255,0,255),(255,0,255,255),(255,255,255,255)][y//6%3])*87
+band_area=[4*(w*y+x) for y in range(22,52) for x in range(3,83)]
+def tinted(frame):
+    return sum(abs(frame[i+1]-(frame[i]+frame[i+2])/2)>=64 for i in band_area)
+assert tinted(bad)==1600
+for a0,b0 in zip(clean,clean[1:]):
+    assert tinted(pipeline(a0,b0))==0,"tint in clean pair"
+contaminated=[pipeline(clean[0],bytes(bad)),pipeline(bytes(bad),clean[2])]
+for mid_bad in contaminated:
+    assert all(max(mid_bad[i:i+3])-min(mid_bad[i:i+3])<=1 for i in region
+               if i//(4*w)>70),"band propagated outside the affected area"
+print("Shadow ramps, grain, moving edge and injected-band counts",*[tinted(f) for f in contaminated])
+
 # Repeated texture can alias on 1/16 luma even for a pure horizontal pan.
 # Check every whole-pixel displacement, including nonmultiples of four.
 worst=0.
