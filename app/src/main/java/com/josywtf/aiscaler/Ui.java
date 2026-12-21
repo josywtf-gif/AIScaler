@@ -106,7 +106,7 @@ final class Ui {
         observe(parent,p,sync,PostProcess.KEY);
     }
     static void generation(LinearLayout l){
-        switchSetting(l,"Генерация кадров","frameMode");
+        switchSetting(l,"Повтор кадров до 60 FPS","frameMode");
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});
     }
     static void statistics(LinearLayout l){

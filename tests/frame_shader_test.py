@@ -348,6 +348,19 @@ if version and version.startswith(b"OpenGL ES 3"):
     mw,mh=(w+23)//24,(h+23)//24
     fw,fh=(w+7)//8,(h+7)//8
     step=(1/lw,1/lh)
+    # Repeat the same uploaded original through the production output shader.
+    # No bright or dark line may appear between the two static edges.
+    for bg,edge in ((8,255),(8,52),(165,3)):
+        rows=[bytes([v,v,v,255])*w for v in (bg,edge)]
+        data=b"".join(rows[int(y in (296,304))] for y in range(h))
+        src=texture(w,h,data)
+        for i in range(3):
+            frame=read(draw(output,w,h,{"image":src},(1/w,1/h),matrices={"uMatrix":flip,"uCrop":ident},
+                            floats={"uQuality":1.,"uSat":1.,"uPost":0.}),w,h)
+            if i==0: first_output=frame
+            assert frame==first_output,"repeat changed original"
+            assert frame[299*w*4:300*w*4]==rows[0],"new stripe on repeated frame"
+    print("1303x600 repeated original, shadows and highlights passed")
     def padded_input(dx, staged=False):
         pattern=b"".join(bytes((v,v,v,255)) for v in range(10,102))*16
         rows=[pattern[4*i:4*(i+w)] for i in ((y*13+dx)%92 for y in range(h))]
