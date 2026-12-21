@@ -198,6 +198,33 @@ public final class PairCadenceTest {
         }
         require(original==300&&synth==300,"locked drift 30+30");
     }
+    // Reproduce a 30fps source with a 5ms offset from the independent 60Hz grid.
+    // Continuous lattice correction must recover originals without a fixed 2:1 mode.
+    static void adaptiveSourceGrid(){
+        for(long period:new long[]{2*SLOT,33_250_000L}){
+            OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();
+            OriginalCadence.Choice choice=new OriginalCadence.Choice();
+            long[] ring=new long[5];long offset=0,previous=0,last=Long.MIN_VALUE,source=0;
+            int current=-1,frames=0,originals=0,generated=0;
+            for(int k=0;k<150;k++){
+                long base=k*SLOT;
+                while(source*period+5*MS<=base+41*MS){
+                    long stamp=source++*period+5*MS;current=(current+1)%ring.length;ring[current]=stamp;
+                    frames=Math.min(ring.length,frames+1);grid.observe(stamp,SLOT);
+                }
+                offset=grid.offset(base,offset,SLOT);
+                long target=k==0?base+offset:OriginalCadence.boundedAdvance(previous,base+offset,SLOT);
+                previous=target;
+                OriginalCadence.selectUniform(ring,ring,current,frames,target,SLOT,last,AIFrameGen.MAX_PAIR,false,false,choice);
+                if(k>=50){
+                    require(choice.time>last,"aligned adaptive grid must not repeat a slot");
+                    if(choice.phase==0f)originals++;else generated++;
+                }
+                last=Math.max(last,choice.time);
+            }
+            require(originals>=40&&generated>=40,"adaptive alignment retains real and generated frames: "+originals+"/"+generated);
+        }
+    }
     static void adaptiveNearThirty(){
         long slot=1_000_000_000L/60,base=OriginalCadence.liveDelay(2.*slot,slot);
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
@@ -229,6 +256,7 @@ public final class PairCadenceTest {
     }
     public static void main(String[] args){
         stalledSource();
+        adaptiveSourceGrid();
         adaptiveNearThirty();
         uniformRuntime();
         variableInput(false,false);variableInput(true,false);
