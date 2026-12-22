@@ -231,11 +231,15 @@ final class AIFrameGen {
         "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
         "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
         "m.b=min(m.b,coverage)*(1.-smoothstep(.6,2.4,spread));return m;}"+
-        // The inverse-warp anchor must be reconstructed from trusted samples
-        // before any displacement is used. Filtering only at the final anchor
-        // lets rejected neighbours steer the lookup into another surface.
-        "vec3 anchorField(highp sampler2D flow,highp sampler2D source,vec2 z,vec3 base,float t){vec3 seed=field(flow,z,base);"+
-        "vec2 p=z-t*decode(seed)*smoothstep(0.,FG_CONF_LOW,seed.b)*uStep;return field(flow,p,texture2D(source,p).rgb);}"+
+        // Use the original two inverse-warp iterations. Rejected samples
+        // contribute neutral displacement, not arbitrary geometry. Preserve
+        // the bilinear footprint (no renormalization at visibility boundaries).
+        "vec2 seedVector(highp sampler2D tex,vec2 p){vec2 n=max(uFieldSize,vec2(1.)),uv=p*n-.5,f=fract(uv),q=(floor(uv)+.5)/n;"+
+        "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
+        "vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y)*step(vec4(.5/255.),vec4(l.b,r.b,u.b,v.b));"+
+        "return decode(l.rgb)*w.x+decode(r.rgb)*w.y+decode(u.rgb)*w.z+decode(v.rgb)*w.w;}"+
+        "vec3 anchorField(highp sampler2D flow,highp sampler2D source,vec2 z,vec3 base,float t){vec2 p=z-t*seedVector(flow,z)*uStep;"+
+        "p=z-t*seedVector(flow,p)*uStep;return field(flow,p,texture2D(source,p).rgb);}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
