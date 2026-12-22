@@ -21,6 +21,7 @@ static thread_local PFNEGLCREATESYNCKHRPROC createSync;
 static thread_local PFNEGLCLIENTWAITSYNCKHRPROC waitSync;
 static thread_local PFNEGLDESTROYSYNCKHRPROC destroySync;
 static thread_local GLuint src,externalSrc,externalProgram,fb[2];
+static thread_local GLint externalImageUniform=-1,externalFlipUniform=-1;
 static thread_local PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client;
 static thread_local PFNEGLCREATEIMAGEKHRPROC createImage;
 static thread_local PFNEGLDESTROYIMAGEKHRPROC destroyImage;
@@ -79,6 +80,7 @@ static void initExternal(){
     if(v&&f){externalProgram=glCreateProgram();if(externalProgram){glAttachShader(externalProgram,v);glAttachShader(externalProgram,f);glLinkProgram(externalProgram);GLint ok=0;glGetProgramiv(externalProgram,GL_LINK_STATUS,&ok);if(!ok){glDeleteProgram(externalProgram);externalProgram=0;}}}
     if(v)glDeleteShader(v);if(f)glDeleteShader(f);
     if(externalProgram){
+        externalImageUniform=glGetUniformLocation(externalProgram,"image");externalFlipUniform=glGetUniformLocation(externalProgram,"flipY");
         glGenTextures(1,&externalSrc);glBindTexture(GL_TEXTURE_EXTERNAL_OES,externalSrc);
         glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_EXTERNAL_OES,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
@@ -128,7 +130,7 @@ extern "C" JNIEXPORT jint JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject obj
             externalOk=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
             if(externalOk){
                 glViewport(0,0,w,h);glDisable(GL_BLEND);glDisable(GL_DITHER);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-                glUseProgram(externalProgram);glUniform1i(glGetUniformLocation(externalProgram,"image"),0);glUniform1i(glGetUniformLocation(externalProgram,"flipY"),flip?1:0);
+                glUseProgram(externalProgram);glUniform1i(externalImageUniform,0);glUniform1i(externalFlipUniform,flip?1:0);
                 glDrawArrays(GL_TRIANGLES,0,3);externalOk=glGetError()==GL_NO_ERROR;glUseProgram(0);
             }
         }

@@ -99,7 +99,7 @@ def compute_texture(w,h):
     g("TexStorage2D",None,U,I,U,I,I)(0x0DE1,1,0x8058,w,h)
     assert g("GetError",U)()==0
     return tid.value
-def compute_synth(out,w,h,inputs,step,phase,field):
+def compute_synth(out,w,h,inputs,step,phase,field,fallback=False):
     g("BindFramebuffer",None,U,U)(0x8D40,0)
     g("UseProgram",None,U)(compute_pid)
     loc=lambda name:g("GetUniformLocation",I,U,C.c_char_p)(compute_pid,name.encode())
@@ -108,6 +108,7 @@ def compute_synth(out,w,h,inputs,step,phase,field):
     g("Uniform2f",None,I,F,F)(loc("uStep"),*step)
     g("Uniform2f",None,I,F,F)(loc("uFieldSize"),*field)
     g("Uniform1f",None,I,F)(loc("uPhase"),phase)
+    g("Uniform1f",None,I,F)(loc("uFallback"),float(fallback))
     g("MemoryBarrier",None,U)(0x20)
     bind_image=g("BindImageTexture",None,U,U,I,C.c_ubyte,I,U,U)
     bind_image(0,out,0,0,0,0x88B9,0x8058)
@@ -237,6 +238,25 @@ weak=texture(4,4,b"".join(bytes((136,128,c,255))*4 for c in (0,32,32,0)))
 for phase in (.25,.4,.5,.75):
     weak_result=synth(weak,weak,phase)
     assert max(weak_result[0::4])-min(weak_result[0::4])<=1,("weak-flow band",phase)
+# One confident sample among four must not promote the unsupported tiles
+# to near-perfect confidence (old result ~0.97 vs 0.25).
+field_src=(path/"SYNTH_ES3.frag").read_text().split("void main(){",1)[0]
+field_probe=program(field_src+"void main(){float c=field(forwardFlow,vec2(.5),vec3(.5)).b;fgColor=vec4(c,c,c,1.);}")
+sparse_field=texture(2,2,bytes((128,128,255,128))+bytes((128,128,0,128))*3)
+coverage=read(draw(field_probe,1,1,{"forwardFlow":sparse_field},step,extra={"uFieldSize":(2,2)}),1,1)[0]
+assert 62<=coverage<=65,("unsupported tile confidence",coverage)
+# The deadline fallback must use actual endpoint RGB at each phase.
+fa_color=bytes((18,72,130,255))*w*h
+fb_color=bytes((160,30,22,255))*w*h
+fallback_inputs={"a":texture(w,h,fa_color),"b":texture(w,h,fb_color),"forwardFlow":sparse_field,"backwardFlow":sparse_field}
+for t in (.15,.35,.65,.85):
+    expected=bytes(round(x*(1-t)+y*t) for x,y in zip(fa_color,fb_color))
+    fallback_frag=read(draw(programs["SYNTH"],w,h,fallback_inputs,step,t,extra={"uFieldSize":(2,2)},floats={"uFallback":1.}),w,h)
+    compute_synth(compute_out,w,h,fallback_inputs,step,t,(2,2),True)
+    for result in (fallback_frag,read(compute_out,w,h)):
+        assert max(abs(result[i]-expected[i]) for i in range(len(result)) if i%4!=3)<=1,"deadline fallback uses wrong RGB/phase"
+    g("UseProgram",None,U)(programs["SYNTH"])
+    g("Uniform1f",None,I,F)(g("GetUniformLocation",I,U,C.c_char_p)(programs["SYNTH"],b"uFallback"),0.)
 # Consecutive original/synth/original frames must follow exposure monotonically.
 # Repeat the transition in both directions, including dark surfaces.
 for start,end in ((8,48),(48,8),(20,21),(21,20),(90,175),(175,90)):

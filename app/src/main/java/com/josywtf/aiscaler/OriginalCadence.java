@@ -173,7 +173,7 @@ final class OriginalCadence {
         return expected+Math.max(-limit,Math.min(limit,desired-expected));
     }
     static long recoveryTarget(long target,long oldest,long now,long refillUntil){
-        return now<refillUntil?oldest:target;
+        return now<refillUntil?Math.max(oldest,target):target;
     }
     // Repair only the output target. The source clock is owned by arrival/PTS observations.
     static long rebaseTarget(long target,long bounded,long previous,long slot,boolean fresh){
@@ -238,6 +238,10 @@ final class OriginalCadence {
     }
     // A delayed Choreographer timestamp may be more than one slot old.
     // Use the next future deadline for preparation only; never move playout.
+    static boolean allowOnDemand(boolean ready,long remaining,long slot){return ready&&slot>0&&remaining>=slot/4;}
+    static boolean usefulPreparation(long a,long b,long target,long last,long slot,long maxPair){
+        long gap=b-a;return slot>0&&gap>=slot*.70&&gap<=Math.min(maxPair,AIFrameGen.MAX_PAIR)&&b>Math.max(target,last)&&a<target+2*slot;
+    }
     static long preparationBudget(long tick,long now,long slot){
         if(slot<=0)return 0;
         long age=Math.max(0,now-tick);

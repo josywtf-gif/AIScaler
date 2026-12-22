@@ -112,7 +112,11 @@ final class AsyncRgbaUpload {
                 if(source.hasReady())kick();
                 return Long.MIN_VALUE;
             }
-            if(newest!=next&&System.nanoTime()-next.readyAt>50_000_000L){next.state=FREE;drops++;staleDrops++;next=newest;}
+            if(newest!=next&&System.nanoTime()-next.arrival>50_000_000L){
+                // READY slots have completed their upload fences. Discard superseded work together.
+                for(Slot s:slots)if(s.state==READY&&s!=newest&&s.stamp<=newest.stamp){s.state=FREE;drops++;staleDrops++;}
+                next=newest;
+            }
             readyAgeMax=Math.max(readyAgeMax,System.nanoTime()-next.readyAt);
             old=active;active=next;activeView=0;next.state=ACTIVE;sourceUsed=false;System.arraycopy(next.matrix,0,matrix,0,16);
         }
