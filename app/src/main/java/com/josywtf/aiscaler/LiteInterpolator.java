@@ -423,10 +423,14 @@ final class LiteInterpolator {
     boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
         if(simple||nativeRate)return false;
         if(frames<2){precomputeNoPair++;prepTooFew++;return false;}
-        // Prepare only the immediately upcoming slot; never speculate on a
-        // later pair, or evict flow needed by the next display deadline.
+        // An original needs no flow. Use its spare slot to prepare the next
+        // known synthesis pair, but never evict a pair needed by an imminent synth.
         pollIdentity();
         OriginalCadence.selectPlayout(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);
+        if(nextChoice.reason==OriginalCadence.NONE&&nextChoice.phase==0f&&nextChoice.time>lastTime){
+            long originalTime=nextChoice.time;
+            OriginalCadence.selectPlayout(stamps,current,frames,target+slot,slot,originalTime,maxPair,locked,nativeRate,nextChoice);
+        }
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return false;}
         if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return false;}
         if(nextChoice.phase<=0){precomputeNoPair++;prepOriginal++;return false;}

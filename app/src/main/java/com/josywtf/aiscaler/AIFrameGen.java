@@ -96,7 +96,7 @@ final class AIFrameGen {
         "float fitConfidence(float zero,float err,float mag){float fit=1.-smoothstep(.018,.115,err);"+
         // A large relative gain can still leave a visible RGB mismatch.
         "float gain=smoothstep(.035,.50,(zero-err)/max(zero,.008));"+
-        "return mag<.35?fit:fit*gain*(1.-smoothstep(.012,.085,err));}";
+        "return mag<.35?fit:gain*min(fit,1.-smoothstep(.012,.085,err));}";
     // All levels encode displacement in the same normalized flow units.
     // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback.
     static final String PYRAMID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
@@ -210,7 +210,7 @@ final class AIFrameGen {
         // Joint bilinear reconstruction on the four actual texel centers.
         // Alpha stores source luminance. Confidence and range weights are
         // continuous across cell edges, including zero-confidence sky.
-        "float support(vec4 m,float y){float edge=abs(m.a-y);return (.08+.92*m.b)*mix(1.,.08,smoothstep(.04,.22,edge));}"+
+        "float support(vec4 m,float y){float edge=abs(m.a-y);return (.01+.99*m.b)*mix(1.,.08,smoothstep(.04,.22,edge));}"+
         "vec3 field(highp sampler2D tex,vec2 p,vec3 color){vec2 n=max(uFieldSize,vec2(1.)),uv=p*n-.5,f=fract(uv),q=(floor(uv)+.5)/n;"+
         "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
         "float y=.01+.99*dot(color,vec3(.25,.5,.25));vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);"+
@@ -243,8 +243,8 @@ final class AIFrameGen {
         // When the reciprocal sample straddles a displacement boundary,
         // resolve the competing surfaces using the destination pixel's guide.
         "float mismatchA=length(df+decode(rev)),mismatchB=length(dg+decode(fwd));"+
-        "if(mismatchA>1.8)rev=mix(rev,field(backwardFlow,matchB,baseB),smoothstep(1.8,2.2,mismatchA));"+
-        "if(mismatchB>1.8)fwd=mix(fwd,field(forwardFlow,matchA,baseA),smoothstep(1.8,2.2,mismatchB));"+
+        "if(mismatchA>1.8)rev=mix(rev,field(backwardFlow,matchB,pairedB),smoothstep(1.8,2.2,mismatchA));"+
+        "if(mismatchB>1.8)fwd=mix(fwd,field(forwardFlow,matchA,pairedA),smoothstep(1.8,2.2,mismatchB));"+
         // Only a common signed lighting change on reciprocal paths may
         // relax photometry. Both output colors still use the real phase.
         "vec3 da=ca-pairedB,db=pairedA-cb;float light=dot(da+db,vec3(.125,.25,.125));"+
@@ -256,14 +256,14 @@ final class AIFrameGen {
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
         // Search-limit vectors are clipped hypotheses, not reliable motion.
         "float limitA=1.-smoothstep(24.,29.,max(abs(df.x),abs(df.y))),limitB=1.-smoothstep(24.,29.,max(abs(dg.x),abs(dg.y)));confA*=limitA;confB*=limitB;"+
-        "float zero=diff(baseA,baseB),pairErr=diff(ca,cb);"+
+        "float zero=diff(baseA,baseB),pairErr=photoError(ca,cb,sharedLight,penalty);"+
         // Compare both the stationary and moving hypotheses under the SAME
         // lighting model. Otherwise an exposure offset rewards false motion.
         "float zeroFit=photoError(baseA,baseB,sharedLight,penalty);"+
         "float zeroA=photoError(ca,texture2D(b,pa).rgb,sharedLight,penalty),zeroB=photoError(cb,texture2D(a,pb).rgb,-sharedLight,penalty);"+
         "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zeroFit,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zeroFit,eb));"+
         // Agreement between warped samples is evidence only when both geometries and fits support it.
-        "float paired=evidence(zeroFit,photoError(ca,cb,sharedLight,penalty))*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
+        "float paired=evidence(zeroFit,pairErr)*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
@@ -273,11 +273,14 @@ final class AIFrameGen {
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
         "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
-        "wa*=mix(shadow,1.,confA);wb*=mix(shadow,1.,confB);"+
+        "float reciprocal=min(consistent(df,dg),min(ga,gb))*min(photo(ea),photo(eb));"+
+        "float shadowTrust=smoothstep(.60,.90,reciprocal)*smoothstep(.15,.55,min(evA,evB));"+
+        "wa*=mix(shadow,1.,max(confA,shadowTrust));wb*=mix(shadow,1.,max(confB,shadowTrust));"+
         // Soft local visibility arbitration, not a hard full-screen A/B switch.
         "float disagree=smoothstep(.035,.18,pairErr);"+
         "float advantage=smoothstep(.04,.34,abs(confA-confB)+(1.-consistent(df,dg))*.20);"+
-        "float preferA=smoothstep(-.12,.12,confA-confB+(1.-2.*t)*.08);"+
+        // Do not change visibility preference merely because the display phase changes.
+        "float preferA=smoothstep(-.12,.12,confA-confB);"+
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
         // Discarded vectors cannot select different fallback phases on adjacent blocks.
@@ -299,6 +302,11 @@ final class AIFrameGen {
         // interpolates both matched endpoint colors at the display time.
         "vec3 pathA=mix(ca,pairedB,t),pathB=mix(pairedA,cb,t);"+
         "vec3 base=mix(baseA,baseB,t),warped=(aWeight*pathA+bWeight*pathB)/max(sum,.00001);"+
+        // If a dark region has conflicting geometry, fade the displacement
+        // correction at both endpoints. Keep reliable motion untouched.
+        // RGB always shares one temporal phase and one scalar weight.
+        "float ambiguous=(1.-shadow)*disagree*(1.-shadowTrust);"+
+        "weight*=mix(1.,4.*t*(1.-t),ambiguous);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
