@@ -1,6 +1,6 @@
 package com.josywtf.aiscaler;
 
-/** Bidirectional GPU interpolation with a one-pair motion predictor. Spatial quality remains in AIQuality. */
+/** Bidirectional GPU interpolation. Runtime motion is pair-only; spatial quality remains in AIQuality. */
 final class AIFrameGen {
     private AIFrameGen(){}
     // Motion uses non-uniform search loops. On ES3 explicitly sample the only
@@ -49,7 +49,7 @@ final class AIFrameGen {
     static final int RING=6,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=12;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
-        MIN_DELAY=16_000_000L,MAX_DELAY=70_000_000L,MAX_PAIR=55_000_000L,
+        MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
         STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
     // Reject pairs outside the current cadence rather than changing the display pipeline.
     static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.00125;
@@ -62,10 +62,10 @@ final class AIFrameGen {
         float ratio=after/(float)before;
         return ratio>=.5f&&ratio<=2f?ratio:0;
     }
+    // A fixed search policy prevents adjacent pairs using different geometry.
+    static final float PAIR_DETAIL=.65f;
     static float detailBudget(float current,boolean busy,int height){
-        float ceiling=Math.min(1f,720f/Math.max(1,height));
-        float target=busy?.35f:ceiling;
-        return current+Math.max(-.035f,Math.min(.008f,target-current));
+        return PAIR_DETAIL;
     }
     // Diagnostic midpoint: no motion fields or warped samples.
     static final String SIMPLE_SYNTH="precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform float uPhase;void main(){gl_FragColor=vec4(mix(texture2D(a,vUV).rgb,texture2D(b,vUV).rgb,clamp(uPhase,0.,1.)),128./255.);}";
@@ -188,7 +188,8 @@ final class AIFrameGen {
         "vec3 gx=abs(texture2D(a,vUV-sx).rgb-center)+abs(texture2D(a,vUV+sx).rgb-center);"+
         "vec3 gy=abs(texture2D(a,vUV-sy).rgb-center)+abs(texture2D(a,vUV+sy).rgb-center);"+
         "float detail=peakRGB(max(gx,gy))*shadowScale(peakRGB(center)),guide=.01+.99*dot(center,vec3(.25,.5,.25));"+
-        "float continuity=texture2D(scene,vec2(.5)).a;if(continuity<=.75)guide=0.;"+
+        // In pair-only mode alpha is the luminance guide, not a history flag.
+        "float continuity=texture2D(scene,vec2(.5)).a;if(abs(uHistory)>.01&&continuity<=.75)guide=0.;"+
         "if(detail<.001){gl_FragColor=vec4(packFlow(best,0.),guide);return;}"+
         "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),guide);return;}candidate(seedD,best,v);"+
         "if(abs(uHistory)>.01&&continuity>.75&&v>.002)predict(seedD,best,v);"+
@@ -197,7 +198,7 @@ final class AIFrameGen {
         // Spend extra diagonal trials on unresolved fine edges only. Fade
         // their benefit in over a range of budgets, without a grid resize.
         "float effort=smoothstep(.08,.26,detail)*smoothstep(.25,.9,uDetail);"+
-        "if(effort>0.&&v>.008){vec2 c=best;float old=v;vec2 alt=c;float score=v;"+
+        "if(uDetail>=.9&&effort>0.&&v>.008){vec2 c=best;float old=v;vec2 alt=c;float score=v;"+
         "candidate(c+vec2(.25,.25),alt,score);candidate(c-vec2(.25,.25),alt,score);"+
         "candidate(c+vec2(-.25,.25),alt,score);candidate(c-vec2(-.25,.25),alt,score);"+
         "if(score<old*effort){best=alt;v=score;}}"+
@@ -220,6 +221,7 @@ final class AIFrameGen {
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
+        "float photoError(vec3 x,vec3 y,vec3 light,float penalty){return min(diff(x,y),diff(x,y+light)+penalty);}"+
         "float evidence(float zero,float err){return smoothstep(.025,.40,(zero-err)/max(zero,.012));}"+
         // Evaluate improvement at the actual source anchor, not solely at the output pixel.
         // Low contrast matches still need positive evidence, reciprocal geometry and photometry.
@@ -231,6 +233,9 @@ final class AIFrameGen {
         "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
         "f=field(forwardFlow,pa,texture2D(a,pa).rgb);g=field(backwardFlow,pb,texture2D(b,pb).rgb);"+
+        // Both weights are exactly zero below the confidence floor. Avoid
+        // reciprocal and RGB sampling in rejected regions; preserve RGB phase.
+        "if(max(f.b,g.b)<=FG_CONF_LOW){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
         "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
@@ -245,17 +250,20 @@ final class AIFrameGen {
         "vec3 da=ca-pairedB,db=pairedA-cb;float light=dot(da+db,vec3(.125,.25,.125));"+
         "float stable=(1.-smoothstep(.01,.05,peakRGB(abs(da-db))))*consistent(df,dg)*min(f.b,g.b);"+
         "vec3 sharedLight=vec3(clamp(light,-.12,.12)*stable);"+
-        "float ea=min(diff(ca,pairedB),diff(ca,pairedB+sharedLight)+.08*abs(light)),eb=min(diff(cb,pairedA),diff(cb,pairedA-sharedLight)+.08*abs(light));"+
+        "float penalty=.08*abs(light);float ea=photoError(ca,pairedB,sharedLight,penalty),eb=photoError(cb,pairedA,-sharedLight,penalty);"+
         "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
         // Search-limit vectors are clipped hypotheses, not reliable motion.
         "float limitA=1.-smoothstep(24.,29.,max(abs(df.x),abs(df.y))),limitB=1.-smoothstep(24.,29.,max(abs(dg.x),abs(dg.y)));confA*=limitA;confB*=limitB;"+
         "float zero=diff(baseA,baseB),pairErr=diff(ca,cb);"+
-        "float zeroA=diff(ca,texture2D(b,pa).rgb),zeroB=diff(cb,texture2D(a,pb).rgb);"+
-        "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zero,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zero,eb));"+
+        // Compare both the stationary and moving hypotheses under the SAME
+        // lighting model. Otherwise an exposure offset rewards false motion.
+        "float zeroFit=photoError(baseA,baseB,sharedLight,penalty);"+
+        "float zeroA=photoError(ca,texture2D(b,pa).rgb,sharedLight,penalty),zeroB=photoError(cb,texture2D(a,pb).rgb,-sharedLight,penalty);"+
+        "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zeroFit,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zeroFit,eb));"+
         // Agreement between warped samples is evidence only when both geometries and fits support it.
-        "float paired=evidence(zero,pairErr)*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
+        "float paired=evidence(zeroFit,photoError(ca,cb,sharedLight,penalty))*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
@@ -281,6 +289,11 @@ final class AIFrameGen {
         // Keep the accepted motion/visibility weights, but never let rejected
         // motion change the temporal coordinate of the unwarped endpoints.
         "float weight=max(va,vb)*smoothstep(0.,.025,sum);"+
+        // Weak, disagreeing motion must not create a flash on a locally unchanged
+        // surface. Strong reciprocal motion can still reveal a moving thin edge.
+        "float stableLocal=1.-smoothstep(.004,.035,zero);"+
+        "float conflicting=disagree*(1.-smoothstep(.35,.8,min(confA,confB)));"+
+        "weight*=1.-stableLocal*conflicting;"+
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
         // Visibility chooses geometry, not temporal phase. Each accepted path
         // interpolates both matched endpoint colors at the display time.

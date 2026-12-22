@@ -113,7 +113,7 @@ public final class PairCadenceTest {
         require(AIFrameGen.RATE_WINDOW==12,"cadence uses twelve recent intervals");
         for(long slot:new long[]{SLOT,1_000_000_000L/60}){
             long base=OriginalCadence.liveDelay(2.*slot,slot);
-            require(OriginalCadence.liveDelay(2.*slot,slot,true)==base&&base>=60*MS&&base<=70*MS,"same queue target for every phase");
+            require(OriginalCadence.liveDelay(2.*slot,slot,true)==base&&base==48*MS,"same queue target for every phase");
             require(OriginalCadence.liveDelay(2.*slot,slot,false)==base,"unlocked delay unchanged");
             require(OriginalCadence.liveDelay(22_222_222.,slot,true)==OriginalCadence.liveDelay(22_222_222.,slot),"45 fps unchanged");
         }
@@ -317,7 +317,7 @@ public final class PairCadenceTest {
         float detail=1;
         for(int i=0;i<1000;i++){
             float next=AIFrameGen.detailBudget(detail,i%120<30,1080);
-            require(Math.abs(next-detail)<.036f&&next>=.35f&&next<=1,"continuous detail budget");
+            require(next==AIFrameGen.PAIR_DETAIL,"fixed pair search regardless of GPU load");
             detail=next;
         }
         require(OriginalCadence.needsPulse(SLOT,4*SLOT,true),"initial capture refill");
@@ -334,7 +334,9 @@ public final class PairCadenceTest {
         require(OriginalCadence.originalsOnly(40*MS,SLOT,12,true),"thermal bypass at 25");
         require(OriginalCadence.originalsOnly(22*MS,SLOT,2,false),"startup bypass at 45");
         require(!OriginalCadence.originalsOnly(40*MS,SLOT,12,false),"25 fps is supported");
-        require(OriginalCadence.liveDelay(40*MS,SLOT)==4*SLOT,"25 fps has lookahead");
+        require(OriginalCadence.liveDelay(40*MS,SLOT)==48*MS,"25 fps bounded lookahead");
+        for(double rate:new double[]{25,27.5,29.97,30,35,40,44.9,45})
+            require(OriginalCadence.liveDelay(1e9/rate,SLOT)==48*MS,"fixed low latency budget "+rate);
         require(OriginalCadence.doubleRate(1e9/30,1_000_000_000L/60),"integer display clock accepts 30 FPS");
         require(!OriginalCadence.doubleRate(1e9/29.97,SLOT),"29.97 FPS uses fractional phases");
         long[] pair25={0,40*MS};

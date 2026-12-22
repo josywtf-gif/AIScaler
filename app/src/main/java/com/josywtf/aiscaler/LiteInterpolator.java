@@ -21,8 +21,7 @@ final class LiteInterpolator {
     private Program copy,luma,pyramid,camera,motion,mid,refine,synth,holdCopy,probeProgram;
     private boolean computeSynthesis;
     private int preparedHits,preparedMisses,historyCandidates,prepReady,prepPending;
-    private float detail=1;
-    private boolean urgent;
+    private float detail=AIFrameGen.PAIR_DETAIL;
     void budget(boolean ready,boolean late){
         if(ready)prepReady++;else prepPending++;
         detail=AIFrameGen.detailBudget(detail,!ready||late,Math.min(w,h));
@@ -407,13 +406,13 @@ final class LiteInterpolator {
     private void flow(int a,int b,int raw,int fine,int previous,float ratio){
         target(CAMERA,1,1,camera);bind(camera,"a",0,textures[PYRAMID+a]);bind(camera,"b",1,textures[PYRAMID+b]);GLES20.glUniform2f(camera.u("uStep"),flowStepX,flowStepY);draw(camera);
         target(raw,cw,ch,motion);bind(motion,"a",0,textures[PYRAMID+a]);bind(motion,"b",1,textures[PYRAMID+b]);bind(motion,"camera",2,textures[CAMERA]);GLES20.glUniform2f(motion.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(motion.u("uPatch"),1f/pw,1f/ph);draw(motion);
-        target(MID,mw,mh,mid);bind(mid,"a",0,textures[N+a]);bind(mid,"b",1,textures[N+b]);bind(mid,"seed",2,textures[raw]);bind(mid,"camera",3,textures[CAMERA]);GLES20.glUniform1f(mid.u("uUrgent"),urgent?1f:0f);GLES20.glUniform2f(mid.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(mid.u("uPatch"),2*flowStepX,2*flowStepY);draw(mid);
+        target(MID,mw,mh,mid);bind(mid,"a",0,textures[N+a]);bind(mid,"b",1,textures[N+b]);bind(mid,"seed",2,textures[raw]);bind(mid,"camera",3,textures[CAMERA]);GLES20.glUniform1f(mid.u("uUrgent"),0f);GLES20.glUniform2f(mid.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(mid.u("uPatch"),2*flowStepX,2*flowStepY);draw(mid);
         target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[MID]);
         bind(refine,"scene",3,textures[CAMERA]);
         bind(refine,"previousBack",4,textures[ratio==0?MID:previous+1]);
         bind(refine,"previousForward",5,textures[ratio==0?MID:previous]);
         GLES20.glUniform1f(refine.u("uHistory"),ratio);
-        GLES20.glUniform1f(refine.u("uDetail"),urgent?0f:detail);
+        GLES20.glUniform1f(refine.u("uDetail"),detail);
         GLES20.glUniform2f(refine.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(refine.u("uPixel"),flowScale/w,flowScale/h);GLES20.glUniform2f(refine.u("uSeedStep"),1f/mw,1f/mh);draw(refine);
         for(int unit=4;unit<=5;unit++){
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);
@@ -424,21 +423,10 @@ final class LiteInterpolator {
     boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
         if(simple||nativeRate)return false;
         if(frames<2){precomputeNoPair++;prepTooFew++;return false;}
-        // Look through an original or a cached second phase. Build at most one
-        // new flow per draw and never evict a pair needed on the next slot.
-        long previous=lastTime;
+        // Prepare only the immediately upcoming slot; never speculate on a
+        // later pair, or evict flow needed by the next display deadline.
         pollIdentity();
-        for(int ahead=0;ahead<3;ahead++){
-            OriginalCadence.selectPlayout(stamps,current,frames,target+ahead*slot,slot,previous,maxPair,locked,nativeRate,nextChoice);
-            if(nextChoice.reason!=OriginalCadence.NONE||nextChoice.time<=previous)break;
-            previous=nextChoice.time;
-            if(nextChoice.phase<=0||samePixels(nextChoice.a,nextChoice.b))continue;
-            int cached=findFlow(nextChoice.a,nextChoice.b);
-            if(cached<0){if(ahead>0)eagerFlows++;break;}
-            replaceFlow=1-cached;
-            // Keep the imminent pair until all of its phases have been shown.
-            if(ahead>0){precomputeCached++;return false;}
-        }
+        OriginalCadence.selectPlayout(stamps,current,frames,target,slot,lastTime,maxPair,locked,nativeRate,nextChoice);
         if(nextChoice.reason!=OriginalCadence.NONE){precomputeNoPair++;prepReasons[nextChoice.reason]++;return false;}
         if(nextChoice.time<=lastTime){precomputeNoPair++;prepPast++;return false;}
         if(nextChoice.phase<=0){precomputeNoPair++;prepOriginal++;return false;}
@@ -453,20 +441,17 @@ final class LiteInterpolator {
         pollIdentity();
         if(heldSelection||selectedA==selectedB||staticPair()||pairGap()<=0||pairGap()>AIFrameGen.MAX_PAIR)return;
         int cached=findFlow(selectedA,selectedB);if(cached>=0){useFlow(cached);flowHits++;preparedHits++;return;}
-        // An unexpected late capture can miss all preparation windows.
-        // Keep local search but skip the long pan sweep and extra diagonals.
-        preparedMisses++;flowLate++;urgent=true;
-        try{buildFlow(selectedA,selectedB);}finally{urgent=false;}
+        // Use the identical search policy for prepared and on-demand pairs.
+        preparedMisses++;flowLate++;buildFlow(selectedA,selectedB);
     }
     private int findFlow(int a,int b){for(int i=0;i<2;i++)if(cacheA[i]==stamps[a]&&cacheB[i]==stamps[b])return i;return -1;}
     private void useFlow(int i){flowSlot=i;flowA=cacheA[i];flowB=cacheB[i];replaceFlow=1-i;}
     private void buildFlow(int a,int b){
         int existing=findFlow(a,b);if(existing>=0){useFlow(existing);return;}
         int i=replaceFlow;
-        if(cacheB[i]==stamps[a])i=1-i;
         int previous=1-i;
-        float ratio=AIFrameGen.historyRatio(cacheA[previous],cacheB[previous],stamps[a],stamps[b]);
-        if(ratio!=0)historyCandidates++;
+        // Do not feed previous-pair vectors into the live estimator.
+        float ratio=0f;
         flowBuilds++;
         try{
             ensureLuma(a);ensureLuma(b);
