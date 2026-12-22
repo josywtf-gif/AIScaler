@@ -12,6 +12,14 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
+    private void chooseDiagnostic(){
+        SharedPreferences p=Ui.prefs(this);
+        new AlertDialog.Builder(this).setTitle("Уровень диагностики")
+            .setSingleChoiceItems(DiagnosticLevel.LABELS,SessionLog.level(p),(dialog,which)->{
+                p.edit().putInt(DiagnosticLevel.KEY,which).putBoolean("diagnosticLog",which!=DiagnosticLevel.OFF).apply();
+                dialog.dismiss();
+            }).setNegativeButton("Отмена",null).show();
+    }
     private TextView status, start, left, right;
     private LinearLayout homePage,settingsPage;private LinearLayout shell,headerOverlay,bottomOverlay;
     private TextView homeTab,settingsTab;private LiquidSegments navigation,sideSegments;private int selectedTab=-1;
@@ -52,10 +60,12 @@ public final class MainActivity extends Activity {
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
         left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
         sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Логирование");LinearLayout logs=Ui.card(settingsPage,16);Ui.switchSetting(logs,"Диагностический лог","diagnosticLog");
-        Ui.switchSetting(logs,"Трассировка GPU и полос • 30 с",GpuDiagnostics.TRACE_KEY);
-        logs.addView(Ui.text(this,"Требуется диагностический лог. Первые 30 секунд игры могут идти медленнее.",12,Ui.MUTED));
-        logs.addView(Ui.text(this,"Включайте только для диагностики; при обычной игре оставляйте выключенным. TXT в Загрузки/AIScaler, без записи изображения.",12,Ui.MUTED));Ui.space(settingsPage,20);
+        Ui.section(settingsPage,"Логирование");LinearLayout logs=Ui.card(settingsPage,16);TextView diagnostic=Ui.button(this,"",false,this::chooseDiagnostic);logs.addView(diagnostic);
+        SharedPreferences diagnosticPrefs=Ui.prefs(this);
+        Runnable diagnosticLabel=()->diagnostic.setText("Диагностика: "+DiagnosticLevel.LABELS[SessionLog.level(diagnosticPrefs)]);
+        Ui.observe(diagnostic,diagnosticPrefs,diagnosticLabel,"diagnosticLog",DiagnosticLevel.KEY,GpuDiagnostics.TRACE_KEY);
+        logs.addView(Ui.text(this,"Обычная — статистика; расширенная — покадровые метки и GPU; глубокая — дополнительно карты тайлов и целостность текстур всю сессию. Глубокий режим может снижать FPS.",12,Ui.MUTED));
+        logs.addView(Ui.text(this,"TXT в Загрузки/AIScaler. Без записи скриншотов. Отметка артефакта — в игровой панели, вкладка «Производительность».",12,Ui.MUTED));Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Приложение");LinearLayout updates=Ui.card(settingsPage,16);
         LinearLayout updateHeader=Ui.row(this);LinearLayout version=Ui.col(this);version.addView(Ui.heading(this,"Обновления",17));Ui.space(version,4);version.addView(Ui.text(this,"Версия "+BuildConfig.VERSION_NAME+" • сборка "+BuildConfig.VERSION_CODE,12,Ui.MUTED));updateHeader.addView(version,new LinearLayout.LayoutParams(0,-2,1));updates.addView(updateHeader);Ui.space(updates,14);updater=new AppUpdater(this,updates);
         String lastError=SessionErrors.last(this);if(!lastError.isEmpty()){Ui.space(settingsPage,20);Ui.section(settingsPage,"Диагностика");LinearLayout report=Ui.card(settingsPage,16);TextView details=Ui.text(this,lastError,12,Ui.MUTED);details.setTextIsSelectable(true);report.addView(details);Ui.space(report,10);report.addView(Ui.button(this,"Скопировать ошибку",false,()->{android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("AIScaler",lastError));Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();}}));Ui.space(report,8);report.addView(Ui.button(this,"Очистить",false,()->{SessionErrors.clear(this);report.setVisibility(View.GONE);}));}

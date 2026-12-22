@@ -389,6 +389,7 @@ final class LiteInterpolator {
     boolean holding(){return heldSelection;}
     boolean sameOutput(){return sameOutput;}
     boolean shownGenerated(){return shownGenerated;}
+    boolean shownFallback(){return shownGenerated&&synthFallback;}
     long shownAUs(){return shownRawA/1000;}
     long shownBUs(){return shownRawB/1000;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
