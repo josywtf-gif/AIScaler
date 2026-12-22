@@ -227,6 +227,23 @@ final class AIFrameGen {
         "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
         "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
         "m.b=min(m.b,coverage)*(1.-smoothstep(.6,2.4,spread));return m;}"+
+        // Invert source-anchored flow: p + phase*F(p) = z. A guided
+        // reconstruction changes the vector, so the former final unchecked
+        // coordinate update could sample a different surface than its field.
+        // Solve only when the residual exceeds half a source pixel, then keep
+        // the best evaluated source anchor and its own vector/confidence.
+        "vec3 inverseField(highp sampler2D tex,highp sampler2D source,vec2 z,float phase,out vec2 p,out float geom){"+
+        "p=z-phase*decode(texture2D(tex,z).rgb)*uStep;p=z-phase*decode(texture2D(tex,p).rgb)*uStep;"+
+        "vec3 m=field(tex,p,texture2D(source,p).rgb);vec2 r=(p-z)/uStep+phase*decode(m);float error=length(r);"+
+        "if(error>.125&&m.b>FG_CONF_LOW){vec2 q=p-r*uStep;vec3 n=field(tex,q,texture2D(source,q).rgb);"+
+        "vec2 s=(q-z)/uStep+phase*decode(n);float e=length(s);vec2 dr=s-r;float denom=dot(dr,dr);"+
+        // A bounded secant step solves smooth nonuniform flow without
+        // repeatedly chasing vectors across a discontinuity.
+        "if(e>.125&&denom>.0001){float k=clamp(-dot(r,dr)/denom,0.,1.5);if(k>.05&&abs(k-1.)>.10){"+
+        "vec2 v=p-k*r*uStep;vec3 f=field(tex,v,texture2D(source,v).rgb);float d=length((v-z)/uStep+phase*decode(f));"+
+        "if(d<e){q=v;n=f;e=d;}}}"+
+        "if(e<error){p=q;m=n;error=e;}}"+
+        "geom=1.-smoothstep(.15,.75,error);return m;}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
@@ -241,14 +258,11 @@ final class AIFrameGen {
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
         // A missed GPU deadline uses this pair at its true phase, not stale flow.
         "if(uFallback>.5){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
-        "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
-        "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
-        "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
-        "f=field(forwardFlow,pa,texture2D(a,pa).rgb);g=field(backwardFlow,pb,texture2D(b,pb).rgb);"+
+        "vec2 pa,pb;float invA,invB;vec3 f=inverseField(forwardFlow,a,z,t,pa,invA),g=inverseField(backwardFlow,b,z,1.-t,pb,invB);"+
         // Both weights are exactly zero below the confidence floor. Avoid
         // reciprocal and RGB sampling in rejected regions; preserve RGB phase.
         "if(max(f.b,g.b)<=FG_CONF_LOW){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
-        "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
+        "vec2 df=decode(f),dg=decode(g);vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
         "vec3 pairedB=texture2D(b,matchB).rgb,pairedA=texture2D(a,matchA).rgb;"+
@@ -267,7 +281,7 @@ final class AIFrameGen {
         "float affineFit=max(peakRGB(abs(ca-pairedB*gain-vec3(offset))),peakRGB(abs(pairedA-cb*gain-vec3(offset))));"+
         "float affineTrust=smoothstep(.001,.008,spreadB)*(1.-smoothstep(.008,.04,affineFit))*consistent(df,dg)*min(f.b,g.b)*smoothstep(.04,.16,abs(gain-1.));"+
         "float inverseGain=1./gain,inverseOffset=-offset*inverseGain;float ea=affinePhoto(ca,pairedB,sharedLight,penalty,gain,offset,affineTrust),eb=affinePhoto(cb,pairedA,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
-        "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
+        "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB)*invA,gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA)*invB;"+
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
         // Search-limit vectors are clipped hypotheses, not reliable motion.

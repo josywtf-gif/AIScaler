@@ -373,7 +373,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         // Use the remaining deadline, not total draw time: a completed draw
                         // may still leave a useful window before the next presentation.
                         if(budget<slotInterval/4){precomputeDeferred++;prepDeadline++;}
-                        else if(!gpuReady){precomputeDeferred++;prepGpuBusy++;}
+                        // The earlier fence poll preceded synthesis, output and diagnostics.
+                        // Recheck the actual fence before deciding the next pair cannot run.
+                        else if(!preparationReady()){precomputeDeferred++;prepGpuBusy++;}
                         else if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;}
                         else{boolean submittedPrep=interpolation.prepareNext(scheduled?target+slotInterval:clockDue-timeAnchor-playbackDelay+gridOffset,slotInterval,maxPair,false,false);trackPreparation(submittedPrep);long prepNs=System.nanoTime()-prep;maxPrepSubmit=Math.max(maxPrepSubmit,prepNs);maxMotion=Math.max(maxMotion,prepNs);}
                     }
