@@ -2,6 +2,9 @@
 
 - [Roadmap / Compatibility matrix](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
+
+### Deep diagnostic log (0.9.100+)
+Deep mode is opt-in and writes one TXT to Downloads/AIScaler, including sampled game-buffer previews and numerical evidence (the file can be large and contain game content). Ordinary and advanced modes contain no image payloads. There is no separate video. Each EVIDENCE line contains a kind, dimensions, stage/ID metadata and `data=` (standard Base64 of zlib-compressed raw bytes). ATLAS is RGBA8, 3×2 panels in bottom-up row order: A, B, selected / window before EGL swap, forward flow, backward flow. The available_mask bit index corresponds to panel index; absent stages are not evidence. PROBE_GRID uses four diagnostic bytes per sample (not RGB); INTEGRITY_RGB uses raw RGBA8. Decode with e.g. Python `zlib.decompress(base64.b64decode(payload))`. The output is bottom-up; flip vertically to display. Samples are budget-limited; dropped or absent samples cannot establish that an artifact did not occur. No live shader, frame-selection or quality parameter is changed by the evidence encoder.
 - [APK releases](https://github.com/josywtf-gif/AIScaler/releases)
 
 ## 0.9.53 — SGSR1 and motion stability

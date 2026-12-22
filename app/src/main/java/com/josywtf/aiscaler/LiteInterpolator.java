@@ -61,6 +61,8 @@ final class LiteInterpolator {
     private int tintA,tintB,tintFg,tintNew,brightNew;
     private long probeInterval=AutoArtifact.PROBE_INTERVAL;
     private SessionLog probeSession;
+    private long lastProbeSubmission=-1;
+    boolean sampledContent(long id){return lastProbeSubmission==id;}
     private final byte[] prevLuma=new byte[PW*PH];private long probeSerial,prevSerial=-1,nextProbeNs,probeCpuMax;
     private final long[] probeAt=new long[3],probeA=new long[3],probeB=new long[3];
     private long shownRawA,shownRawB,bandA,bandB;
@@ -91,6 +93,7 @@ final class LiteInterpolator {
                 " a_ns="+probeA[i]+" b_ns="+probeB[i]+" phase_permille="+Math.round(probePhase[i]*1000)+
                 " generated="+probeSynth[i]+" grid="+PW+"x"+PH+" candidates="+AutoArtifact.label(m.flags)+m.fields();
             probeSession.event("AUTO_PROBE"+details);
+            probeSession.evidence("PROBE_GRID","layout=output_luma_tint,synth_meta,a_luma_tint,b_luma_tint origin=bottom_left"+details,probeBytes.clone());
             if(m.flags!=0){
                 probeSession.event("AUTO_ARTIFACT stage=synth confidence=suspected"+details);
                 if(trace!=null)trace.request(System.nanoTime());
@@ -202,6 +205,7 @@ final class LiteInterpolator {
             probeId[i]=probeSerial;probeSynth[i]=generated;probePhase[i]=phase;probeFence[i]=android.opengl.GLES30.glFenceSync(android.opengl.GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
             if(probeFence[i]==0){probeFailed=true;probeDrops++;}
             check("content probe");
+            if(probeFence[i]!=0)lastProbeSubmission=submission;
         }catch(RuntimeException|LinkageError failure){probeFailed=true;probeDrops++;GLES20.glGetError();}
         finally{android.opengl.GLES30.glBindBuffer(android.opengl.GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             long cost=System.nanoTime()-started;probeCpuMax=Math.max(probeCpuMax,cost);
@@ -408,6 +412,19 @@ final class LiteInterpolator {
     boolean sameOutput(){return sameOutput;}
     boolean shownGenerated(){return shownGenerated;}
     boolean shownFallback(){return shownGenerated&&synthFallback;}
+    String evidenceState(){return "a_ns="+shownRawA+" b_ns="+shownRawB+" generated="+shownGenerated+" held="+heldSelection+
+        " flow_a_ns="+flowA+" flow_b_ns="+flowB+" synth_a_ns="+synthA+" synth_b_ns="+synthB+
+        " synth_phase_permille="+Math.round(synthPhase*1000)+" flow_slot="+flowSlot+" budget_blend="+shownFallback()+
+        " texture_selected="+shownTexture+" ring_a="+(heldSelection?-1:textures[selectedA])+" ring_b="+(heldSelection?-1:textures[selectedB]);}
+    void captureEvidence(EvidenceCapture evidence,long id,long ns,float phase,int vx,int vy,int vw,int vh){
+        // A held frame may have outlived its original ring slots. Do not invent its pair.
+        boolean pair=!heldSelection&&shownGenerated&&stamps[selectedA]==shownRawA&&stamps[selectedB]==shownRawB;
+        boolean flow=pair&&!simple&&!synthFallback&&flowA==shownRawA&&flowB==shownRawB;
+        int a=heldSelection?0:pair?textures[selectedA]:shownGenerated?0:shownTexture;
+        int b=pair?textures[selectedB]:0;
+        evidence.capture(id,ns,w,h,a,b,shownTexture,flow?textures[FINE+2*flowSlot]:0,flow?textures[FINE+2*flowSlot+1]:0,fw,fh,
+            vx,vy,vw,vh,evidenceState()+" phase_permille="+Math.round(phase*1000));
+    }
     long shownAUs(){return shownRawA/1000;}
     long shownBUs(){return shownRawB/1000;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}

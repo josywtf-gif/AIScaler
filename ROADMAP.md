@@ -4,6 +4,8 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.100: decode EVIDENCE payloads offline, align atlas with AUTO_PROBE and frame IDs; compare ring A/B, selected, window and valid forward/backward motion fields. Measure evidence coverage, drops, size, timing and temperature on Adreno/Turnip. Missing samples cannot certify absence of defects.
+
 - [ ] 0.9.99: validate automatic candidate coverage, false positives and probe overhead with Turnip and system game drivers; align AUTO_PROBE/AUTO_ARTIFACT/AUTO_CADENCE with screen recording; distinguish natural motion and scene changes from corruption. No manual marker needed.
 
 - [ ] 0.9.98: compare off/basic/advanced/deep overhead on stock and Turnip, align ARTIFACT_MARK and video with submission_id, capture PTS, GPU timer, EGL present and tile maps. Verify deep RGBA trace throughout session, stage coverage and queue drops. Use evidence to identify first defective stage; visual anomalies are not yet fixed.
