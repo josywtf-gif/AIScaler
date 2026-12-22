@@ -11,6 +11,17 @@ final class AIFrameGen {
                 .replace("texture2D(","fgSample(").replace("gl_FragColor","fgColor");
     }
     static String motionShader(String source,boolean es3){return es3?explicitLod(source):source;}
+    // The identical interpolation math can run without a full-resolution
+    // framebuffer draw: one invocation owns exactly one RGBA8 output texel.
+    static String computeSynthesis(){
+        return "#version 310 es\n#define fgSample(s,p) textureLod(s,p,0.0)\n"+
+            "precision highp float;precision highp int;layout(local_size_x=8,local_size_y=8) in;"+
+            "layout(rgba8,binding=0) writeonly uniform highp image2D fgOutput;\n"+
+            SYNTH.replace("varying vec2 vUV;","vec2 vUV;")
+                .replace("texture2D(","fgSample(")
+                .replace("void main(){","void main(){ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);ivec2 size=imageSize(fgOutput);if(any(greaterThanEqual(pixel,size)))return;vUV=(vec2(pixel)+.5)/vec2(size);")
+                .replaceAll("gl_FragColor=([^;]+);","imageStore(fgOutput,pixel,$1);");
+    }
     // Full-size RGBA copies must address exact pixels, not interpolate at
     // normalized coordinates (notably odd-width textures). Keep crop filtering.
     static final String RGBA_COPY_ES3="#version 300 es\nprecision highp float;precision highp int;in highp vec2 vUV;out highp vec4 fgColor;uniform highp sampler2D image;uniform mat4 uMatrix;"+

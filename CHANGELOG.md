@@ -2,6 +2,10 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.87
+- On GLES 3.1+, run the same Motion synthesis math in a compute shader with immutable RGBA8 output and explicit GPU memory visibility barriers, bypassing the full-resolution synthesis FBO draw. Preserve the existing capture modes, optical flow, cadence and presentation quality. This is a candidate for the common render-path corruption, not a confirmed hardware fix.
+- Read the actual output viewport centre in optional integrity traces even when its dimensions differ from capture. Add Mesa regression cases for compute/fragment agreement, repeated output writes and complete coverage at 600p and 720p. Turnip device validation remains required.
+
 ## 0.9.85
 - Migrate existing capture selections once to the existing HardwareBuffer GPU import path on eligible devices; compatible and PBO choices remain selectable. On API 33+ with native ES3 support, request GPU-only RGBA HardwareBuffers explicitly and do not map them on CPU; prefer external EGLImage sampling with GPU-only blit fallback; producer images are retained through the GPU copy fence. If import fails, restart using the separate compatible capture mode.
 - Copy full-size RGBA frames into the interpolation ring at exact texel coordinates on ES3; explicitly reset PBO unpack state. Align the long edge of the capture and output to 16 pixels while keeping the selected 600/720 short edge; preserve motion formulas, adaptive cadence and quality.
