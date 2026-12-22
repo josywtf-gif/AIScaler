@@ -10,6 +10,7 @@ final class CapturePolicy {
     static boolean shared(int v){return normalize(v)==SHARED_RGBA;}
     static boolean hardwareImport(int v){return normalize(v)==SHARED_IMPORT;}
     static boolean gpuOnly(boolean requested,int sdk,boolean es3,boolean nativeAvailable){return requested&&sdk>=33&&es3&&nativeAvailable;}
+    static boolean pendingWork(boolean synchronous,boolean mailbox,boolean retirement,boolean asyncReady){return synchronous?(mailbox||retirement):asyncReady;}
     static boolean simple(int v){return v==1;}
     static String label(int v){return normalize(v)==SINGLE?"single_rgba":normalize(v)==SHARED_RGBA?"shared_rgba":"single_import";}
 }

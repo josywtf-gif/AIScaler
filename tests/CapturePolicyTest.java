@@ -17,6 +17,12 @@ public final class CapturePolicyTest {
         check(CapturePolicy.migrate(CapturePolicy.SINGLE,true,true)==CapturePolicy.SINGLE);
         check(CapturePolicy.gpuOnly(true,37,true,true));
         check(!CapturePolicy.gpuOnly(true,32,true,true)&&!CapturePolicy.gpuOnly(true,37,false,true)&&!CapturePolicy.gpuOnly(true,37,true,false)&&!CapturePolicy.gpuOnly(false,37,true,true));
+        check(CapturePolicy.pendingWork(true,true,true,false)); // mailbox blocked by import fence
+        check(CapturePolicy.pendingWork(true,false,true,false)); // release retained image even at idle
+        check(CapturePolicy.pendingWork(true,true,false,false)); // mailbox blocked by staging fence
+        check(!CapturePolicy.pendingWork(true,false,false,false));
+        check(CapturePolicy.pendingWork(false,false,false,true));
+        check(!CapturePolicy.pendingWork(false,true,false,false)); // shared worker owns mailbox
         check(!CapturePolicy.simple(CapturePolicy.SYNTH_DEFAULT));
         check(CapturePolicy.simple(1)&&!CapturePolicy.simple(0)&&!CapturePolicy.simple(2));
         System.out.println("Capture compatibility policy OK");
