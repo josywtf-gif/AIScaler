@@ -249,6 +249,15 @@ for start,end in ((8,48),(48,8),(20,21),(21,20),(90,175),(175,90)):
         sequence.append(value[0])
     sequence.append(end)
     assert all((y-x)*(end-start)>=0 for x,y in zip(sequence,sequence[1:])),"inter-frame luminance reversal"
+# Exercise the rejected-flow early exit on nonuniform RGB, at real display phases.
+first=bytes(c for y in range(h) for x in range(w) for c in ((x*3+y)%256,(x+2*y)%256,(2*x+y*3)%256,255))
+second=bytes(c for y in range(h) for x in range(w) for c in ((x+2*y)%256,(x*3+y)%256,(x+y*4)%256,255))
+ta,tb=texture(w,h,first),texture(w,h,second)
+for phase in (.25,.5,.75):
+    expected=bytes(round(x*(1-phase)+y*phase) for x,y in zip(first,second))
+    compute_synth(compute_out,w,h,{"a":ta,"b":tb,"forwardFlow":weak,"backwardFlow":weak},step,phase,(4,4))
+    for actual in (synth(weak,weak,phase),read(compute_out,w,h)):
+        assert max(abs(actual[i]-expected[i]) for i in range(len(actual)) if i%4!=3)<=1,"rejected-flow RGB phase regression"
 # Color corruption must not be manufactured from a rejected motion pair.
 # Equal-luma-ish saturated colors exercise RGB rather than a luminance-only gate.
 red=bytes((240,25,25,255))*w*h;green=bytes((25,95,25,255))*w*h
@@ -406,6 +415,10 @@ assert sum(abs(late[i]-132)<=1 for i in core)>len(core)*.75,"late path lost moti
 cut=bytes(v if i%4==3 else (20 if (i//4)%w<w//2 else 240) for i,v in enumerate(image(0)))
 cut_field=measured_flow(image(0),cut,history)
 assert max(cut_field[3::4])==0,"scene cut retained predictor"
+# Runtime is pair-only: camera disagreement must not erase the spatial guide.
+# The source is nonuniform, and the same cut with history retains its marker.
+pair_only_cut=measured_flow(image(0),cut)
+assert min(pair_only_cut[3::4])>0 and max(pair_only_cut[3::4])-min(pair_only_cut[3::4])>16,"pair-only luminance guide erased by camera disagreement"
 print("Sky, moving strands, temporal history, variable flow budget and cut passed")
 # Track a dim moving texture with the real motion search and refinement.
 shadow=pipeline(image(0,.04),image(2,.04))
