@@ -223,10 +223,19 @@ final class AIFrameGen {
         "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
         "float y=.01+.99*dot(color,vec3(.25,.5,.25));vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);"+
         // Confidence-weighted coordinates must not manufacture confidence in unsupported tiles.
-        "float coverage=dot(w,vec4(l.b,r.b,u.b,v.b));w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));w/=dot(w,vec4(1.));"+
+        "vec4 conf=vec4(l.b,r.b,u.b,v.b);float coverage=dot(w,conf);w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));"+
+        // Rejected vectors are not geometric samples. Keep bilinear coverage
+        // independent, so valid neighbours cannot promote an unsupported tile.
+        "w*=smoothstep(vec4(0.),vec4(FG_CONF_LOW),conf);float total=dot(w,vec4(1.));"+
+        "if(total<=.000001)return vec3(vec2(128./255.),0.);w/=total;"+
         "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
         "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
         "m.b=min(m.b,coverage)*(1.-smoothstep(.6,2.4,spread));return m;}"+
+        // The inverse-warp anchor must be reconstructed from trusted samples
+        // before any displacement is used. Filtering only at the final anchor
+        // lets rejected neighbours steer the lookup into another surface.
+        "vec3 anchorField(highp sampler2D flow,highp sampler2D source,vec2 z,vec3 base,float t){vec3 seed=field(flow,z,base);"+
+        "vec2 p=z-t*decode(seed)*smoothstep(0.,FG_CONF_LOW,seed.b)*uStep;return field(flow,p,texture2D(source,p).rgb);}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
@@ -241,14 +250,11 @@ final class AIFrameGen {
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
         // A missed GPU deadline uses this pair at its true phase, not stale flow.
         "if(uFallback>.5){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
-        "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
-        "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
-        "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
-        "f=field(forwardFlow,pa,texture2D(a,pa).rgb);g=field(backwardFlow,pb,texture2D(b,pb).rgb);"+
+        "vec3 f=anchorField(forwardFlow,a,z,baseA,t),g=anchorField(backwardFlow,b,z,baseB,1.-t);"+
         // Both weights are exactly zero below the confidence floor. Avoid
         // reciprocal and RGB sampling in rejected regions; preserve RGB phase.
         "if(max(f.b,g.b)<=FG_CONF_LOW){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
-        "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
+        "vec2 df=decode(f),dg=decode(g),pa=z-t*df*uStep,pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
         "vec3 pairedB=texture2D(b,matchB).rgb,pairedA=texture2D(a,matchA).rgb;"+
