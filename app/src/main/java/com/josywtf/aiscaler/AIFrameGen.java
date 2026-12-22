@@ -1,6 +1,6 @@
 package com.josywtf.aiscaler;
 
-/** Pair-only GPU frame interpolation. Spatial quality remains in AIQuality. */
+/** Bidirectional GPU interpolation with a one-pair motion predictor. Spatial quality remains in AIQuality. */
 final class AIFrameGen {
     private AIFrameGen(){}
     // Motion uses non-uniform search loops. On ES3 explicitly sample the only
@@ -29,14 +29,44 @@ final class AIFrameGen {
         "if(uMatrix[0][0]==1.&&abs(uMatrix[1][1])==1.&&uMatrix[3][0]==0.&&uMatrix[3][1]==(uMatrix[1][1]<0.?1.:0.)){"+
         "ivec2 p=ivec2(gl_FragCoord.xy);if(uMatrix[1][1]<0.)p.y=sz.y-1-p.y;fgColor=vec4(texelFetch(image,clamp(p,ivec2(0),sz-1),0).rgb,1.);}"+
         "else fgColor=vec4(textureLod(image,uv,0.).rgb,1.);}";
-    static final int RING=5,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=12;
+    // Trace only. Reduce all texels, including partial tiles, to 64x8 maxima.
+    // 0: capture vs ring, 1: synth vs endpoints, 2: flow field vs neighbours
+    // and previous reverse flow at the shared original. No image download.
+    static final String TILE_TRACE="#version 300 es\nprecision highp float;precision highp int;"+
+        "uniform highp sampler2D image,a,b;uniform mat4 uMatrix;uniform float kind,ratio;out vec4 result;"+
+        "float lum(vec3 c){return dot(c,vec3(.25,.5,.25));}"+
+        "void main(){ivec2 n=textureSize(image,0),tile=ivec2(gl_FragCoord.xy),grid=ivec2(64,8);"+
+        "ivec2 lo=tile*n/grid,hi=(tile+1)*n/grid;vec4 peak=vec4(0.);"+
+        "for(int j=lo.y;j<hi.y;j++)for(int i=lo.x;i<hi.x;i++){ivec2 p=ivec2(i,j);"+
+        "vec3 c=texelFetch(image,p,0).rgb,x=texelFetch(image,min(p+ivec2(1,0),n-1),0).rgb,y=texelFetch(image,min(p+ivec2(0,1),n-1),0).rgb;"+
+        "vec2 uv=(vec2(p)+.5)/vec2(n);if(kind>1.5){vec2 d=c.rg-128./255.;"+
+        "vec2 prev=textureLod(a,uv,0.).rg-128./255.;float drift=ratio>0.?length(d+prev*ratio):0.;"+
+        "peak=max(peak,vec4(max(length(c.rg-x.rg),length(c.rg-y.rg)),drift,1.-c.b,length(d)));}else{"+
+        "vec3 left=textureLod(a,(uMatrix*vec4(uv,0.,1.)).xy,0.).rgb,right=textureLod(b,uv,0.).rgb;"+
+        "float low=min(lum(left),lum(right)),high=max(lum(left),lum(right)),l=lum(c);"+
+        "vec3 delta=abs(c-left);float err=kind<.5?max(delta.r,max(delta.g,delta.b)):max(0.,l-high);"+
+        "peak=max(peak,vec4(low-l,max(abs(l-lum(x)),abs(l-lum(y))),err,1.-l));}}result=peak;}";
+    static final int RING=6,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=12;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
-        MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
+        MIN_DELAY=16_000_000L,MAX_DELAY=70_000_000L,MAX_PAIR=55_000_000L,
         STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
     // Reject pairs outside the current cadence rather than changing the display pipeline.
     static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.00125;
     static final float MIN_PHASE=.08f,MAX_PHASE=.92f;
+    // A cached flow is eligible only when it ends on this exact original.
+    static float historyRatio(long previous,long shared,long a,long b){
+        if(previous==Long.MIN_VALUE||shared!=a||previous>=a||b<=a)return 0;
+        long before=a-previous,after=b-a;
+        if(before>MAX_PAIR||after>MAX_PAIR||Math.min(before,after)<RATE_MIN_INTERVAL)return 0;
+        float ratio=after/(float)before;
+        return ratio>=.5f&&ratio<=2f?ratio:0;
+    }
+    static float detailBudget(float current,boolean busy,int height){
+        float ceiling=Math.min(1f,720f/Math.max(1,height));
+        float target=busy?.35f:ceiling;
+        return current+Math.max(-.035f,Math.min(.008f,target-current));
+    }
     // Diagnostic midpoint: no motion fields or warped samples.
     static final String SIMPLE_SYNTH="precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform float uPhase;void main(){gl_FragColor=vec4(mix(texture2D(a,vUV).rgb,texture2D(b,vUV).rgb,clamp(uPhase,0.,1.)),128./255.);}";
     private static final String P=
@@ -68,7 +98,7 @@ final class AIFrameGen {
         "float gain=smoothstep(.035,.50,(zero-err)/max(zero,.008));"+
         "return mag<.35?fit:fit*gain*(1.-smoothstep(.012,.085,err));}";
     // All levels encode displacement in the same normalized flow units.
-    // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback or temporal history.
+    // 1/16 luma -> 1/4 luma -> full RGB; no CPU readback.
     static final String PYRAMID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
         "void main(){float v=0.;for(int j=0;j<4;j++)for(int i=0;i<4;i++){vec2 d=vec2(float(i)-1.5,float(j)-1.5);v+=texture2D(image,vUV+d*uStep).r;}v*=.0625;gl_FragColor=vec4(v,v,v,1.);}";
     // Exactly aligned 4x4 box: four bilinear samples cover the same 16 texels.
@@ -78,8 +108,14 @@ final class AIFrameGen {
     // A single robust camera candidate. A local block must independently
     // improve its own matching cost before adopting it.
     static final String CAMERA=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform vec2 uStep;"+FLOW_COMMON+
-        "float cost(vec2 d){float total=0.;for(int j=0;j<5;j++)for(int i=0;i<5;i++){vec2 p=(vec2(float(i),float(j))+1.)/6.;vec2 q=p+d*uStep;float e=abs(texture2D(a,p).r-texture2D(b,q).r);total+=min(e,.12)+.12*(1.-inside(q));}return total/25.;}"+
-        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;for(int level=0;level<5;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:(level==3?2.:1.)));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 d=clamp(c+vec2(float(i),float(j))*k,vec2(-FG_RANGE),vec2(FG_RANGE));float e=cost(d)+.0001*length(d);if(e<v){best=d;v=e;}}}gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
+        // A camera candidate must explain the structure of the sample grid.
+        // Remove the common exposure shift, retaining a robust absolute cost
+        // for independent objects. Alpha gates the predictor across scene cuts.
+        "float cost(vec2 d){float raw=0.,mean=0.,sq=0.,outside=0.;for(int j=0;j<5;j++)for(int i=0;i<5;i++){"+
+        "vec2 p=(vec2(float(i),float(j))+1.)/6.,q=p+d*uStep;float e=texture2D(a,p).r-texture2D(b,q).r;"+
+        "mean+=e;sq+=e*e;raw+=min(abs(e),.12);outside+=1.-inside(q);}mean*=.04;"+
+        "float shape=sqrt(max(0.,sq*.04-mean*mean));float exposure=smoothstep(.012,.035,abs(mean))*(1.-smoothstep(.012,.055,shape));return mix(raw*.04,min(raw*.04,shape+.03*abs(mean)),exposure)+.0048*outside;}"+
+        "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;for(int level=0;level<5;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:(level==3?2.:1.)));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 d=clamp(c+vec2(float(i),float(j))*k,vec2(-FG_RANGE),vec2(FG_RANGE));float e=cost(d)+.0001*length(d);if(e<v){best=d;v=e;}}}float fit=cost(best);gl_FragColor=vec4(packFlow(best,fitConfidence(zero,fit,length(best))),1.-smoothstep(.055,.105,fit));}";
     private static final String LUMA_MATCH=
         // Fit one additive illumination offset per candidate patch before scoring
         // motion. A coherent lighting change is not evidence of displacement.
@@ -107,14 +143,14 @@ final class AIFrameGen {
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Check the camera and local coarse seed. REFINE still tests adjacent blocks.
     // Maximum luma fetches per block: 20*18 + 3 + 80*3 = 603 versus 34*18 = 612.
-    static final String MID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
+    static final String MID=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,camera;uniform vec2 uStep,uPatch;uniform float uUrgent;"+FLOW_COMMON+LUMA_MATCH+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;"+
         "candidate(decode(texture2D(camera,vec2(.5)).rgb),best,v);"+
         "candidate(decode(texture2D(seed,vUV).rgb),best,v);"+
         // Reuse the saved trials for lateral pans. Three luma taps shortlist
         // a displacement, then the original nine-tap cost must confirm it.
         "if(zero>FG_REFINE_STATIC){for(int level=0;level<3;level++){if(v<.003&&v<zero*.18)break;float k=level==0?2.:(level==1?1.:.5);vec2 c=level==0?vec2(0.):best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if((i!=0||j!=0)&&(level==0||i==0||j==0))candidate(c+vec2(float(i),float(j))*k,best,v);}"+
-        "if(v>=.003||v>=zero*.18){vec2 pan=best;float p=v;"+
+        "if(uUrgent<.5&&(v>=.003||v>=zero*.18)){vec2 pan=best;float p=v;"+
         "vec2 px=vUV+vec2(uPatch.x,0.),py=vUV+vec2(0.,uPatch.y);vec3 ref=vec3(texture2D(a,vUV).r,texture2D(a,px).r,texture2D(a,py).r);"+
         "for(int j=1;j<=40;j++){if(p<.001&&p<v)break;for(int i=0;i<2;i++){vec2 d=vec2(float(j)*(i==0?.25:-.25),0.);vec2 off=d*uStep;"+
         "vec3 test=vec3(texture2D(b,vUV+off).r,texture2D(b,px+off).r,texture2D(b,py+off).r);"+
@@ -123,7 +159,7 @@ final class AIFrameGen {
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
     // a camera or foreground vector cannot spill into a block by averaging.
-    static final String REFINE=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed;uniform vec2 uStep,uPixel,uSeedStep;"+FLOW_COMMON+
+    static final String REFINE=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed,previousBack,previousForward,scene;uniform vec2 uStep,uPixel,uSeedStep;uniform float uHistory,uDetail;"+FLOW_COMMON+
         // Use the same exposure-compensated matching objective at full RGB
         // resolution. A false displacement cannot win simply by darkening a
         // matching surface; RGB residuals still distinguish different textures.
@@ -136,20 +172,51 @@ final class AIFrameGen {
         "vec3 bias=.32*c.delta.rgb+.17*(l.delta.rgb+r.delta.rgb+u.delta.rgb+v.delta.rgb);"+
         "float shape=.32*residual(c,bias)+.17*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias));"+
         "float raw=.32*residual(c,vec3(0.))+.17*(residual(l,vec3(0.))+residual(r,vec3(0.))+residual(u,vec3(0.))+residual(v,vec3(0.)));"+
+        "if(dot(d,d)==0.&&min(span.x,span.y)>.001&&max(span.x,span.y)<.012&&shape<.002&&rgbError(bias)>.012)return shape;"+
         "float illuminationWeight=textureEvidence*(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,rgbError(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));return mix(raw,min(raw,shape+biasPenalty*rgbError(bias)*(c.delta.a-2.*step(2.5,c.delta.a))),illuminationWeight);}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
+        // Previous reverse flow starts on the shared original. For B->A,
+        // reproject the current seed first. Never average unrelated vectors.
+        "void predict(vec2 seedD,inout vec2 best,inout float v){"+
+        "vec2 sharedUV=vUV+(uHistory<0.?seedD*uStep:vec2(0.));vec4 back=texture2D(previousBack,sharedUV);"+
+        "vec2 d=decode(back.rgb),oldUV=sharedUV+d*uStep;vec4 prev=texture2D(previousForward,oldUV);"+
+        "if(inside(sharedUV)*inside(oldUV)==0.||min(back.a,prev.a)<.005||min(back.b,prev.b)<.65||length(d+decode(prev.rgb))>.65)return;"+
+        "vec2 guess=floor(-d*uHistory*4.+.5)*.25;if(length(guess-seedD)>2.5||length(guess-best)<.2)return;"+
+        "float fit=cost(guess)+.00012*length(guess);if(fit<min(.024,v*.97)){best=guess;v=fit;}}"+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;vec2 seedD=decode(texture2D(seed,vUV).rgb);"+
-        "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),1.);return;}candidate(seedD,best,v);"+
+        "vec2 sx=vec2(2.*uPixel.x,0.),sy=vec2(0.,2.*uPixel.y);vec3 center=texture2D(a,vUV).rgb;"+
+        "vec3 gx=abs(texture2D(a,vUV-sx).rgb-center)+abs(texture2D(a,vUV+sx).rgb-center);"+
+        "vec3 gy=abs(texture2D(a,vUV-sy).rgb-center)+abs(texture2D(a,vUV+sy).rgb-center);"+
+        "float detail=peakRGB(max(gx,gy))*shadowScale(peakRGB(center)),guide=.01+.99*dot(center,vec3(.25,.5,.25));"+
+        "float continuity=texture2D(scene,vec2(.5)).a;if(continuity<=.75)guide=0.;"+
+        "if(detail<.001){gl_FragColor=vec4(packFlow(best,0.),guide);return;}"+
+        "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),guide);return;}candidate(seedD,best,v);"+
+        "if(abs(uHistory)>.01&&continuity>.75&&v>.002)predict(seedD,best,v);"+
         "if(v>FG_REFINE_STATIC){candidate(decode(texture2D(seed,vUV+vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(uSeedStep.x,0.)).rgb),best,v);candidate(decode(texture2D(seed,vUV+vec2(0.,uSeedStep.y)).rgb),best,v);candidate(decode(texture2D(seed,vUV-vec2(0.,uSeedStep.y)).rgb),best,v);"+
-        "for(int level=0;level<2;level++){if(v<.003&&v<zero*.18)break;float k=level==0?.5:.25;vec2 c=best;candidate(c+vec2(k,0.),best,v);candidate(c-vec2(k,0.),best,v);candidate(c+vec2(0.,k),best,v);candidate(c-vec2(0.,k),best,v);}}"+
-        "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
+        "for(int level=0;level<2;level++){if(level==1&&detail<.003+.015*(1.-uDetail))break;if(v<.003&&v<zero*.18)break;float k=level==0?.5:.25;vec2 c=best;candidate(c+vec2(k,0.),best,v);candidate(c-vec2(k,0.),best,v);candidate(c+vec2(0.,k),best,v);candidate(c-vec2(0.,k),best,v);}}"+
+        // Spend extra diagonal trials on unresolved fine edges only. Fade
+        // their benefit in over a range of budgets, without a grid resize.
+        "float effort=smoothstep(.08,.26,detail)*smoothstep(.25,.9,uDetail);"+
+        "if(effort>0.&&v>.008){vec2 c=best;float old=v;vec2 alt=c;float score=v;"+
+        "candidate(c+vec2(.25,.25),alt,score);candidate(c-vec2(.25,.25),alt,score);"+
+        "candidate(c+vec2(-.25,.25),alt,score);candidate(c-vec2(-.25,.25),alt,score);"+
+        "if(score<old*effort){best=alt;v=score;}}"+
+        "float trust=fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))*smoothstep(.001,.006,detail);"+
+        "gl_FragColor=vec4(packFlow(best,trust),guide);}";
     // Each direction is independently validated at its actual source coordinate.
     // Occlusions use the better visible side; only unreliable local regions blend.
-    // No recurrent motion history, no global brightness switch.
     static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase;"+FLOW_COMMON+
-        // Bilinear flow is useful within a coherent surface but invalid across
-        // motion discontinuities. Compare against the actual nearest vector.
-        "vec3 field(sampler2D tex,vec2 p){vec2 n=max(uFieldSize,vec2(1.));vec2 q=(floor(clamp(p,vec2(0.),vec2(.999999))*n)+.5)/n;vec3 a=texture2D(tex,q).rgb,b=texture2D(tex,p).rgb;float same=1.-smoothstep(.45,1.5,length(decode(a)-decode(b)));vec3 v=mix(a,b,same);v.b*=mix(1.,.20+.80*same,smoothstep(3.,9.,length(decode(a))));return v;}"+
+        // Joint bilinear reconstruction on the four actual texel centers.
+        // Alpha stores source luminance. Confidence and range weights are
+        // continuous across cell edges, including zero-confidence sky.
+        "float support(vec4 m,float y){float edge=abs(m.a-y);return (.08+.92*m.b)*mix(1.,.08,smoothstep(.04,.22,edge));}"+
+        "vec3 field(highp sampler2D tex,vec2 p,vec3 color){vec2 n=max(uFieldSize,vec2(1.)),uv=p*n-.5,f=fract(uv),q=(floor(uv)+.5)/n;"+
+        "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
+        "float y=.01+.99*dot(color,vec3(.25,.5,.25));vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);"+
+        "w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));w/=dot(w,vec4(1.));"+
+        "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
+        "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
+        "m.b*=1.-smoothstep(.6,2.4,spread);return m;}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
@@ -160,15 +227,25 @@ final class AIFrameGen {
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
-        "vec2 pa=z-t*decode(field(forwardFlow,z))*uStep,pb=z-(1.-t)*decode(field(backwardFlow,z))*uStep;"+
-        "vec3 f=field(forwardFlow,pa),g=field(backwardFlow,pb);"+
+        "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
+        "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+
-        "f=field(forwardFlow,pa);g=field(backwardFlow,pb);"+
+        "f=field(forwardFlow,pa,texture2D(a,pa).rgb);g=field(backwardFlow,pb,texture2D(b,pb).rgb);"+
         "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
-        "vec3 rev=field(backwardFlow,matchB),fwd=field(forwardFlow,matchA);"+
+        "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
         "vec3 pairedB=texture2D(b,matchB).rgb,pairedA=texture2D(a,matchA).rgb;"+
-        "float ea=diff(ca,pairedB),eb=diff(cb,pairedA);"+
+        // When the reciprocal sample straddles a displacement boundary,
+        // resolve the competing surfaces using the destination pixel's guide.
+        "float mismatchA=length(df+decode(rev)),mismatchB=length(dg+decode(fwd));"+
+        "if(mismatchA>1.8)rev=mix(rev,field(backwardFlow,matchB,baseB),smoothstep(1.8,2.2,mismatchA));"+
+        "if(mismatchB>1.8)fwd=mix(fwd,field(forwardFlow,matchA,baseA),smoothstep(1.8,2.2,mismatchB));"+
+        // Only a common signed lighting change on reciprocal paths may
+        // relax photometry. Both output colors still use the real phase.
+        "vec3 da=ca-pairedB,db=pairedA-cb;float light=dot(da+db,vec3(.125,.25,.125));"+
+        "float stable=(1.-smoothstep(.01,.05,peakRGB(abs(da-db))))*consistent(df,dg)*min(f.b,g.b);"+
+        "vec3 sharedLight=vec3(clamp(light,-.12,.12)*stable);"+
+        "float ea=min(diff(ca,pairedB),diff(ca,pairedB+sharedLight)+.08*abs(light)),eb=min(diff(cb,pairedA),diff(cb,pairedA-sharedLight)+.08*abs(light));"+
         "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
@@ -191,7 +268,7 @@ final class AIFrameGen {
         "wa*=mix(shadow,1.,confA);wb*=mix(shadow,1.,confB);"+
         // Soft local visibility arbitration, not a hard full-screen A/B switch.
         "float disagree=smoothstep(.035,.18,pairErr);"+
-        "float advantage=smoothstep(.04,.34,abs(confA-confB));"+
+        "float advantage=smoothstep(.04,.34,abs(confA-confB)+(1.-consistent(df,dg))*.20);"+
         "float preferA=smoothstep(-.12,.12,confA-confB+(1.-2.*t)*.08);"+
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+

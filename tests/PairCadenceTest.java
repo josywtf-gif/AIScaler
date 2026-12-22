@@ -35,7 +35,7 @@ public final class PairCadenceTest {
         }
         if(rate<60)require(synth>0&&real+synth==600,"adaptive 60 FPS "+rate);
         if(rate==60)require(real==600&&synth==0,"native 60");
-        if(rate==Math.rint(rate)&&!jitter)System.out.println(rate+" FPS on 60 Hz real="+real+" synth="+synth+" repeats="+repeat+" jitter="+jitter);
+        if(rate==Math.rint(rate)&&!jitter)System.out.println(rate+" reference sampler on 60 Hz real="+real+" synth="+synth+" repeats="+repeat+" jitter="+jitter);
     }
     static void variableInput(boolean quantized,boolean ramp){
         long[] raw=new long[AIFrameGen.RING],logical=raw.clone(),window=new long[AIFrameGen.RATE_WINDOW+1];
@@ -62,11 +62,11 @@ public final class PairCadenceTest {
             if(k<30)continue;
             long target=tick-delay;
             boolean bypass=OriginalCadence.originalsOnly(period,SLOT,intervals,false);
-            OriginalCadence.selectUniform(logical,raw,cur,frames,target,SLOT,last,OriginalCadence.pairLimit(period,SLOT,false),false,bypass,choice);
+            OriginalCadence.selectPlayout(raw,cur,frames,target,SLOT,last,OriginalCadence.pairLimit(period,SLOT,false),false,bypass,choice);
             if(choice.time<=last){holds++;continue;}
             if(choice.phase>0){
                 generated++;
-                require(!bypass&&choice.phase<1&&logical[choice.a]<choice.time&&choice.time<logical[choice.b],"bracketed transition");
+                require(!bypass&&choice.phase<1&&raw[choice.a]<choice.time&&choice.time<raw[choice.b],"bracketed transition");
             }
             last=choice.time;
         }
@@ -113,7 +113,7 @@ public final class PairCadenceTest {
         require(AIFrameGen.RATE_WINDOW==12,"cadence uses twelve recent intervals");
         for(long slot:new long[]{SLOT,1_000_000_000L/60}){
             long base=OriginalCadence.liveDelay(2.*slot,slot);
-            require(OriginalCadence.liveDelay(2.*slot,slot,true)==base+slot/2,"locked 30 to 60 gains half a slot");
+            require(OriginalCadence.liveDelay(2.*slot,slot,true)==base&&base>=60*MS&&base<=70*MS,"same queue target for every phase");
             require(OriginalCadence.liveDelay(2.*slot,slot,false)==base,"unlocked delay unchanged");
             require(OriginalCadence.liveDelay(22_222_222.,slot,true)==OriginalCadence.liveDelay(22_222_222.,slot),"45 fps unchanged");
         }
@@ -267,6 +267,35 @@ public final class PairCadenceTest {
         }
         runRate(29.97,true);runRate(30.07,true);
     }
+    static void adaptivePlayout(){
+        for(double rate:new double[]{25,27.5,29.97,30,35,40,44.9,45}){
+            long[] ring=new long[AIFrameGen.RING];
+            OriginalCadence.Choice c=new OriginalCadence.Choice();
+            int src=0,n=0,current=-1,originals=0,multiple=0;
+            long last=Long.MIN_VALUE,priorA=-1;
+            for(int i=0;i<36000;i++){
+                long target=Math.round(i*1e9/60),until=target+OriginalCadence.liveDelay(1e9/rate,SLOT);
+                while(Math.round(src*1e9/rate)<=until){
+                    current=(current+1)%ring.length;ring[current]=Math.round(src++*1e9/rate);
+                    n=Math.min(n+1,ring.length);
+                }
+                OriginalCadence.selectPlayout(ring,current,n,target,SLOT,last,AIFrameGen.MAX_PAIR,false,false,c);
+                require(c.time>last&&c.reason==0,"monotone raw PTS "+rate);
+                if(c.a==c.b){
+                    require(Math.abs(target-c.time)<=SLOT/2,"original slot");
+                    originals++;
+                }else{
+                    if(ring[c.a]==priorA)multiple++;
+                    priorA=ring[c.a];
+                    require(Math.abs(ring[c.a]+c.phase*(double)(ring[c.b]-ring[c.a])-target)<10,"exact producer phase");
+                }
+                last=c.time;
+            }
+            require(Math.abs(originals-rate*600)<=1,"actual originals "+rate+" "+originals);
+            if(rate==25)require(multiple>0,"two phases of the same pair");
+            System.out.println("Playout "+rate+" originals="+originals+" synthesized="+(36000-originals));
+        }
+    }
     static void stalledSource(){
         long[] gaps=new long[12];
         java.util.Arrays.fill(gaps,40*MS);
@@ -281,7 +310,21 @@ public final class PairCadenceTest {
         require(OriginalCadence.canIdle(true,80,80,false),"exhausted ring");
     }
     public static void main(String[] args){
-        stalledSource();
+        require(AIFrameGen.historyRatio(0,40*MS,40*MS,70*MS)==.75f,"history time scaling");
+        require(AIFrameGen.historyRatio(0,40*MS,41*MS,70*MS)==0,"unrelated pair");
+        require(AIFrameGen.historyRatio(0,40*MS,40*MS,110*MS)==0,"capture discontinuity");
+        require(AIFrameGen.historyRatio(Long.MIN_VALUE,Long.MIN_VALUE,0,40*MS)==0,"reset history");
+        float detail=1;
+        for(int i=0;i<1000;i++){
+            float next=AIFrameGen.detailBudget(detail,i%120<30,1080);
+            require(Math.abs(next-detail)<.036f&&next>=.35f&&next<=1,"continuous detail budget");
+            detail=next;
+        }
+        require(OriginalCadence.needsPulse(SLOT,4*SLOT,true),"initial capture refill");
+        require(!OriginalCadence.needsPulse(SLOT/2,SLOT,true),"no duplicate swap at 120 Hz");
+        require(OriginalCadence.needsPulse(SLOT,SLOT,false),"display pulse");
+        require(OriginalCadence.needsPulse(SLOT,Long.MAX_VALUE,true),"idle wake");
+        adaptivePlayout();stalledSource();
         adaptiveSourceGrid();
         adaptiveOriginalPreference();
         adaptiveNearThirty();
@@ -291,7 +334,7 @@ public final class PairCadenceTest {
         require(OriginalCadence.originalsOnly(40*MS,SLOT,12,true),"thermal bypass at 25");
         require(OriginalCadence.originalsOnly(22*MS,SLOT,2,false),"startup bypass at 45");
         require(!OriginalCadence.originalsOnly(40*MS,SLOT,12,false),"25 fps is supported");
-        require(OriginalCadence.liveDelay(40*MS,SLOT)==48*MS,"25 fps has a full source frame");
+        require(OriginalCadence.liveDelay(40*MS,SLOT)==4*SLOT,"25 fps has lookahead");
         require(OriginalCadence.doubleRate(1e9/30,1_000_000_000L/60),"integer display clock accepts 30 FPS");
         require(!OriginalCadence.doubleRate(1e9/29.97,SLOT),"29.97 FPS uses fractional phases");
         long[] pair25={0,40*MS};

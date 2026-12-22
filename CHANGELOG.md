@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.92
+- Генерация 25–45 → 60 FPS по меткам захвата, буфер 66,7 мс и подготовка движения заранее. Добавлены история векторов, адаптивный поиск на границах и диагностика по всей текстуре. AIQuality и GPU-импорт сохранены. Плавность, нагрев и артефакты на Adreno 830 с Turnip и системным драйвером требуют проверки на устройстве.
+- В 30-секундной трассировке GPU поля tiles_copy_a/b и tiles_synth показывают максимальное потемнение, перепад между соседями, ошибку копии или превышение яркости и инвертированную яркость. После @ указан индекс участка с наибольшим потемнением в сетке 64×8 снизу вверх. Реальное движение тоже может вызвать эти перепады.
+- Для tiles_motion, tiles_mid и tiles_refine записываются расхождение соседних векторов, ошибка прогноза, недостоверность и длина движения в единицах упакованного поля. Временная ошибка измеряется только для REFINE при доступной предыдущей паре. Статистика presented_* использует метки EGL, если драйвер их предоставляет.
+
 ## 0.9.91
 - Estimate local motion using exposure-compensated patch residuals in coarse, intermediate and RGB refinement searches, instead of treating illumination differences as displacement. Retain the same spatial taps, GPU-only capture, compute synthesis, adaptive 25–45 FPS playout and quality. Add a shader regression checking measured geometry under changing illumination. Hardware validation remains required.
 
