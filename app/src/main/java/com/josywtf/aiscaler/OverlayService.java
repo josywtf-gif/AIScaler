@@ -134,7 +134,7 @@ public final class OverlayService extends Service {
                 LinearLayout page=Ui.col(this);
                 if(selectedTab==0){Ui.captureResolution(page);Ui.filters(page);Ui.stretch(page);}
                 else if(selectedTab==1){Ui.space(page,8);Ui.postProcessing(page);}
-                else{Ui.space(page,8);Ui.generation(page);Ui.statistics(page);if(active&&SessionLog.level(Ui.prefs(this))!=DiagnosticLevel.OFF){Ui.space(page,8);page.addView(Ui.button(this,"Отметить артефакт",false,()->{boolean marked=GamePlayerActivity.markArtifact();android.widget.Toast.makeText(this,marked?"Отметка в логе":"Диагностический лог не активен",android.widget.Toast.LENGTH_SHORT).show();if(marked)collapse();}));}}
+                else{Ui.space(page,8);Ui.generation(page);Ui.statistics(page);}
                 content.addView(page,new LinearLayout.LayoutParams(-1,-2));
             };
             for(int i=0;i<tabs.length;i++){final int id=i;ImageView tab=new ImageView(this);tabs[i]=tab;tab.setImageResource(icons[i]);tab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);Ui.pad(tab,12);

@@ -23,6 +23,8 @@ final class FrameIntegrity {
     FrameIntegrity(){quad.put(new float[]{-1,-1,1,-1,-1,1,1,1}).position(0);}
     private SessionLog log;
     private long started;
+    // A suspect sample may advance the next full-texture check, never the active pair.
+    void request(long now){if(!failed)next=Math.min(next,Math.max(now,started+AutoArtifact.MIN_TILE_INTERVAL));}
     void begin(boolean enabled,long now,boolean fresh,int w,int h,SessionLog log){
         if(this.log!=log){release();this.log=log;}
         active=false;
@@ -184,7 +186,15 @@ final class FrameIntegrity {
             " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_output_viewport="+outputWidth+"x"+outputHeight+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1)+" integrity_copy_b_max="+((received&48)==48?maxB:-1)+" integrity_copy_b_mean_x100="+((received&48)==48?sumB*100/(W*H*3):-1);
         if(log!=null){
             log.event("INTEGRITY"+latest+" sample_start_ns="+started+" sample_end_ns="+System.nanoTime()+" submitted_mask="+Integer.toHexString(submitted)+" received_mask="+Integer.toHexString(received));
-            for(int stage=6;stage<=11;stage++)if((received&(1<<stage))!=0)log.event("TILE_MAP integrity_seq="+serial+" output_id="+outputId+" stage="+stage+" rgba_metric_hex="+metricMap(stage));
+            for(int stage=6;stage<=11;stage++)if((received&(1<<stage))!=0){
+                log.event("TILE_MAP integrity_seq="+serial+" output_id="+outputId+" stage="+stage+" rgba_metric_hex="+metricMap(stage));
+                if(stage==6||stage==7||stage==11){
+                    int flags=AutoArtifact.tiles(data[stage],stage!=11);
+                    if(flags!=0)log.event("AUTO_ARTIFACT confidence=suspected stage="+(stage==11?"synth_tiles":stage==6?"capture_ring_a":"capture_ring_b")+
+                        " candidates="+AutoArtifact.label(flags)+" integrity_seq="+serial+" output_id="+outputId+
+                        " a_ns="+a+" b_ns="+b+" sample_ns="+started+" phase_permille="+phase+" peaks="+peaks(stage));
+                }
+            }
         }
     }
     String stats(){String s=failed?" integrity=unavailable":latest.isEmpty()?" integrity=idle":latest;latest="";return s+" integrity_unmatched="+unmatched;}

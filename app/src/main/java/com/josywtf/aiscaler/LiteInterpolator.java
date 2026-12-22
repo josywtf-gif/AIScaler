@@ -59,7 +59,8 @@ final class LiteInterpolator {
     private final long[] probeFence=new long[3],probeId=new long[3];private final boolean[] probeSynth=new boolean[3];private final float[] probePhase=new float[3];
     private final byte[] probeBytes=new byte[PB];
     private int tintA,tintB,tintFg,tintNew,brightNew;
-    private long probeInterval=500_000_000L;
+    private long probeInterval=AutoArtifact.PROBE_INTERVAL;
+    private SessionLog probeSession;
     private final byte[] prevLuma=new byte[PW*PH];private long probeSerial,prevSerial=-1,nextProbeNs,probeCpuMax;
     private final long[] probeAt=new long[3],probeA=new long[3],probeB=new long[3];
     private long shownRawA,shownRawB,bandA,bandB;
@@ -84,6 +85,17 @@ final class LiteInterpolator {
         // Compare corresponding local edges before averaging. Opposite changes
         // in adjacent columns must not cancel. Probe rows arrive bottom-up.
         data.get(probeBytes);
+        if(probeSession!=null){
+            AutoArtifact.Metrics m=AutoArtifact.probe(probeBytes,PW,PH,probeSynth[i]);
+            String details=" submission_id="+probeId[i]+" sample_ns="+probeAt[i]+" result_ns="+System.nanoTime()+
+                " a_ns="+probeA[i]+" b_ns="+probeB[i]+" phase_permille="+Math.round(probePhase[i]*1000)+
+                " generated="+probeSynth[i]+" grid="+PW+"x"+PH+" candidates="+AutoArtifact.label(m.flags)+m.fields();
+            probeSession.event("AUTO_PROBE"+details);
+            if(m.flags!=0){
+                probeSession.event("AUTO_ARTIFACT stage=synth confidence=suspected"+details);
+                if(trace!=null)trace.request(System.nanoTime());
+            }
+        }
         int dA=0,dB=0,dFg=0;
         for(int p=0;p<PW*PH;p++){
             int y=probeBytes[p*4]&255,meta=probeBytes[p*4+1]&255,a=probeBytes[p*4+2]&255,b=probeBytes[p*4+3]&255;
@@ -149,7 +161,13 @@ final class LiteInterpolator {
     // Poll fences even on frames that have no spare sampling budget.
     // Submission IDs count every draw, so skipped samples are never adjacent.
     private long followUp=-1;
-    void sampleContent(boolean enabled,boolean eligible,float phase,long submission){
+    void sampleContent(SessionLog session,boolean eligible,float phase,long submission){
+        boolean enabled=session!=null&&DiagnosticLevel.pixels(session.level);
+        if(probeSession!=(enabled?session:null)){
+            if(probeSession!=null){releaseProbe();probeFailed=false;}
+            probeSession=enabled?session:null;
+            prevSerial=followUp=-1;prevStep=-1;nextProbeNs=0;probeInterval=AutoArtifact.PROBE_INTERVAL;
+        }
         probeSerial=submission;
         if(!enabled){
             if(probeProgram!=null)releaseProbe();
