@@ -83,6 +83,7 @@ final class AIFrameGen {
     private static final String LUMA_MATCH=
         // Fit one additive illumination offset per candidate patch before scoring
         // motion. A coherent lighting change is not evidence of displacement.
+        // Prefer the simpler illumination-only hypothesis when the same geometry fits.
         // Keep the existing nine taps, shadow scaling and out-of-bounds penalty.
         "vec3 e(vec2 p,vec2 d){vec2 z=p+d*uStep;float x=texture2D(a,p).r,y=texture2D(b,z).r;return vec3(x-y,shadowScale(max(x,y)),.18*(1.-inside(z)));}"+
         "float residual(vec3 v,float bias){return abs(v.x-bias)*v.y+v.z;}"+
@@ -90,7 +91,7 @@ final class AIFrameGen {
         "float bias=.28*c.x+.12*(l.x+r.x+u.x+v.x)+.06*(p.x+q.x+j.x+k.x);"+
         "float shape=.28*residual(c,bias)+.12*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias))+.06*(residual(p,bias)+residual(q,bias)+residual(j,bias)+residual(k,bias));"+
         "float raw=.28*residual(c,0.)+.12*(residual(l,0.)+residual(r,0.)+residual(u,0.)+residual(v,0.))+.06*(residual(p,0.)+residual(q,0.)+residual(j,0.)+residual(k,0.));"+
-        "float illuminationWeight=(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,abs(bias));return mix(raw,min(raw,shape+.15*abs(bias)*c.y),illuminationWeight);}"+
+        "float illuminationWeight=(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,abs(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));return mix(raw,min(raw,shape+biasPenalty*abs(bias)*c.y),illuminationWeight);}"+
         "float score(vec2 d){return cost(d)+.00012*length(d);}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=score(d);if(c<v){v=c;best=d;}}";
     static final String MOTION=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
@@ -112,7 +113,7 @@ final class AIFrameGen {
         "vec2 px=vUV+vec2(uPatch.x,0.),py=vUV+vec2(0.,uPatch.y);vec3 ref=vec3(texture2D(a,vUV).r,texture2D(a,px).r,texture2D(a,py).r);"+
         "for(int j=1;j<=40;j++){if(p<.001&&p<v)break;for(int i=0;i<2;i++){vec2 d=vec2(float(j)*(i==0?.25:-.25),0.);vec2 off=d*uStep;"+
         "vec3 test=vec3(texture2D(b,vUV+off).r,texture2D(b,px+off).r,texture2D(b,py+off).r);"+
-        "vec3 delta=ref-test;float bias=dot(delta,vec3(1./3.)),shape=dot(abs(delta-vec3(bias)),vec3(1./3.)),raw=dot(abs(delta),vec3(1./3.));float illuminationWeight=(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,abs(bias));float err=mix(raw,min(raw,shape+.15*abs(bias)),illuminationWeight)+.00012*abs(d.x);if(err<p){pan=d;p=err;}}}"+
+        "vec3 delta=ref-test;float bias=dot(delta,vec3(1./3.)),shape=dot(abs(delta-vec3(bias)),vec3(1./3.)),raw=dot(abs(delta),vec3(1./3.));float illuminationWeight=(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,abs(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,abs(d.x)));float err=mix(raw,min(raw,shape+biasPenalty*abs(bias)),illuminationWeight)+.00012*abs(d.x);if(err<p){pan=d;p=err;}}}"+
         "if(p<v){float full=score(pan);if(full<v*.95){best=pan;v=full;}}}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
@@ -128,7 +129,7 @@ final class AIFrameGen {
         "vec3 bias=.32*c.rgb+.17*(l.rgb+r.rgb+u.rgb+v.rgb);"+
         "float shape=.32*residual(c,bias)+.17*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias));"+
         "float raw=.32*residual(c,vec3(0.))+.17*(residual(l,vec3(0.))+residual(r,vec3(0.))+residual(u,vec3(0.))+residual(v,vec3(0.)));"+
-        "float illuminationWeight=(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,rgbError(bias));return mix(raw,min(raw,shape+.15*rgbError(bias)*(c.a-2.*step(2.5,c.a))),illuminationWeight);}"+
+        "float illuminationWeight=(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,rgbError(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));return mix(raw,min(raw,shape+biasPenalty*rgbError(bias)*(c.a-2.*step(2.5,c.a))),illuminationWeight);}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;vec2 seedD=decode(texture2D(seed,vUV).rgb);"+
         "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),1.);return;}candidate(seedD,best,v);"+
