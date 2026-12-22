@@ -110,7 +110,7 @@ final class AIFrameGen {
         "vec2 px=vUV+vec2(uPatch.x,0.),py=vUV+vec2(0.,uPatch.y);vec3 ref=vec3(texture2D(a,vUV).r,texture2D(a,px).r,texture2D(a,py).r);"+
         "for(int j=1;j<=40;j++){if(p<.001&&p<v)break;for(int i=0;i<2;i++){vec2 d=vec2(float(j)*(i==0?.25:-.25),0.);vec2 off=d*uStep;"+
         "vec3 test=vec3(texture2D(b,vUV+off).r,texture2D(b,px+off).r,texture2D(b,py+off).r);"+
-        "float err=dot(abs(ref-test),vec3(1./3.))+.00012*abs(d.x);if(err<p){pan=d;p=err;}}}"+
+        "vec3 delta=ref-test;float bias=dot(delta,vec3(1./3.));float err=dot(abs(delta-vec3(bias)),vec3(1./3.))+.15*abs(bias)+.00012*abs(d.x);if(err<p){pan=d;p=err;}}}"+
         "if(p<v){float full=score(pan);if(full<v*.95){best=pan;v=full;}}}}"+
         "gl_FragColor=vec4(packFlow(best,fitConfidence(zero,max(0.,v-.00012*length(best)),length(best))),1.);}";
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
