@@ -102,6 +102,9 @@ final class RgbaCapture implements AutoCloseable {
     int exchangeTexture(int expected,int replacement){AsyncRgbaUpload a=async;return a==null||syncFresh?0:a.exchangeTexture(expected,replacement);}
     int returnTexture(int texture){AsyncRgbaUpload a=async;return a==null?0:a.returnTexture(texture);}
     boolean captureReady(){AsyncRgbaUpload a=async;return synchronous()?(!needsImportPoll()&&hasReady()):a.state()==1&&a.hasReady();}
+    // Pending work and immediate readiness are different: a busy fence must not
+    // lose the final callback or strand a producer Image during idle playout.
+    boolean hasPendingWork(){AsyncRgbaUpload a=async;return CapturePolicy.pendingWork(synchronous(),hasReady(),needsImportPoll(),a!=null&&a.state()==1&&a.hasReady());}
     static String sampler2D(String source){
         return source.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D");
     }

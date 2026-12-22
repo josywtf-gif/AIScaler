@@ -167,6 +167,12 @@ final class OriginalCadence {
     static long recoveryTarget(long target,long oldest,long now,long refillUntil){
         return now<refillUntil?oldest:target;
     }
+    // Repair only the output target. The source clock is owned by arrival/PTS observations.
+    static long rebaseTarget(long target,long bounded,long previous,long slot,boolean fresh){
+        if(bounded==target)return target;
+        if(Math.abs(bounded-target)<=slot/8)return bounded;
+        return fresh&&bounded>previous?bounded:target;
+    }
     static long uniformTarget(long target,long oldest,long latest,long delay,long slot){
         // Normal capture jitter must not rebase the display clock every frame.
         if(target<oldest-slot||target>latest+2*slot)return Math.max(oldest,latest-delay+slot/2);

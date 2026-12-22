@@ -312,6 +312,13 @@ public final class PairCadenceTest {
         require(recoveryClock.restart(245*MS,200*MS,true)==5*MS,"forward gap preserves known clock offset");
         require(recoveryClock.restart(303*MS,300*MS,true)==3*MS,"forward gap accepts lower measured delay");
         require(recoveryClock.restart(105*MS,50*MS,false)==55*MS,"new clock epoch uses fresh offset");
+        // A 70ms output discontinuity is not a producer clock discontinuity.
+        recoveryClock.reset(5*MS);
+        long repaired=OriginalCadence.rebaseTarget(100*MS,170*MS,90*MS,SLOT,true);
+        require(repaired==170*MS,"fresh frame permits forward playout rebase");
+        require(OriginalCadence.rebaseTarget(170*MS,100*MS,150*MS,SLOT,true)==170*MS,"no large backward rebase");
+        require(OriginalCadence.rebaseTarget(100*MS,170*MS,90*MS,SLOT,false)==100*MS,"no large rebase without a fresh frame");
+        require(recoveryClock.observe(205*MS,200*MS,SLOT)==5*MS&&recoveryClock.error==0,"playout rebase preserves producer clock");
         OriginalCadence.GridPhase grid=new OriginalCadence.GridPhase();
         for(int i=0;i<12;i++)grid.observe((i+i/3)*SLOT+5*MS,SLOT);
         require(grid.aligned(),"quantized 45 grid detected");

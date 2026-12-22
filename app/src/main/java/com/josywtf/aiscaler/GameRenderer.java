@@ -262,7 +262,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         long bounded=OriginalCadence.uniformTarget(target,interpolation.oldestTimestamp(),logicalTimestamp,playbackDelay,slotInterval);
                         if(tick<recoveryUntil){target=OriginalCadence.recoveryTarget(target,interpolation.oldestTimestamp(),tick,recoveryUntil);bounded=target;}
                         else if(recoveryUntil!=0){recoveryUntil=0;event("recovery buffer restored");}
-                        if(bounded!=target&&Math.abs(bounded-target)<=slotInterval/8){target=bounded;}else if(bounded!=target&&fresh&&bounded>presentationTarget){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(bounded-target));timeAnchor=grid-playbackDelay-bounded;sourceClock.reset(timeAnchor);gridOffset=0;target=bounded;}
+                        long corrected=OriginalCadence.rebaseTarget(target,bounded,presentationTarget,slotInterval,fresh);
+                        if(corrected!=target&&Math.abs(corrected-target)>slotInterval/8){targetRebases++;maxRebase=Math.max(maxRebase,Math.abs(corrected-target));gridOffset=0;event("playout_rebase_us="+(corrected-target)/1000+" capture_clock_preserved=true");}
+                        target=corrected; // A playout correction must not alter the measured producer clock.
                         maxPlayoutLag=Math.max(maxPlayoutLag,logicalTimestamp-target);
                         presentationTarget=target;
                     }else redraws++;
@@ -310,7 +312,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         interpolation.presented(shownPhase);
                         // Sleep only after a confirmed hold at the newest original.
                         // A pending upload bypasses nextDue on the next display pulse.
-                        if(interpolation.drained(pending.get()))nextDue=Long.MAX_VALUE;
+                        if(interpolation.drained(pending.get()||(rgbaCapture!=null&&rgbaCapture.hasPendingWork())))nextDue=Long.MAX_VALUE;
                     }
                     boolean gpuReady=!es3||preparationReady();
                     if(es3&&!simple&&!nativeRate&&((scheduled&&shownPhase==0f)||(!scheduled&&fresh))){
@@ -350,8 +352,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // WHEN_DIRTY consumes one render request, not one request per ready image.
             // A coalesced callback or busy staging fence must not strand the mailbox.
             RgbaCapture capture=rgbaCapture;
-            if(valid&&!resizing&&capture!=null&&capture.needsImportPoll()&&(settings.mode==0||generationFault))view.postDelayed(view::requestRender,4);
-            if(valid&&!resizing&&capture!=null&&capture.captureReady()){
+            if(valid&&!resizing&&capture!=null&&capture.hasPendingWork()){
                 pending.set(true);
                 if(settings.mode==0||generationFault){
                     if(capture.synchronous())view.postDelayed(view::requestRender,4);

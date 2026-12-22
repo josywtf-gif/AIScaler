@@ -2,6 +2,9 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.90
+- Preserve the measured capture clock when correcting playout targets. Keep pending capture/retirement work scheduled even when a GPU fence is busy or the display ring is idle. No changes to Motion math, GPU-only capture ownership, compute barriers, or quality. Add regression tests for forward rebases and pending capture work. Hardware validation remains required.
+
 ## 0.9.89
 - Interpolate both matched endpoint colors along each accepted motion trajectory at the requested time before visibility arbitration. One-sided flow no longer changes exposure time. Preserve compute synthesis, immutable RGBA8, single-context GPU import, existing cadence and quality. Reuse existing RGB samples; add asymmetric-confidence exposure regression in fragment and compute. Device validation remains required.
 
