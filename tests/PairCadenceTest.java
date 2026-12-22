@@ -362,6 +362,7 @@ public final class PairCadenceTest {
         require(OriginalCadence.recoveryTarget(117*MS,100*MS,130*MS,141*MS)==117*MS,"valid timeline advances during refill");
         require(!OriginalCadence.allowOnDemand(false,SLOT,SLOT),"busy GPU forbids emergency flow");
         require(!OriginalCadence.allowOnDemand(true,SLOT/8,SLOT),"late GPU forbids emergency flow");
+        require(!OriginalCadence.allowOnDemand(true,SLOT/4,SLOT),"quarter slot is insufficient for urgent flow");
         require(OriginalCadence.allowOnDemand(true,SLOT/2,SLOT),"ready GPU allows motion");
         require(OriginalCadence.usefulPreparation(100*MS,140*MS,110*MS,100*MS,SLOT,55*MS),"known future pair is useful");
         require(!OriginalCadence.usefulPreparation(100*MS,140*MS,150*MS,100*MS,SLOT,55*MS),"past pair is not prepared");
