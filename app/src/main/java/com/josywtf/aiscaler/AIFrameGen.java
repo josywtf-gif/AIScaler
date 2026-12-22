@@ -1,6 +1,6 @@
 package com.josywtf.aiscaler;
 
-/** Bidirectional GPU interpolation with a one-pair motion predictor. Spatial quality remains in AIQuality. */
+/** Bidirectional GPU interpolation. Runtime motion is pair-only; spatial quality remains in AIQuality. */
 final class AIFrameGen {
     private AIFrameGen(){}
     // Motion uses non-uniform search loops. On ES3 explicitly sample the only
@@ -49,7 +49,7 @@ final class AIFrameGen {
     static final int RING=6,LUMA_DIVISOR=4,COARSE_BLOCK=24,FINE_BLOCK=8,RATE_WINDOW=12;
     static final long DEFAULT_PERIOD=33_333_333L,RATE_MIN_INTERVAL=5_000_000L,
         RATE_MAX_INTERVAL=150_000_000L,PULSE_TOLERANCE=2_000_000L,
-        MIN_DELAY=16_000_000L,MAX_DELAY=70_000_000L,MAX_PAIR=55_000_000L,
+        MIN_DELAY=16_000_000L,MAX_DELAY=55_000_000L,MAX_PAIR=55_000_000L,
         STALE_ORIGINAL=60_000_000L,HISTORY_MIN_GAP=100_000_000L;
     // Reject pairs outside the current cadence rather than changing the display pipeline.
     static final double PAIR_GAP_FACTOR=1.25,MIN_SYNTH_RATIO=1.00125;
@@ -62,10 +62,10 @@ final class AIFrameGen {
         float ratio=after/(float)before;
         return ratio>=.5f&&ratio<=2f?ratio:0;
     }
+    // A fixed search policy prevents adjacent pairs using different geometry.
+    static final float PAIR_DETAIL=.65f;
     static float detailBudget(float current,boolean busy,int height){
-        float ceiling=Math.min(1f,720f/Math.max(1,height));
-        float target=busy?.35f:ceiling;
-        return current+Math.max(-.035f,Math.min(.008f,target-current));
+        return PAIR_DETAIL;
     }
     // Diagnostic midpoint: no motion fields or warped samples.
     static final String SIMPLE_SYNTH="precision highp float;varying vec2 vUV;uniform highp sampler2D a,b;uniform float uPhase;void main(){gl_FragColor=vec4(mix(texture2D(a,vUV).rgb,texture2D(b,vUV).rgb,clamp(uPhase,0.,1.)),128./255.);}";
@@ -197,7 +197,7 @@ final class AIFrameGen {
         // Spend extra diagonal trials on unresolved fine edges only. Fade
         // their benefit in over a range of budgets, without a grid resize.
         "float effort=smoothstep(.08,.26,detail)*smoothstep(.25,.9,uDetail);"+
-        "if(effort>0.&&v>.008){vec2 c=best;float old=v;vec2 alt=c;float score=v;"+
+        "if(uDetail>=.9&&effort>0.&&v>.008){vec2 c=best;float old=v;vec2 alt=c;float score=v;"+
         "candidate(c+vec2(.25,.25),alt,score);candidate(c-vec2(.25,.25),alt,score);"+
         "candidate(c+vec2(-.25,.25),alt,score);candidate(c-vec2(-.25,.25),alt,score);"+
         "if(score<old*effort){best=alt;v=score;}}"+
@@ -281,6 +281,11 @@ final class AIFrameGen {
         // Keep the accepted motion/visibility weights, but never let rejected
         // motion change the temporal coordinate of the unwarped endpoints.
         "float weight=max(va,vb)*smoothstep(0.,.025,sum);"+
+        // Weak, disagreeing motion must not create a flash on a locally unchanged
+        // surface. Strong reciprocal motion can still reveal a moving thin edge.
+        "float stableLocal=1.-smoothstep(.004,.035,zero);"+
+        "float conflicting=disagree*(1.-smoothstep(.35,.8,min(confA,confB)));"+
+        "weight*=1.-stableLocal*conflicting;"+
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
         // Visibility chooses geometry, not temporal phase. Each accepted path
         // interpolates both matched endpoint colors at the display time.

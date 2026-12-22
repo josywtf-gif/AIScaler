@@ -237,6 +237,18 @@ weak=texture(4,4,b"".join(bytes((136,128,c,255))*4 for c in (0,32,32,0)))
 for phase in (.25,.4,.5,.75):
     weak_result=synth(weak,weak,phase)
     assert max(weak_result[0::4])-min(weak_result[0::4])<=1,("weak-flow band",phase)
+# Consecutive original/synth/original frames must follow exposure monotonically.
+# Repeat the transition in both directions, including dark surfaces.
+for start,end in ((8,48),(48,8),(20,21),(21,20),(90,175),(175,90)):
+    ta,tb=texture(w,h,bytes((start,start,start,255))*w*h),texture(w,h,bytes((end,end,end,255))*w*h)
+    sequence=[start]
+    for phase in (.25,.5,.75):
+        value=synth(weak,weak,phase)
+        expected=(1-phase)*start+phase*end
+        assert max(abs(v-expected) for v in value[0::4])<=1,"temporal exposure instability"
+        sequence.append(value[0])
+    sequence.append(end)
+    assert all((y-x)*(end-start)>=0 for x,y in zip(sequence,sequence[1:])),"inter-frame luminance reversal"
 # Color corruption must not be manufactured from a rejected motion pair.
 # Equal-luma-ish saturated colors exercise RGB rather than a luminance-only gate.
 red=bytes((240,25,25,255))*w*h;green=bytes((25,95,25,255))*w*h

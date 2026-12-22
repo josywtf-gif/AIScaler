@@ -147,7 +147,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         try{
             lastSimple=!es3||settings.simpleSynthesis;
             interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,lastSimple);
-            if(log!=null&&!lastSimple)interpolation.warmProbe();
+            if(traceRequested&&log!=null&&!lastSimple)interpolation.warmProbe();
             lastMode=settings.mode;lastTarget=FrameGeneration.cap(lastMode,displayCap);
             event("fg_warmup=ok mode="+lastMode+" cap="+lastTarget+" size="+sourceWidth+"x"+sourceHeight);
         }catch(RuntimeException|LinkageError failure){
@@ -206,7 +206,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // Only a stable 2:1 stream uses fixed midpoints. Other rates follow display time.
             if(mode>0){
                 try{
-                    if(interpolation==null){long init=System.nanoTime();interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,simple);if(log!=null&&!simple)interpolation.warmProbe();maxInit=Math.max(maxInit,System.nanoTime()-init);}
+                    if(interpolation==null){long init=System.nanoTime();interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,simple);if(traceRequested&&log!=null&&!simple)interpolation.warmProbe();maxInit=Math.max(maxInit,System.nanoTime()-init);}
                     // Capture and presentation have independent clocks; a bounded
                     // six-frame ring holds only recent producer images.
                     interpolation.diagnostics(gpuDiagnostics,tracing?integrity:null);
@@ -261,8 +261,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         // sampler remains active at every rate; non-lattice input loses the offset.
                         if(!OriginalCadence.originalsOnly(sourcePeriod,slotInterval,intervalCount,hot)&&recoveryUntil==0){
                             gridOffset=sourceGrid.offset(baseTarget,gridOffset,slotInterval);
-                            if(playbackDelay>=60_000_000L)
-                                gridOffset=Math.max(playbackDelay-AIFrameGen.MAX_DELAY,Math.min(playbackDelay-60_000_000L,gridOffset));
+                            if(playbackDelay>=48_000_000L)
+                                gridOffset=Math.max(playbackDelay-AIFrameGen.MAX_DELAY,Math.min(playbackDelay-43_000_000L,gridOffset));
                             baseTarget+=gridOffset;
                         }else gridOffset=0;
                         if(continuing&&presentationTarget!=0&&missed==0&&recoveryUntil==0)baseTarget=OriginalCadence.boundedAdvance(presentationTarget,baseTarget,slotInterval);
@@ -338,7 +338,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     if(es3&&!simple){
                         boolean spare=scheduled&&gpuReady&&prepFence==0&&clockDue-System.nanoTime()>slotInterval/2
                             &&(rgbaCapture==null||!rgbaCapture.captureReady());
-                        interpolation.sampleContent(logging,spare,shownPhase,submissionId);
+                        interpolation.sampleContent(tracing,spare,shownPhase,submissionId);
                     }
                     nextAllowed=clockDue;finishDraw(now,stagingUsed);report();return;
                 }catch(RuntimeException|LinkageError e){

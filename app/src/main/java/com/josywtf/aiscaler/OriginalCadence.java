@@ -223,10 +223,10 @@ final class OriginalCadence {
             &&logicalGap<=limit&&logicalGap>=slot*1.72&&logicalGap<=slot*2.28;
     }
     static long liveDelay(double period,long slot){
-        // Four 60 Hz slots cover a 40 ms pair plus preparation and capture jitter.
-        // Keep a constant budget across the entire adaptive range.
+        // One 40 ms pair plus 8 ms slack; do not queue four display slots.
+        // Keep a constant target across the adaptive range, including 30 FPS.
         if(!nativeRate(period,slot)&&period<=slot*2.50&&Math.abs(slot-16_666_667L)<=1)
-            return Math.min(AIFrameGen.MAX_DELAY,4*slot);
+            return 48_000_000L;
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
         // Keep space for a 40 ms frame at 25 FPS, without extending delay on stalls.
@@ -236,8 +236,7 @@ final class OriginalCadence {
     // Reserve half a display interval only for stable 30 to 60 fps playback.
     static long liveDelay(double period,long slot,boolean locked){
         long base=liveDelay(period,slot);
-        if(base>=60_000_000L||!locked||Math.abs(slot-AIFrameGen.DEFAULT_PERIOD/2)>1||!doubleRate(period,slot))return base;
-        return Math.min(AIFrameGen.MAX_DELAY,base+slot/2);
+        return base;
     }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
     static long delay(double period,long slot){
