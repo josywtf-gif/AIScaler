@@ -4,6 +4,8 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.99: validate confidence-aware inverse-warp anchors on Adreno with identical game settings and the 0.9.98 video scene. Compare moving shadows, dark blocks, RGB integrity, GPU cost, actual 25–45 → 60 output and touch latency. If artifacts persist, isolate compute imageStore versus fragment FBO using identical math and capture; trace real output IDs and pairs around artifacts. Do not claim a full fix from synthetic tests alone.
+
 - [ ] 0.9.98: compare unsupported-vector rejection against 0.9.97 on the same camera-pan/shadow scene; verify actual warp coverage, fallback weight, no color glitches, heat and latency on both drivers. The current sparse log cannot establish complete removal of artifacts.
 
 - [ ] 0.9.97: validate gain/bias matching, urgent MID cache consistency, moving shadows, dark tiles, RGB integrity, p95 GPU fences, actual 25–45 → 60 presentation, temperature and touch latency. Compare with 0.9.96 on stock and Turnip game drivers; retain 48 ms target and capture ownership.
