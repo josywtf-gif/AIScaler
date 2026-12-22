@@ -206,7 +206,7 @@ final class AIFrameGen {
         "gl_FragColor=vec4(packFlow(best,trust),guide);}";
     // Each direction is independently validated at its actual source coordinate.
     // Occlusions use the better visible side; only unreliable local regions blend.
-    static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase;"+FLOW_COMMON+
+    static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow;uniform vec2 uStep,uFieldSize;uniform float uPhase,uFallback;"+FLOW_COMMON+
         // Joint bilinear reconstruction on the four actual texel centers.
         // Alpha stores source luminance. Confidence and range weights are
         // continuous across cell edges, including zero-confidence sky.
@@ -214,10 +214,11 @@ final class AIFrameGen {
         "vec3 field(highp sampler2D tex,vec2 p,vec3 color){vec2 n=max(uFieldSize,vec2(1.)),uv=p*n-.5,f=fract(uv),q=(floor(uv)+.5)/n;"+
         "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
         "float y=.01+.99*dot(color,vec3(.25,.5,.25));vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);"+
-        "w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));w/=dot(w,vec4(1.));"+
+        // Confidence-weighted coordinates must not manufacture confidence in unsupported tiles.
+        "float coverage=dot(w,vec4(l.b,r.b,u.b,v.b));w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));w/=dot(w,vec4(1.));"+
         "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
         "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
-        "m.b*=1.-smoothstep(.6,2.4,spread);return m;}"+
+        "m.b=min(m.b,coverage)*(1.-smoothstep(.6,2.4,spread));return m;}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
@@ -229,6 +230,8 @@ final class AIFrameGen {
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
+        // A missed GPU deadline uses this pair at its true phase, not stale flow.
+        "if(uFallback>.5){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
         "vec2 pa=z-t*decode(texture2D(forwardFlow,z).rgb)*uStep,pb=z-(1.-t)*decode(texture2D(backwardFlow,z).rgb)*uStep;"+
         "vec3 f=texture2D(forwardFlow,pa).rgb,g=texture2D(backwardFlow,pb).rgb;"+
         "pa=z-t*decode(f)*uStep;pb=z-(1.-t)*decode(g)*uStep;"+

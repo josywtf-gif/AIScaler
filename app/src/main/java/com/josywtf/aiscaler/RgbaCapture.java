@@ -19,7 +19,7 @@ final class RgbaCapture implements AutoCloseable {
     final ImageReader reader;
     private final int width,height;
     private final boolean importRequested,gpuOnly;
-    private int slowAcquires,resumeDrops,importAttempts;
+    private int slowAcquires,resumeDrops,importAttempts,readerCallbacks,emptyAcquires,syncImportBusy;
     private long resumeCutoff=Long.MIN_VALUE;
     private ByteBuffer packed;
     final FrameStrip strips=new FrameStrip();
@@ -58,7 +58,7 @@ final class RgbaCapture implements AutoCloseable {
             long start=System.nanoTime();Image image;
             try{image=rr.acquireLatestImage();}catch(RuntimeException e){synchronized(mailbox){if(!closed)acquireErrors++;}return;}
             long end=System.nanoTime();Image old=null;boolean notify=false;
-            synchronized(mailbox){workerAcquireMax=Math.max(workerAcquireMax,end-start);if(end-start>16_666_667L)slowAcquires++;if(image!=null){if(closed)old=image;else{old=ready;if(old!=null)replaced++;ready=image;readyAt=end;acquired++;notify=true;long pts=image.getTimestamp();if(previousPts!=Long.MIN_VALUE&&pts>previousPts)workerPtsGapMax=Math.max(workerPtsGapMax,pts-previousPts);if(previousArrival!=0)workerArrivalGapMax=Math.max(workerArrivalGapMax,end-previousArrival);previousPts=pts;previousArrival=end;}}}
+            synchronized(mailbox){readerCallbacks++;if(image==null)emptyAcquires++;workerAcquireMax=Math.max(workerAcquireMax,end-start);if(end-start>16_666_667L)slowAcquires++;if(image!=null){if(closed)old=image;else{old=ready;if(old!=null)replaced++;ready=image;readyAt=end;acquired++;notify=true;long pts=image.getTimestamp();if(previousPts!=Long.MIN_VALUE&&pts>previousPts)workerPtsGapMax=Math.max(workerPtsGapMax,pts-previousPts);if(previousArrival!=0)workerArrivalGapMax=Math.max(workerArrivalGapMax,end-previousArrival);previousPts=pts;previousArrival=end;}}}
             if(old!=null)old.close();if(notify){AsyncRgbaUpload a=async;if(a!=null&&a.state()!=2)a.kick();else listener.onImageAvailable(rr);}
         },handler);
     }
@@ -76,7 +76,9 @@ final class RgbaCapture implements AutoCloseable {
     }
     private static boolean hasExt(String all,String ext){return all!=null&&(" "+all+" ").contains(" "+ext+" ");}
     boolean gpuOnly(){return gpuOnly;}
-    void checkAvailable(){if(gpuOnly)retireSyncImport(false);}
+    void checkAvailable(){if(gpuOnly){retireSyncImport(false);if(needsImportPoll()&&hasReady())syncImportBusy++;}}
+    // Poll again after submission; never wait or release before the copy fence.
+    void pollImport(){if(gpuOnly)retireSyncImport(false);}
     boolean needsImportPoll(){return syncRetained[0]!=null;}
     void retireSyncImport(boolean wait){
         if(syncRetained[0]==null)return;
@@ -240,7 +242,7 @@ final class RgbaCapture implements AutoCloseable {
             transform[13]=c.bottom/(float)height;
     }
     boolean hasReady(){synchronized(mailbox){return ready!=null;}}
-    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" geometry_drops="+geometryDrops+" worker_acquire_over_16ms="+slowAcquires+" resume_mailbox_drops="+resumeDrops+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=geometryDrops=slowAcquires=resumeDrops=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000+" reader_gpu_only="+gpuOnly+" reader_usage="+Long.toHexString(android.os.Build.VERSION.SDK_INT>=33?reader.getUsage():HardwareBuffer.USAGE_CPU_READ_OFTEN)+" hardware_import_requested="+importRequested+" hardware_import_attempts="+importAttempts+" hardware_imports="+hardwareImports+" hardware_fallbacks="+hardwareFallbacks+" hardware_acquire_fence_timeouts="+hardwareFenceTimeouts+" hardware_import_cpu_max_us="+hardwareImportMax/1000+" hardware_acquire_fence_wait_max_us="+hardwareFenceWaitMax/1000;hardwareImportMax=hardwareFenceWaitMax=0;importAttempts=hardwareImports=hardwareFallbacks=hardwareFenceTimeouts=0;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}String syncStats=gpuOnly?" eglimage_cache=off sync_import_retired="+syncImportRetired+" sync_import_pending="+(needsImportPoll()?1:0)+" sync_import_fence_max_us="+syncImportFenceMax/1000:"";syncImportRetired=0;syncImportFenceMax=0;return s+workerStats+syncStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy="+hardwarePath+" capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
+    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" reader_callbacks="+readerCallbacks+" reader_empty_acquires="+emptyAcquires+" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" geometry_drops="+geometryDrops+" worker_acquire_over_16ms="+slowAcquires+" resume_mailbox_drops="+resumeDrops+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=geometryDrops=slowAcquires=resumeDrops=readerCallbacks=emptyAcquires=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000+" reader_gpu_only="+gpuOnly+" reader_usage="+Long.toHexString(android.os.Build.VERSION.SDK_INT>=33?reader.getUsage():HardwareBuffer.USAGE_CPU_READ_OFTEN)+" hardware_import_requested="+importRequested+" hardware_import_attempts="+importAttempts+" hardware_imports="+hardwareImports+" hardware_fallbacks="+hardwareFallbacks+" hardware_acquire_fence_timeouts="+hardwareFenceTimeouts+" hardware_import_cpu_max_us="+hardwareImportMax/1000+" hardware_acquire_fence_wait_max_us="+hardwareFenceWaitMax/1000;hardwareImportMax=hardwareFenceWaitMax=0;importAttempts=hardwareImports=hardwareFallbacks=hardwareFenceTimeouts=0;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}String syncStats=gpuOnly?" eglimage_cache=off sync_import_retired="+syncImportRetired+" sync_import_blocked_ticks="+syncImportBusy+" sync_import_pending="+(needsImportPoll()?1:0)+" sync_import_fence_max_us="+syncImportFenceMax/1000:"";syncImportRetired=syncImportBusy=0;syncImportFenceMax=0;return s+workerStats+syncStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy="+hardwarePath+" capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
     private static void check(String stage){
         int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("RGBA "+stage+" GL "+error);
     }
