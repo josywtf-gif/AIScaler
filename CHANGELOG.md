@@ -2,6 +2,9 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.98
+- Исключены отвергнутые векторы из геометрической реконструкции и оценки разброса соседних тайлов SYNTH; сохранено независимое билинейное ограничение достоверности. Добавлен регрессионный тест с конфликтующими недостоверными векторами. Захват, RGBA8, 48 мс, AIQuality и 25–45 → 60 FPS без изменений. Эффект на двоение и тени требует проверки на устройстве.
+
 ## 0.9.97
 - Кандидат на устранение мерцания: ограниченная компенсация gain/bias при оценке Motion и SYNTH, без коррекции итогового RGB. Срочный Motion использует облегчённый MID при бюджете от половины слота; режим пары сохраняется в кеше до вытеснения. Добавлены тесты и счётчики срочного Motion. Проверка на Adreno/Turnip обязательна.
 
