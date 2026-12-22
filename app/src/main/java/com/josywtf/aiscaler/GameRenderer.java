@@ -433,13 +433,17 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // ahead of this queued event. Never use its old GL textures.
             if(!valid||resizing||generationPaused||generationFault||settings.mode==0||settings.simpleSynthesis||
                 owner!=interpolation||id!=submissionId||!context.equals(EGL14.eglGetCurrentContext())||
-                context.equals(EGL14.EGL_NO_CONTEXT))return;
+                context.equals(EGL14.EGL_NO_CONTEXT)||EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
             long prep=System.nanoTime();
             if(deadline-prep<slot/4){precomputeDeferred++;prepDeadline++;return;}
             if(!preparationReady()){precomputeDeferred++;prepGpuBusy++;return;}
             if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;return;}
             try{
-                trackPreparation(owner.prepareNext(target,slot,maxPair,false,false));
+                boolean submitted=owner.prepareNext(target,slot,maxPair,false,false);
+                trackPreparation(submitted);
+                // No swap follows this event. Submit queued commands now;
+                // a zero-time fence poll must not depend on the next swap.
+                if(submitted)GLES20.glFlush();
                 long ns=System.nanoTime()-prep;maxPrepSubmit=Math.max(maxPrepSubmit,ns);maxMotion=Math.max(maxMotion,ns);
             }catch(RuntimeException|LinkageError failure){
                 event("generation preparation error "+failure);generationFault=true;clearPreparation();
