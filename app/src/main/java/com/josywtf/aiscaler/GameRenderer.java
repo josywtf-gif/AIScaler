@@ -438,6 +438,16 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         return new android.graphics.Rect(Math.round(r.left*bw/(float)vw),Math.round(r.top*bh/(float)vh),Math.round(r.right*bw/(float)vw),Math.round(r.bottom*bh/(float)vh));
     }
     private static int shader(int type,String src){int id=GLES20.glCreateShader(type);GLES20.glShaderSource(id,src);GLES20.glCompileShader(id);int[] ok=new int[1];GLES20.glGetShaderiv(id,GLES20.GL_COMPILE_STATUS,ok,0);if(ok[0]==0){String msg=GLES20.glGetShaderInfoLog(id);GLES20.glDeleteShader(id);throw new IllegalStateException(msg);}return id;}
+    static int linkCompute(String source){
+        int shader=shader(GLES31.GL_COMPUTE_SHADER,source),program=GLES20.glCreateProgram();
+        try{
+            GLES20.glAttachShader(program,shader);GLES20.glLinkProgram(program);
+            int[] ok=new int[1];GLES20.glGetProgramiv(program,GLES20.GL_LINK_STATUS,ok,0);
+            if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(program));
+            return program;
+        }catch(RuntimeException failure){GLES20.glDeleteProgram(program);throw failure;}
+        finally{GLES20.glDeleteShader(shader);}
+    }
     static int link(String v,String f){int a=shader(GLES20.GL_VERTEX_SHADER,v),b=shader(GLES20.GL_FRAGMENT_SHADER,f),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,a);GLES20.glAttachShader(p,b);GLES20.glLinkProgram(p);GLES20.glDeleteShader(a);GLES20.glDeleteShader(b);int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(p));return p;}
     void release(){stagingAllocated=false;integrity.release();gpuDiagnostics.reset();lastStretch=false;valid=false;resizeWaitUntil=0;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.returnSource(rgbaCapture);interpolation.release();interpolation=null;}if(rgbaCapture!=null){rgbaCapture.close();rgbaCapture=null;}if(retiredCapture!=null){retiredCapture.close();retiredCapture=null;}if(GpuNative.AVAILABLE)GpuNative.releaseImports();if(surface!=null){if(!rgbaInput)surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}if(presentation!=null){presentation.release();presentation=null;}clearStaging();clearDrawFences();clearPreparation();if(tex!=0)GLES20.glDeleteTextures(1,new int[]{tex},0);if(spareTex!=0)GLES20.glDeleteTextures(1,new int[]{spareTex},0);tex=spareTex=0;}
 }

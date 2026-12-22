@@ -82,6 +82,40 @@ path=pathlib.Path(sys.argv[1])
 names=("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")
 legacy={name:program((path/(name+".frag")).read_text()) for name in names}
 programs={name:program((path/(name+"_ES3.frag")).read_text()) if name!="SIMPLE_SYNTH" else legacy[name] for name in names}
+# Compile the production compute variant on the same GLES 3.1+ implementation.
+compute_pid=g("CreateProgram",U)()
+compute_shader=shader(0x91B9,(path/"SYNTH_ES31.comp").read_text())
+g("AttachShader",None,U,U)(compute_pid,compute_shader)
+g("LinkProgram",None,U)(compute_pid)
+compute_ok=I()
+g("GetProgramiv",None,U,U,C.POINTER(I))(compute_pid,0x8B82,C.byref(compute_ok))
+if not compute_ok.value:
+    buf=C.create_string_buffer(8192)
+    g("GetProgramInfoLog",None,U,I,C.POINTER(I),P)(compute_pid,len(buf),None,buf)
+    raise AssertionError(buf.value.decode())
+def compute_texture(w,h):
+    tid=U();g("GenTextures",None,I,C.POINTER(U))(1,C.byref(tid));g("BindTexture",None,U,U)(0x0DE1,tid.value)
+    for k,v in [(0x2801,0x2601),(0x2800,0x2601),(0x2802,0x812F),(0x2803,0x812F)]:g("TexParameteri",None,U,U,I)(0x0DE1,k,v)
+    g("TexStorage2D",None,U,I,U,I,I)(0x0DE1,1,0x8058,w,h)
+    assert g("GetError",U)()==0
+    return tid.value
+def compute_synth(out,w,h,inputs,step,phase,field):
+    g("BindFramebuffer",None,U,U)(0x8D40,0)
+    g("UseProgram",None,U)(compute_pid)
+    loc=lambda name:g("GetUniformLocation",I,U,C.c_char_p)(compute_pid,name.encode())
+    for i,(name,tid) in enumerate(inputs.items()):
+        g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,tid);g("Uniform1i",None,I,I)(loc(name),i)
+    g("Uniform2f",None,I,F,F)(loc("uStep"),*step)
+    g("Uniform2f",None,I,F,F)(loc("uFieldSize"),*field)
+    g("Uniform1f",None,I,F)(loc("uPhase"),phase)
+    g("MemoryBarrier",None,U)(0x20)
+    bind_image=g("BindImageTexture",None,U,U,I,C.c_ubyte,I,U,U)
+    bind_image(0,out,0,0,0,0x88B9,0x8058)
+    g("DispatchCompute",None,U,U,U)((w+7)//8,(h+7)//8,1)
+    g("MemoryBarrier",None,U)(0x20|0x8|0x400)
+    bind_image(0,0,0,0,0,0x88B9,0x8058)
+    assert g("GetError",U)()==0
+    return out
 # Production Global Motion path: one displacement per pair for every output phase.
 # Exercise the simple Blend path at the odd capture width used by the device.
 odd_w,odd_h=1303,17
@@ -125,6 +159,29 @@ baseline=err(blend,truth);assert baseline>3
 for t,expected in [(0.,a),(1.,b)]:
     assert err(synth(fwd,bwd,t),expected)<.1,"endpoint mismatch"
 mid=synth(fwd,bwd,.5);assert err(mid,truth)<baseline*.70,("known flow midpoint",err(mid,truth),baseline)
+# Exercise full output coverage, repeated writes and the texture-fetch barrier.
+compute_out=compute_texture(w,h)
+compute_inputs={"a":ta,"b":tb,"forwardFlow":fwd,"backwardFlow":bwd}
+for t in (0.,.25,.5,.75,1.,.5):
+    expected=synth(fwd,bwd,t)
+    compute_synth(compute_out,w,h,compute_inputs,step,t,(4,4))
+    actual=read(compute_out,w,h)
+    assert max(abs(actual[i]-expected[i]) for i in range(len(actual)) if i%4!=3)<=2,"compute/fragment RGB disagreement"
+    sampled=read(draw(rgba_copy,w,h,{"image":compute_out},step,matrices={"uMatrix":copy_identity}),w,h)
+    assert all(sampled[i]==actual[i] for i in range(len(actual)) if i%4!=3),"compute output not visible to texture fetch"
+# Non-multiple workgroup edges and both current capture sizes: every pixel
+# must be written, including the final partial workgroup. Distinct grayscale
+# endpoints make missing rows, stale storage or RGB corruption observable.
+for cw,ch in ((131,97),(1296,600),(1568,720)):
+    cta=texture(cw,ch,bytes((21,21,21,255))*cw*ch)
+    ctb=texture(cw,ch,bytes((87,87,87,255))*cw*ch)
+    zero=constant_flow(0,0)
+    out=compute_texture(cw,ch)
+    inputs={"a":cta,"b":ctb,"forwardFlow":zero,"backwardFlow":zero}
+    for t,value in ((0.,21),(1.,87),(0.,21)):
+        compute_synth(out,cw,ch,inputs,(4/cw,4/ch),t,(4,4))
+        rgba=read(out,cw,ch)
+        assert rgba[0::4]==bytes((value,))*cw*ch and rgba[1::4]==rgba[0::4] and rgba[2::4]==rgba[0::4],"compute incomplete or stale output"
 one=synth(fwd,constant_flow(-2,0),.5);assert err(one,truth)<baseline*.85,("independent forward direction",err(one,truth),baseline)
 # A low-contrast textured translation can have almost identical unwarped
 # output pixels; anchored matching must still move the visible structure.

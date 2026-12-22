@@ -15,7 +15,7 @@ final class FrameIntegrity {
     private final byte[][] data=new byte[STAGES][BYTES];
     private int program,pos,sampler,transform,submitted,received,serial;private long next,deadline;
     private final float[] strip=new float[16],mappedStrip=new float[16];
-    private int width,height,phase,unmatched;
+    private int width,height,phase,unmatched,outputWidth,outputHeight;
     private long a,b,outputId;
     private String cpuA,cpuB;
     private boolean active,failed,generated;private String latest="";
@@ -37,7 +37,7 @@ final class FrameIntegrity {
             android.opengl.Matrix.setIdentityM(strip,0);
             strip[0]=W/(float)w;strip[5]=H/(float)h;
             strip[12]=((w-W)/2)/(float)w;strip[13]=((h-H)/2)/(float)h;
-            a=b=Long.MIN_VALUE;cpuA=cpuB="na";phase=-1;outputId=-1;
+            a=b=Long.MIN_VALUE;cpuA=cpuB="na";phase=-1;outputId=-1;outputWidth=outputHeight=0;
             if(program==0)init();
             next=now+1_100_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
         }catch(RuntimeException|LinkageError e){fail();}
@@ -72,7 +72,10 @@ final class FrameIntegrity {
         sample(2,texture,matrix);
     }
     void output(int x,int y,int w,int h,long id){
-        if(!active||id!=outputId||(submitted&4)==0||(submitted&8)!=0||w!=width||h!=height)return;
+        if(!active||id!=outputId||(submitted&4)==0||(submitted&8)!=0||w<W||h<H)return;
+        // The output may be letterboxed or rounded differently from the
+        // capture. Read the actual viewport centre, not the capture size.
+        outputWidth=w;outputHeight=h;
         try{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);read(3,x+(w-W)/2,y+(h-H)/2);}
         catch(RuntimeException|LinkageError e){fail();}
     }
@@ -117,7 +120,7 @@ final class FrameIntegrity {
         if((received&12)!=12)unmatched++;
         latest=" integrity_seq="+serial+" strip_rgb_tint_bright=64x8 integrity_a_ns="+a+
             " integrity_b_ns="+(b==Long.MIN_VALUE?-1:b)+" integrity_phase="+phase+" integrity_output_id="+outputId+
-            " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1)+" integrity_copy_b_max="+((received&48)==48?maxB:-1)+" integrity_copy_b_mean_x100="+((received&48)==48?sumB*100/(W*H*3):-1);
+            " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_output_viewport="+outputWidth+"x"+outputHeight+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1)+" integrity_copy_b_max="+((received&48)==48?maxB:-1)+" integrity_copy_b_mean_x100="+((received&48)==48?sumB*100/(W*H*3):-1);
     }
     String stats(){String s=failed?" integrity=unavailable":latest.isEmpty()?" integrity=idle":latest;latest="";return s+" integrity_unmatched="+unmatched;}
     private static void check(){if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("integrity GL");}
