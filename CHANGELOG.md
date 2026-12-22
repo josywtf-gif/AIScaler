@@ -2,6 +2,9 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.91
+- Estimate local motion using exposure-compensated patch residuals in coarse, intermediate and RGB refinement searches, instead of treating illumination differences as displacement. Retain the same spatial taps, GPU-only capture, compute synthesis, adaptive 25–45 FPS playout and quality. Add a shader regression checking measured geometry under changing illumination. Hardware validation remains required.
+
 ## 0.9.90
 - Preserve the measured capture clock when correcting playout targets. Keep pending capture/retirement work scheduled even when a GPU fence is busy or the display ring is idle. No changes to Motion math, GPU-only capture ownership, compute barriers, or quality. Add regression tests for forward rebases and pending capture work. Hardware validation remains required.
 

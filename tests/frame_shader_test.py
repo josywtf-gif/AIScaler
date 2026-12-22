@@ -303,6 +303,30 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
     assert e<ref,label+" failed to improve reference blend"
     if label=="camera and moving object":assert e<9.0,"moving foreground boundary regression"
 
+# Geometry must not drift when the same textured surface changes illumination.
+# A brightness ramp gives the old absolute-difference search a tempting
+# false horizontal displacement; the nonperiodic texture identifies the
+# stationary surface. Check the estimated flow itself, not just output RGB.
+def lit_surface(exposure):
+    return bytes(c for y in range(h) for x in range(w)
+                 for c in (35+x+((x*x+3*y*y+5*x*y)%17)+exposure,)*3+(255,))
+def measured_flow(first,second):
+    atex,btex=texture(w,h,first),texture(w,h,second)
+    al=draw(programs["LUMA"],lw,lh,{"image":atex},(1/w,1/h))
+    bl=draw(programs["LUMA"],lw,lh,{"image":btex},(1/w,1/h))
+    ap=draw(programs["PYRAMID_FAST"],pw,ph,{"image":al},step)
+    bp=draw(programs["PYRAMID_FAST"],pw,ph,{"image":bl},step)
+    return read(flow(atex,btex,al,bl,ap,bp),fw,fh)
+for first,second in ((lit_surface(0),lit_surface(12)),(lit_surface(12),lit_surface(0))):
+    field=measured_flow(first,second)
+    core=[(y*fw+x)*4 for y in range(2,fh-2) for x in range(3,fw-3)]
+    vectors=[math.hypot((field[i]-128)*.25,(field[i+1]-128)*.25) for i in core]
+    print("stationary changing illumination: mean flow",sum(vectors)/len(vectors))
+    assert sum(vectors)/len(vectors)<.65,"illumination produced false geometric motion"
+    output=pipeline(first,second)
+    expected=bytes(round((x+y)/2) for x,y in zip(first,second))
+    assert err(output,expected)<1.5,"stationary illumination changed texture geometry"
+
 # Track a dim moving texture with the real motion search and refinement.
 shadow=pipeline(image(0,.04),image(2,.04))
 shadow_error=err(shadow,image(1,.04))
