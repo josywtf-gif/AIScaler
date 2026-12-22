@@ -67,9 +67,23 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final long[] drawFences=new long[8],drawFenceTimes=new long[8];private int drawFenceSamples,drawFenceDropped;private long drawFenceMax;private final long[] drawFenceObserved=new long[256];private int drawFenceObservedCount,diagnosticFrame;
     private long observedPercentile(double p){int n=Math.min(drawFenceObservedCount,drawFenceObserved.length);if(n==0)return 0;long[] a=java.util.Arrays.copyOf(drawFenceObserved,n);java.util.Arrays.sort(a);return a[(int)Math.ceil(p*n)-1]/1000;}
     private void pollDrawFences(boolean add){if(!es3)return;int free=-1;for(int i=0;i<drawFences.length;i++){long f=drawFences[i];if(f==0){if(free<0)free=i;continue;}int status=GLES30.glClientWaitSync(f,0,0);if(status==GLES30.GL_ALREADY_SIGNALED||status==GLES30.GL_CONDITION_SATISFIED||status==GLES30.GL_WAIT_FAILED){if(status!=GLES30.GL_WAIT_FAILED){drawFenceSamples++;long age=System.nanoTime()-drawFenceTimes[i];drawFenceMax=Math.max(drawFenceMax,age);drawFenceObserved[drawFenceObservedCount++%drawFenceObserved.length]=age;}else drawFenceDropped++;GLES30.glDeleteSync(f);drawFences[i]=0;if(free<0)free=i;}}if(add){if(free<0)drawFenceDropped++;else{drawFenceTimes[free]=System.nanoTime();drawFences[free]=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);if(drawFences[free]==0)drawFenceDropped++;}}}
-    private boolean preparationReady(){if(prepFence==0)return true;int status=GLES30.glClientWaitSync(prepFence,0,0);if(status==GLES30.GL_TIMEOUT_EXPIRED)return false;GLES30.glDeleteSync(prepFence);prepFence=0;return status!=GLES30.GL_WAIT_FAILED;}
-    private void trackPreparation(boolean ready){if(es3&&ready&&prepFence==0)prepFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);}
-    private void clearPreparation(){if(prepFence!=0)GLES30.glDeleteSync(prepFence);prepFence=0;}
+    private long prepFenceSubmission,prepFenceAt;private boolean prepFencePendingLogged;
+    private boolean preparationReady(){
+        if(prepFence==0)return true;long start=System.nanoTime();int status=GLES30.glClientWaitSync(prepFence,0,0);
+        if(frameLog!=null&&(status!=GLES30.GL_TIMEOUT_EXPIRED||!prepFencePendingLogged)){
+            long now=System.nanoTime();frameLog.frame("kind=fence stage=motion submission_id="+prepFenceSubmission+" observed_by="+submissionId+
+                " status="+(status==GLES30.GL_TIMEOUT_EXPIRED?"pending":status==GLES30.GL_WAIT_FAILED?"failed":"signaled")+
+                " poll_cpu_ns="+(now-start)+" observed_age_ns="+(now-prepFenceAt));
+        }
+        if(status==GLES30.GL_TIMEOUT_EXPIRED){prepFencePendingLogged=true;return false;}
+        GLES30.glDeleteSync(prepFence);prepFence=0;return status!=GLES30.GL_WAIT_FAILED;
+    }
+    private void trackPreparation(boolean ready){
+        if(es3&&ready&&prepFence==0){prepFence=GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+            prepFenceAt=System.nanoTime();prepFenceSubmission=submissionId;prepFencePendingLogged=false;
+            if(prepFence==0&&frameLog!=null)frameLog.frame("kind=fence stage=motion submission_id="+submissionId+" status=create_failed");}
+    }
+    private void clearPreparation(){if(prepFence!=0)GLES30.glDeleteSync(prepFence);prepFence=0;prepFencePendingLogged=false;}
     private void clearDrawFences(){for(int i=0;i<drawFences.length;i++){if(drawFences[i]!=0)GLES30.glDeleteSync(drawFences[i]);drawFences[i]=0;}}
     private boolean es3;private long prepFence;private int prepGpuBusy;private int spareTex;private long texFence,spareFence,texFenceAt,spareFenceAt;private int gpuBusy,gpuFenceSamples;private long gpuFenceMax;
     private boolean stagingReady(){if(!es3||!rgbaInput||spareTex==0)return true;if(spareFence==0)return true;int status=GLES30.glClientWaitSync(spareFence,0,0);if(status==GLES30.GL_ALREADY_SIGNALED||status==GLES30.GL_CONDITION_SATISFIED){GLES30.glDeleteSync(spareFence);spareFence=0;gpuFenceSamples++;gpuFenceMax=Math.max(gpuFenceMax,System.nanoTime()-spareFenceAt);return true;}if(status==GLES30.GL_WAIT_FAILED)throw new IllegalStateException("RGBA staging fence wait failed");gpuBusy++;return false;}
@@ -366,17 +380,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                             else evidence.skipped(submissionId,sameProbe);
                         }else if(sameProbe)evidence.backoff(submissionId);
                     }
-                    // Flow draws and synthesis share this context and GL command order.
-                    if(es3&&!simple&&!nativeRate&&(scheduled||fresh)){
-                        long prep=System.nanoTime();
-                        long budget=Math.max(0,clockDue-prep);
-                        // Use the remaining deadline, not total draw time: a completed draw
-                        // may still leave a useful window before the next presentation.
-                        if(budget<slotInterval/4){precomputeDeferred++;prepDeadline++;}
-                        else if(!gpuReady){precomputeDeferred++;prepGpuBusy++;}
-                        else if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;}
-                        else{boolean submittedPrep=interpolation.prepareNext(scheduled?target+slotInterval:clockDue-timeAnchor-playbackDelay+gridOffset,slotInterval,maxPair,false,false);trackPreparation(submittedPrep);long prepNs=System.nanoTime()-prep;maxPrepSubmit=Math.max(maxPrepSubmit,prepNs);maxMotion=Math.max(maxMotion,prepNs);}
-                    }
+                    // GLSurfaceView swaps after onDrawFrame returns. Enqueuing
+                    // the next pair here used to put its GPU commands before
+                    // that swap. Keep preparation on this GL thread/context,
+                    // but execute it after the current buffer is submitted.
+                    if(es3&&!simple&&!nativeRate&&(scheduled||fresh))
+                        queuePreparation(scheduled?target+slotInterval:clockDue-timeAnchor-playbackDelay+gridOffset,slotInterval,maxPair,clockDue);
                     nextAllowed=clockDue;finishDraw(now,stagingUsed);report();return;
                 }catch(RuntimeException|LinkageError e){
                     event("generation error "+e);generationFault=true;if(interpolation!=null){interpolation.returnSource(rgbaCapture);interpolation.release();interpolation=null;}
@@ -413,6 +422,36 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 }
             }
         }
+    }
+
+    private void queuePreparation(long target,long slot,long maxPair,long deadline){
+        if(deadline-System.nanoTime()<slot/4){precomputeDeferred++;prepDeadline++;return;}
+        final LiteInterpolator owner=interpolation;final long id=submissionId;
+        final EGLContext context=EGL14.eglGetCurrentContext();
+        view.queueEvent(()->{
+            // A pause, context replacement, resize or mode switch can run
+            // ahead of this queued event. Never use its old GL textures.
+            if(!valid||resizing||generationPaused||generationFault||settings.mode==0||settings.simpleSynthesis||
+                owner!=interpolation||id!=submissionId||!context.equals(EGL14.eglGetCurrentContext())||
+                context.equals(EGL14.EGL_NO_CONTEXT)||EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
+            long prep=System.nanoTime();
+            if(deadline-prep<slot/4){precomputeDeferred++;prepDeadline++;return;}
+            if(!preparationReady()){precomputeDeferred++;prepGpuBusy++;return;}
+            if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;return;}
+            try{
+                boolean submitted=owner.prepareNext(target,slot,maxPair,false,false);
+                trackPreparation(submitted);
+                // No swap follows this event. Submit queued commands now;
+                // a zero-time fence poll must not depend on the next swap.
+                if(submitted)GLES20.glFlush();
+                long ns=System.nanoTime()-prep;maxPrepSubmit=Math.max(maxPrepSubmit,ns);maxMotion=Math.max(maxMotion,ns);
+            }catch(RuntimeException|LinkageError failure){
+                event("generation preparation error "+failure);generationFault=true;clearPreparation();
+                if(interpolation==owner){owner.returnSource(rgbaCapture);owner.release();interpolation=null;}
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);nextDue=Long.MAX_VALUE;nextAllowed=0;
+                listener.generationError(failure.toString());view.requestRender();
+            }
+        });
     }
     private void clearOutput(){GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);}
     private void updateThermal(){

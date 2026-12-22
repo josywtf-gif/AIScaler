@@ -4,6 +4,10 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.103: compare same-scene deep logs and real Adreno/Turnip output. Validate shared photometry on moving and stationary shadows, sky and thin edges; separately investigate inverse anchor ownership without regressing camera pans (CI 257 MAE 4.192, required <3). Check cadence and heat without diagnostic load. 0.9.102 log: 87 matching capture/ring checks, 73 suspected synthesis events, 2908 generated outputs and 11 actual present gaps above 25 ms (including startup). These are not proof of artifact elimination.
+
+- [ ] 0.9.102: verify source-coordinate inverse projection on recorded scenes and Adreno/Turnip, compare valid moving edges/shadows, stationary sky and hair, prep fence readiness and post-swap deadline, identical urgent/prepared motion fields, actual EGL frame gaps, GPU workload and temperature. Separate true producer PTS gaps from missed presentation; do not infer eliminated artifacts from sampled candidates alone.
+
 - [ ] 0.9.101: validate source-anchored motion evidence on the same game scene with deep diagnostics. Compare 0.9.100 and 0.9.101 for dark/bright candidates, valid shadow motion, actual presentation rate, temperature, and touch latency. Synthetic regression targets false reciprocal motion on stationary lighting changes; hardware confirmation is required.
 
 - [ ] 0.9.100: decode EVIDENCE payloads offline, align atlas with AUTO_PROBE and frame IDs; compare ring A/B, selected, window and valid forward/backward motion fields. Measure evidence coverage, drops, size, timing and temperature on Adreno/Turnip. Missing samples cannot certify absence of defects.
