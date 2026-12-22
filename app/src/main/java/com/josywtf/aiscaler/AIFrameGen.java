@@ -142,7 +142,8 @@ final class AIFrameGen {
         "vec2 df=decode(f),dg=decode(g);pa=z-t*df*uStep;pb=z-(1.-t)*dg*uStep;vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
         "vec3 rev=field(backwardFlow,matchB),fwd=field(forwardFlow,matchA);"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
-        "float ea=diff(ca,texture2D(b,matchB).rgb),eb=diff(cb,texture2D(a,matchA).rgb);"+
+        "vec3 pairedB=texture2D(b,matchB).rgb,pairedA=texture2D(a,matchA).rgb;"+
+        "float ea=diff(ca,pairedB),eb=diff(cb,pairedA);"+
         "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
@@ -179,7 +180,10 @@ final class AIFrameGen {
         // motion change the temporal coordinate of the unwarped endpoints.
         "float weight=max(va,vb)*smoothstep(0.,.025,sum);"+
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
-        "vec3 base=mix(baseA,baseB,t),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
+        // Visibility chooses geometry, not temporal phase. Each accepted path
+        // interpolates both matched endpoint colors at the display time.
+        "vec3 pathA=mix(ca,pairedB,t),pathB=mix(pairedA,cb,t);"+
+        "vec3 base=mix(baseA,baseB,t),warped=(aWeight*pathA+bWeight*pathB)/max(sum,.00001);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
