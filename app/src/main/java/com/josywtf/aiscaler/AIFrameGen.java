@@ -81,8 +81,14 @@ final class AIFrameGen {
         "float cost(vec2 d){float total=0.;for(int j=0;j<5;j++)for(int i=0;i<5;i++){vec2 p=(vec2(float(i),float(j))+1.)/6.;vec2 q=p+d*uStep;float e=abs(texture2D(a,p).r-texture2D(b,q).r);total+=min(e,.12)+.12*(1.-inside(q));}return total/25.;}"+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;for(int level=0;level<5;level++){float k=level==0?16.:(level==1?8.:(level==2?4.:(level==3?2.:1.)));vec2 c=best;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 d=clamp(c+vec2(float(i),float(j))*k,vec2(-FG_RANGE),vec2(FG_RANGE));float e=cost(d)+.0001*length(d);if(e<v){best=d;v=e;}}}gl_FragColor=vec4(packFlow(best,fitConfidence(zero,cost(best),length(best))),1.);}";
     private static final String LUMA_MATCH=
-        "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;float x=texture2D(a,p).r,y=texture2D(b,z).r;return abs(x-y)*shadowScale(max(x,y))+.18*(1.-inside(z));}"+
-        "float cost(vec2 d){vec2 s=uPatch;return .28*e(vUV,d)+.12*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d))+.06*(e(vUV+s,d)+e(vUV-s,d)+e(vUV+vec2(s.x,-s.y),d)+e(vUV+vec2(-s.x,s.y),d));}"+
+        // Fit one additive illumination offset per candidate patch before scoring
+        // motion. A coherent lighting change is not evidence of displacement.
+        // Keep the existing nine taps, shadow scaling and out-of-bounds penalty.
+        "vec3 e(vec2 p,vec2 d){vec2 z=p+d*uStep;float x=texture2D(a,p).r,y=texture2D(b,z).r;return vec3(x-y,shadowScale(max(x,y)),.18*(1.-inside(z)));}"+
+        "float residual(vec3 v,float bias){return abs(v.x-bias)*v.y+v.z;}"+
+        "float cost(vec2 d){vec2 s=uPatch;vec3 c=e(vUV,d),l=e(vUV-vec2(s.x,0.),d),r=e(vUV+vec2(s.x,0.),d),u=e(vUV+vec2(0.,s.y),d),v=e(vUV-vec2(0.,s.y),d),p=e(vUV+s,d),q=e(vUV-s,d),j=e(vUV+vec2(s.x,-s.y),d),k=e(vUV+vec2(-s.x,s.y),d);"+
+        "float bias=.28*c.x+.12*(l.x+r.x+u.x+v.x)+.06*(p.x+q.x+j.x+k.x);"+
+        "return .28*residual(c,bias)+.12*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias))+.06*(residual(p,bias)+residual(q,bias)+residual(j,bias)+residual(k,bias))+.15*abs(bias)*c.y;}"+
         "float score(vec2 d){return cost(d)+.00012*length(d);}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=score(d);if(c<v){v=c;best=d;}}";
     static final String MOTION=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
@@ -110,8 +116,15 @@ final class AIFrameGen {
     // Full RGB subpixel refinement. Neighbour vectors compete by local error;
     // a camera or foreground vector cannot spill into a block by averaging.
     static final String REFINE=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,seed;uniform vec2 uStep,uPixel,uSeedStep;"+FLOW_COMMON+
-        "float e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;vec3 c=abs(x-y);return dot(c,vec3(.25,.5,.25))*shadowScale(max(peakRGB(x),peakRGB(y)))+.18*(1.-inside(z));}"+
-        "float cost(vec2 d){vec2 s=uPixel*3.;return .32*e(vUV,d)+.17*(e(vUV+vec2(s.x,0.),d)+e(vUV-vec2(s.x,0.),d)+e(vUV+vec2(0.,s.y),d)+e(vUV-vec2(0.,s.y),d));}"+
+        // Use the same exposure-compensated matching objective at full RGB
+        // resolution. A false displacement cannot win simply by darkening a
+        // matching surface; RGB residuals still distinguish different textures.
+        "vec4 e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;return vec4(x-y,shadowScale(max(peakRGB(x),peakRGB(y)))+2.*(1.-inside(z)));}"+
+        "float rgbError(vec3 x){return dot(abs(x),vec3(.25,.5,.25));}"+
+        "float residual(vec4 v,vec3 bias){float outside=step(2.5,v.a);return rgbError(v.rgb-bias)*(v.a-2.*outside)+.18*outside;}"+
+        "float cost(vec2 d){vec2 s=uPixel*3.;vec4 c=e(vUV,d),l=e(vUV-vec2(s.x,0.),d),r=e(vUV+vec2(s.x,0.),d),u=e(vUV+vec2(0.,s.y),d),v=e(vUV-vec2(0.,s.y),d);"+
+        "vec3 bias=.32*c.rgb+.17*(l.rgb+r.rgb+u.rgb+v.rgb);"+
+        "return .32*residual(c,bias)+.17*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias))+.15*rgbError(bias)*(c.a-2.*step(2.5,c.a));}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
         "void main(){vec2 best=vec2(0.);float zero=cost(best),v=zero;vec2 seedD=decode(texture2D(seed,vUV).rgb);"+
         "if(zero<.002&&length(seedD)<.35){gl_FragColor=vec4(packFlow(best,fitConfidence(zero,zero,0.)),1.);return;}candidate(seedD,best,v);"+
