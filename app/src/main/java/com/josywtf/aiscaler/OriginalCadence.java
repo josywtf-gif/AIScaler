@@ -100,20 +100,13 @@ final class OriginalCadence {
             ||!allowMidpoint(raw[next]-raw[nearest],after,slot,maxPair))return narrow;
         return slot*45/100;
     }
-    // Assign each original to its closest display slot. Intermediate slots
-    // use producer PTS directly, never the rate estimator's predicted times.
-    // The half-open window makes a tie belong to exactly one display slot.
+    // Sample the display instant, not the closest original within half a VSync.
+    // Wide snapping creates unequal motion steps at fractional source rates.
+    // A genuinely late future bracket may still use a fresh nearby original.
     static void selectPlayout(long[] pts,int current,int frames,long target,long slot,long last,long limit,boolean locked,boolean nativeRate,Choice out){
-        if(!locked&&!nativeRate&&target>last){
-            int best=-1;
-            for(int k=0;k<frames;k++){
-                int j=(current-k+pts.length)%pts.length;
-                long delta=pts[j]-target;
-                if(pts[j]>last&&delta>=-slot/2&&delta<slot-slot/2)best=j;
-            }
-            if(best>=0){out.original(best,pts,NONE);return;}
-        }
         selectUniform(pts,pts,current,frames,target,slot,last,limit,locked,nativeRate,out);
+        if(!locked&&!nativeRate&&out.reason==UNDERRUN&&target>last&&pts[current]>last
+                &&Math.abs(pts[current]-target)<=slot/2)out.original(current,pts,NONE);
     }
     // Runtime selection samples one independent time grid, without snapping
     // to the nearest arbitrary source frame or feeding selection error back.
