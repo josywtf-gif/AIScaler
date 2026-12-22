@@ -8,6 +8,8 @@ final class GpuNative {
     // 0 = failed, 1 = GPU blit, 2 = external EGLImage sampling.
     static native int copyBuffer(HardwareBuffer buffer,long id,int target,int w,int h,boolean flip);
     static native boolean uploadRgba(ByteBuffer pixels,int offset,int stride,int target,int unpackBuffer,int width,int height);
+    // Nonblocking poll during rendering; wait only on session teardown/resize.
+    static native boolean retireImport(boolean wait);
     static native void releaseImports();
     static native boolean timerSupported();
     static native int beginTimer();

@@ -6,7 +6,8 @@ public final class CapturePolicyTest {
         check(!CapturePolicy.shared(CapturePolicy.DEFAULT));
         check(!CapturePolicy.hardwareImport(CapturePolicy.DEFAULT));
         check(CapturePolicy.shared(CapturePolicy.SHARED_RGBA)&&!CapturePolicy.hardwareImport(CapturePolicy.SHARED_RGBA));
-        check(CapturePolicy.shared(CapturePolicy.SHARED_IMPORT)&&CapturePolicy.hardwareImport(CapturePolicy.SHARED_IMPORT));
+        check(!CapturePolicy.shared(CapturePolicy.SHARED_IMPORT)&&CapturePolicy.hardwareImport(CapturePolicy.SHARED_IMPORT));
+        check("single_import".equals(CapturePolicy.label(CapturePolicy.SHARED_IMPORT)));
         check(CapturePolicy.normalize(-1)==CapturePolicy.DEFAULT&&CapturePolicy.normalize(99)==CapturePolicy.DEFAULT);
         check(CapturePolicy.migrate(CapturePolicy.SHARED_RGBA,false,true)==CapturePolicy.SHARED_IMPORT);
         check(CapturePolicy.migrate(CapturePolicy.SHARED_RGBA,true,true)==CapturePolicy.SHARED_RGBA);
