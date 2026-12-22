@@ -268,6 +268,12 @@ ownership_probe=program(field_src+"void main(){vec2 pa=vec2(.4,.5),pb=pa+vec2(2.
 for displacement,lo,hi in ((0.,254,255),(.75,126,129),(2.,0,1)):
     trust=read(draw(ownership_probe,1,1,{},step,displacement),1,1)[0]
     assert lo<=trust<=hi,("cross-surface motion evidence",displacement,trust)
+# Exercise the production evidence-transfer function, not just its ownership predicate.
+evidence_probe=program(field_src+"void main(){vec2 pa=vec2(.4,.5),pb=pa+vec2(2.,0.)*uStep;vec2 offset=vec2(uPhase,0.)*uStep;float own=sameTrajectory(pa,pb,pb+offset,pa+offset);vec2 ab=shareMotionEvidence(.8,0.,.75,own),ba=shareMotionEvidence(0.,.8,.75,own);fgColor=vec4(ab.y,ba.x,ab.x,ba.y);}")
+for displacement,lo,hi in ((0.,152,154),(.75,75,78),(2.,0,1)):
+    rgb=read(draw(evidence_probe,1,1,{},step,displacement),1,1)
+    assert all(lo<=v<=hi for v in rgb[:2]),("foreign trajectory acquired motion evidence",displacement,list(rgb))
+    assert all(203<=v<=205 for v in rgb[2:]),("independent evidence lost",displacement,list(rgb))
 # The deadline fallback must use actual endpoint RGB at each phase.
 fa_color=bytes((18,72,130,255))*w*h
 fb_color=bytes((160,30,22,255))*w*h

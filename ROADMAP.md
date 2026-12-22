@@ -4,6 +4,8 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.104: validate trajectory-owned motion evidence on the same gameplay scene with both drivers and diagnostic load disabled/enabled. Verify valid camera pans and thin edges, shadow stability, actual EGL cadence, heat and latency. Logs 0.9.103: 121 matching sampled capture/ring checks, 62 suspected synthesis events, no acquire fence timeouts; the game driver is not identified by the AIScaler GLES header. Do not equate candidate counts with confirmed artifacts.
+
 - [ ] 0.9.103: compare same-scene deep logs and real Adreno/Turnip output. Validate shared photometry on moving and stationary shadows, sky and thin edges; separately investigate inverse anchor ownership without regressing camera pans (CI 257 MAE 4.192, required <3). Check cadence and heat without diagnostic load. 0.9.102 log: 87 matching capture/ring checks, 73 suspected synthesis events, 2908 generated outputs and 11 actual present gaps above 25 ms (including startup). These are not proof of artifact elimination.
 
 - [ ] 0.9.102: verify source-coordinate inverse projection on recorded scenes and Adreno/Turnip, compare valid moving edges/shadows, stationary sky and hair, prep fence readiness and post-swap deadline, identical urgent/prepared motion fields, actual EGL frame gaps, GPU workload and temperature. Separate true producer PTS gaps from missed presentation; do not infer eliminated artifacts from sampled candidates alone.

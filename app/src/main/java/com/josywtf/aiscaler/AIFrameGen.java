@@ -258,6 +258,7 @@ final class AIFrameGen {
         // Shared lighting parameters must refer to the same physical path.
         // Equal and opposite vectors alone do not establish this.
         "float sameTrajectory(vec2 pa,vec2 matchB,vec2 pb,vec2 matchA){float separation=max(length((pa-matchA)/uStep),length((pb-matchB)/uStep));return 1.-smoothstep(.25,1.25,separation);}"+
+        "vec2 shareMotionEvidence(float evA,float evB,float trajectory,float ownership){float shared=max(evA,evB)*trajectory*ownership;return max(vec2(evA,evB),vec2(shared));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
         "float photoError(vec3 x,vec3 y,vec3 light,float penalty){return min(diff(x,y),diff(x,y+light)+penalty);}"+
         "float affinePhoto(vec3 x,vec3 y,vec3 light,float penalty,float gain,float offset,float trust){float old=photoError(x,y,light,penalty);if(trust<=0.)return old;float e=diff(x,y*gain+vec3(offset))+.08*(abs(offset)+abs(gain-1.)*peakRGB(y));return mix(old,min(old,e),trust);}"+
@@ -310,7 +311,7 @@ final class AIFrameGen {
         // anchor evidence only if both paths represent the same trajectory;
         // two unproven anchors never acquire evidence from the output pixel.
         "float trajectory=consistent(df,dg)*min(min(ga,gb),min(photo(ea),photo(eb)));"+
-        "float sharedEvidence=max(evA,evB)*trajectory;evA=max(evA,sharedEvidence);evB=max(evB,sharedEvidence);"+
+        "vec2 ownedEvidence=shareMotionEvidence(evA,evB,trajectory,samePath);evA=ownedEvidence.x;evB=ownedEvidence.y;"+
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
