@@ -302,6 +302,24 @@ for lo,hi in ((8,72),(35,135),(65,180),(90,220)):
             compute_synth(compute_out,w,h,{"a":ta,"b":tb,"forwardFlow":missing,"backwardFlow":missing},step,t,(4,4))
             for actual in (synth(missing,missing,t),read(compute_out,w,h)):
                 assert max(abs(actual[i]-expected[i]) for i in range(len(actual)) if i%4!=3)<=1,"shadow/exposure time reversal"
+# A stationary narrow illuminated/shadow stripe is not motion evidence for
+# an unrelated source anchor. Inject reciprocal, maximally confident vectors:
+# both displaced anchors match their stationary counterparts exactly.
+for background,lo,hi in ((20,100,140),(180,70,30),(20,140,100),(180,30,70)):
+    def stationary_stripe(value):
+        return bytes(c for y in range(h) for x in range(w)
+                     for c in ((value if x==w//2 else background),)*3+(255,))
+    left,right=stationary_stripe(lo),stationary_stripe(hi)
+    ta,tb=texture(w,h,left),texture(w,h,right)
+    for dx in (2,-2):
+        f,bw=constant_flow(dx,255),constant_flow(-dx,255)
+        for t in (.25,.5,.75):
+            expected=round((1-t)*lo+t*hi)
+            compute_synth(compute_out,w,h,{"a":ta,"b":tb,"forwardFlow":f,"backwardFlow":bw},step,t,(4,4))
+            for actual in (synth(f,bw,t),read(compute_out,w,h)):
+                for y in range(12,h-12):
+                    i=(y*w+w//2)*4
+                    assert max(abs(actual[i+c]-expected) for c in range(3))<=1,("foreign-anchor shadow flash",lo,hi,dx,t,actual[i],expected)
 # Accepted one-sided motion must interpolate both matched endpoints.
 def exposure_ramp(dx, gain):
     return bytes(c for y in range(h) for x in range(w)
