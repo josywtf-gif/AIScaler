@@ -280,6 +280,11 @@ final class AIFrameGen {
         // endpoints into independent motion evidence.
         "float zeroA=affinePhoto(ca,texture2D(b,pa).rgb,sharedLight,penalty,gain,offset,affineTrust),zeroB=affinePhoto(cb,texture2D(a,pb).rgb,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
         "float evA=anchorEvidence(zeroA,ea,ga,photo(ea)),evB=anchorEvidence(zeroB,eb,gb,photo(eb));"+
+        // One side of a moving edge can be locally flat. Share positive
+        // anchor evidence only if both paths represent the same trajectory;
+        // two unproven anchors never acquire evidence from the output pixel.
+        "float trajectory=consistent(df,dg)*min(min(ga,gb),min(photo(ea),photo(eb)));"+
+        "float sharedEvidence=max(evA,evB)*trajectory;evA=max(evA,sharedEvidence);evB=max(evB,sharedEvidence);"+
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
