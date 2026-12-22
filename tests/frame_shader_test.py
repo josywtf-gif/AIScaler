@@ -268,6 +268,12 @@ ownership_probe=program(field_src+"void main(){vec2 pa=vec2(.4,.5),pb=pa+vec2(2.
 for displacement,lo,hi in ((0.,254,255),(.75,126,129),(2.,0,1)):
     trust=read(draw(ownership_probe,1,1,{},step,displacement),1,1)[0]
     assert lo<=trust<=hi,("cross-surface motion evidence",displacement,trust)
+# Exercise the production evidence-transfer function, not just its ownership predicate.
+evidence_probe=program(field_src+"void main(){vec2 pa=vec2(.4,.5),pb=pa+vec2(2.,0.)*uStep;vec2 offset=vec2(uPhase,0.)*uStep;float own=sameTrajectory(pa,pb,pb+offset,pa+offset);vec2 ab=shareMotionEvidence(.8,0.,.75,own),ba=shareMotionEvidence(0.,.8,.75,own);fgColor=vec4(ab.y,ba.x,ab.x,ba.y);}")
+for displacement,lo,hi in ((0.,152,154),(.75,75,78),(2.,0,1)):
+    rgb=read(draw(evidence_probe,1,1,{},step,displacement),1,1)
+    assert all(lo<=v<=hi for v in rgb[:2]),("foreign trajectory acquired motion evidence",displacement,list(rgb))
+    assert all(203<=v<=205 for v in rgb[2:]),("independent evidence lost",displacement,list(rgb))
 # The deadline fallback must use actual endpoint RGB at each phase.
 fa_color=bytes((18,72,130,255))*w*h
 fb_color=bytes((160,30,22,255))*w*h
@@ -586,11 +592,12 @@ for phase in (.25,.4,.5,.75):
 output=program((path/"OUTPUT.frag").read_text())
 post=program((path/"POST.frag").read_text())
 ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
-def render(pixels,sw=18,sh=12,dw=27,dh=18,q=0,sat=1,grade=0,crop=ident,matrix=ident):
+quality_strengths=[float(v) for v in (path/"QUALITY_STRENGTHS.txt").read_text().splitlines()]
+def render(pixels,sw=18,sh=12,dw=27,dh=18,q=0,sat=1,grade=0,crop=ident,matrix=ident,strength=None):
     source=texture(sw,sh,pixels)
     return read(draw(output,dw,dh,{"image":source},(1/sw,1/sh),
         matrices={"uMatrix":matrix,"uCrop":crop},
-        floats={"uQuality":q*.2,"uSat":sat,"uPost":grade}),dw,dh)
+        floats={"uQuality":quality_strengths[q] if strength is None else strength,"uSat":sat,"uPost":grade}),dw,dh)
 color=bytes((74,128,180,255))*18*12
 grades=set()
 for preset in range(6):
@@ -621,6 +628,8 @@ for dw,dh in ((72,48),(108,72)):
     assert len(set(levels))==5,"all five levels distinct"
     distances=[sum(abs(a-b) for a,b in zip(neutral,level)) for level in levels]
     assert all(a<b for a,b in zip(distances,distances[1:])),"detail strength increases"
+    old_max=render(texels,72,48,dw,dh,strength=1.)
+    assert distances[-1]>sum(abs(a-b) for a,b in zip(neutral,old_max)),"maximum quality did not increase"
 # Exact 1:1 passthrough, independent color, crop and producer orientation.
 source=bytes(v for y in range(12) for x in range(18) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,255))
 assert render(source,dw=18,dh=12)==source,"native neutral passthrough"

@@ -11,6 +11,8 @@ public final class FrameShaderDump {
         java.nio.file.Files.writeString(dir.resolve("SYNTH_ES31.comp"),AIFrameGen.computeSynthesis());
         java.nio.file.Files.writeString(dir.resolve("RGBA_COPY_ES3.frag"),AIFrameGen.RGBA_COPY_ES3);
         java.nio.file.Files.writeString(dir.resolve("POST.frag"),"precision highp float;varying vec2 vUV;uniform sampler2D image;"+PostProcess.GLSL+"void main(){gl_FragColor=vec4(postGrade(texture2D(image,vUV).rgb),1.);}");
+        StringBuilder strengths=new StringBuilder();for(int i=0;i<=AIQuality.MAX;i++)strengths.append(AIQuality.strength(i)).append('\n');
+        java.nio.file.Files.writeString(dir.resolve("QUALITY_STRENGTHS.txt"),strengths.toString());
         java.nio.file.Files.writeString(dir.resolve("OUTPUT.frag"),AIQuality.OUTPUT.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("OUTPUT_BYPASS.frag"),AIQuality.OUTPUT_BYPASS.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("IDENTITY.frag"),FrameIdentity.FRAGMENT);

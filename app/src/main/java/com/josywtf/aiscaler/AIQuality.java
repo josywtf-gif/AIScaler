@@ -6,7 +6,7 @@ final class AIQuality {
     static final int MIN=1,MAX=5;
     static int saturationLevel(int percent){return Math.max(1,Math.min(5,Math.round((percent-100)/5f)));}
     static int saturationPercent(int level){return 100+5*Math.max(1,Math.min(5,level));}
-    static float strength(int level){return level<=0?0f:Math.min(MAX,level)*.20f;}
+    static float strength(int level){return switch(Math.max(0,Math.min(MAX,level))){case 1->.20f;case 2->.40f;case 3->.70f;case 4->1.00f;case 5->1.35f;default->0f;};}
 
     static final String OUTPUT="""
         #extension GL_OES_EGL_image_external : require

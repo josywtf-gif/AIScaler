@@ -19,7 +19,14 @@ public final class UpscalePolicyTest {
             if(!java.util.Arrays.equals(UpscaleGeometry.orient(output[0],output[1],geometry[0]<geometry[1]),new int[]{output[1],output[0]}))throw new AssertionError("600p rotation retains selected size");
             if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1],600),output))throw new AssertionError("600p stable resolution");
         }
-        for(int invalid:new int[]{0,540,900,1080,-1}){
+        for(int[] geometry:new int[][]{{2510,1156,1168,540},{1156,2510,540,1168},{1920,1080,960,540},{1080,1920,540,960},{2400,1080,1200,540},{2000,2000,540,540},{4000,1000,2160,540}}){
+            int[] output=UpscaleGeometry.outputSize(geometry[0],geometry[1],540);
+            if(!java.util.Arrays.equals(output,new int[]{geometry[2],geometry[3]}))throw new AssertionError("540p aspect-preserving geometry "+java.util.Arrays.toString(output));
+            if(!java.util.Arrays.equals(UpscaleGeometry.orient(output[0],output[1],geometry[0]<geometry[1]),new int[]{output[1],output[0]}))throw new AssertionError("540p rotation retains selected size");
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1],540),output))throw new AssertionError("540p stable resolution");
+        }
+        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,540),new int[]{960,540}))throw new AssertionError("540p fallback");
+        for(int invalid:new int[]{0,900,1080,-1}){
             if(UpscaleGeometry.normalize(invalid)!=720)throw new AssertionError("legacy resolution fallback");
         }
         if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(2510,1156,720),UpscaleGeometry.outputSize(2510,1156)))throw new AssertionError("default geometry retained");
@@ -50,6 +57,6 @@ public final class UpscalePolicyTest {
         if(ContentCropPolicy.singleBottomInset(new int[]{-1,0,92,0},h))throw new AssertionError("ambiguous side");
         if(ContentCropPolicy.singleBottomInset(new int[]{0,0,92,20},h))throw new AssertionError("ambiguous top");
         if(ContentCropPolicy.edge(java.nio.ByteBuffer.allocate(w*h),w,h,false,false)!=-1)throw new AssertionError("black frame");
-        System.out.println("600p / 720p capture, output geometry and inset regressions passed");
+        System.out.println("540p / 600p / 720p capture, output geometry and inset regressions passed");
     }
 }
