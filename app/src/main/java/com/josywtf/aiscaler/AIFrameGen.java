@@ -243,8 +243,8 @@ final class AIFrameGen {
         // When the reciprocal sample straddles a displacement boundary,
         // resolve the competing surfaces using the destination pixel's guide.
         "float mismatchA=length(df+decode(rev)),mismatchB=length(dg+decode(fwd));"+
-        "if(mismatchA>1.8)rev=mix(rev,field(backwardFlow,matchB,baseB),smoothstep(1.8,2.2,mismatchA));"+
-        "if(mismatchB>1.8)fwd=mix(fwd,field(forwardFlow,matchA,baseA),smoothstep(1.8,2.2,mismatchB));"+
+        "if(mismatchA>1.8)rev=mix(rev,field(backwardFlow,matchB,pairedB),smoothstep(1.8,2.2,mismatchA));"+
+        "if(mismatchB>1.8)fwd=mix(fwd,field(forwardFlow,matchA,pairedA),smoothstep(1.8,2.2,mismatchB));"+
         // Only a common signed lighting change on reciprocal paths may
         // relax photometry. Both output colors still use the real phase.
         "vec3 da=ca-pairedB,db=pairedA-cb;float light=dot(da+db,vec3(.125,.25,.125));"+
@@ -279,7 +279,8 @@ final class AIFrameGen {
         // Soft local visibility arbitration, not a hard full-screen A/B switch.
         "float disagree=smoothstep(.035,.18,pairErr);"+
         "float advantage=smoothstep(.04,.34,abs(confA-confB)+(1.-consistent(df,dg))*.20);"+
-        "float preferA=smoothstep(-.12,.12,confA-confB+(1.-2.*t)*.08);"+
+        // Do not change visibility preference merely because the display phase changes.
+        "float preferA=smoothstep(-.12,.12,confA-confB);"+
         "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
         // Discarded vectors cannot select different fallback phases on adjacent blocks.
@@ -301,6 +302,11 @@ final class AIFrameGen {
         // interpolates both matched endpoint colors at the display time.
         "vec3 pathA=mix(ca,pairedB,t),pathB=mix(pairedA,cb,t);"+
         "vec3 base=mix(baseA,baseB,t),warped=(aWeight*pathA+bWeight*pathB)/max(sum,.00001);"+
+        // If a dark region has conflicting geometry, fade the displacement
+        // correction at both endpoints. Keep reliable motion untouched.
+        // RGB always shares one temporal phase and one scalar weight.
+        "float ambiguous=(1.-shadow)*disagree*(1.-shadowTrust);"+
+        "weight*=mix(1.,4.*t*(1.-t),ambiguous);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
