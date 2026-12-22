@@ -241,6 +241,24 @@ for lo,hi in ((8,72),(35,135),(65,180),(90,220)):
             compute_synth(compute_out,w,h,{"a":ta,"b":tb,"forwardFlow":missing,"backwardFlow":missing},step,t,(4,4))
             for actual in (synth(missing,missing,t),read(compute_out,w,h)):
                 assert max(abs(actual[i]-expected[i]) for i in range(len(actual)) if i%4!=3)<=1,"shadow/exposure time reversal"
+# Accepted one-sided motion must interpolate both matched endpoints.
+def exposure_ramp(dx, gain):
+    return bytes(c for y in range(h) for x in range(w)
+                 for c in (60+4*((x-dx)%32)+gain,)*3+(255,))
+left,right=exposure_ramp(0,0),exposure_ramp(8,10)
+ramp_region=[(y*w+x)*4 for y in range(16,h-16) for x in range(32,w-32) if 10<=x%32<=29]
+for first,second,dx in ((left,right,2),(right,left,-2)):
+    ta,tb=texture(w,h,first),texture(w,h,second)
+    expected=bytes(round((x+y)/2) for x,y in zip(first,second))
+    for f,bw in ((constant_flow(dx,255),constant_flow(-dx,0)),
+                 (constant_flow(dx,0),constant_flow(-dx,255))):
+        actual=synth(f,bw,.5)
+        active=[i for i in ramp_region if (actual[i+3]&7)>=3]
+        assert len(active)>len(ramp_region)//4,"exposure regression must exercise accepted flow"
+        assert max(abs(actual[i]-expected[i]) for i in active)<=2,"visibility changed exposure time"
+        compute_synth(compute_out,w,h,{"a":ta,"b":tb,"forwardFlow":f,"backwardFlow":bw},step,.5,(4,4))
+        computed=read(compute_out,w,h)
+        assert max(abs(computed[i]-expected[i]) for i in active)<=2,"compute visibility changed exposure time"
 ta,tb=texture(w,h,a),texture(w,h,b)
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))
