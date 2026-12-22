@@ -21,7 +21,10 @@ final class FrameIntegrity {
     private String cpuA,cpuB;
     private boolean active,failed,generated;private String latest="";
     FrameIntegrity(){quad.put(new float[]{-1,-1,1,-1,-1,1,1,1}).position(0);}
-    void begin(boolean enabled,long now,boolean fresh,int w,int h){
+    private SessionLog log;
+    private long started;
+    void begin(boolean enabled,long now,boolean fresh,int w,int h,SessionLog log){
+        this.log=log;
         active=false;
         if(!enabled){if(program!=0)release();return;}
         if(failed)return;
@@ -40,7 +43,7 @@ final class FrameIntegrity {
             strip[12]=((w-W)/2)/(float)w;strip[13]=((h-H)/2)/(float)h;
             a=b=Long.MIN_VALUE;cpuA=cpuB="na";phase=-1;outputId=-1;outputWidth=outputHeight=0;
             if(program==0)init();
-            next=now+1_100_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
+            started=now;next=now+1_100_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
         }catch(RuntimeException|LinkageError e){fail();}
     }
     private void init(){
@@ -163,6 +166,13 @@ final class FrameIntegrity {
         }
         return a+"/"+b+"/"+c+"/"+d+"@"+index;
     }
+    // Hex-encoded diagnostic metric maps, not source RGB. Four bytes per tile, bottom-up.
+    private String metricMap(int stage){
+        if((received&(1<<stage))==0)return "na";
+        final char[] hex="0123456789abcdef".toCharArray();char[] out=new char[BYTES*2];
+        for(int i=0;i<BYTES;i++){int v=data[stage][i]&255;out[2*i]=hex[v>>>4];out[2*i+1]=hex[v&15];}
+        return new String(out);
+    }
     private void publish(){
         int max=0,sum=0;if((received&3)==3)for(int p=0;p<BYTES;p++)if((p&3)!=3){int d=Math.abs((data[0][p]&255)-(data[1][p]&255));max=Math.max(max,d);sum+=d;}
         int maxB=0,sumB=0;if((received&48)==48)for(int p=0;p<BYTES;p++)if((p&3)!=3){int d=Math.abs((data[4][p]&255)-(data[5][p]&255));maxB=Math.max(maxB,d);sumB+=d;}
@@ -172,10 +182,14 @@ final class FrameIntegrity {
             " integrity_seq="+serial+" strip_rgb_tint_bright=64x8 integrity_a_ns="+a+
             " integrity_b_ns="+(b==Long.MIN_VALUE?-1:b)+" integrity_phase="+phase+" integrity_output_id="+outputId+
             " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_output_viewport="+outputWidth+"x"+outputHeight+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1)+" integrity_copy_b_max="+((received&48)==48?maxB:-1)+" integrity_copy_b_mean_x100="+((received&48)==48?sumB*100/(W*H*3):-1);
+        if(log!=null){
+            log.event("INTEGRITY"+latest+" sample_start_ns="+started+" sample_end_ns="+System.nanoTime()+" submitted_mask="+Integer.toHexString(submitted)+" received_mask="+Integer.toHexString(received));
+            for(int stage=6;stage<=11;stage++)if((received&(1<<stage))!=0)log.event("TILE_MAP integrity_seq="+serial+" output_id="+outputId+" stage="+stage+" rgba_metric_hex="+metricMap(stage));
+        }
     }
     String stats(){String s=failed?" integrity=unavailable":latest.isEmpty()?" integrity=idle":latest;latest="";return s+" integrity_unmatched="+unmatched;}
     private static void check(){if(GLES20.glGetError()!=GLES20.GL_NO_ERROR)throw new IllegalStateException("integrity GL");}
-    private void fail(){release();failed=true;GLES20.glGetError();}
+    private void fail(){if(log!=null)log.event("INTEGRITY_FAILED seq="+serial+" submitted_mask="+Integer.toHexString(submitted)+" received_mask="+Integer.toHexString(received));release();failed=true;GLES20.glGetError();}
     void release(){
         for(int i=0;i<STAGES;i++)if(fence[i]!=0){GLES30.glDeleteSync(fence[i]);fence[i]=0;}
         if(program!=0){GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES30.glDeleteBuffers(STAGES,pbo,0);GLES20.glDeleteFramebuffers(1,fbo,0);GLES20.glDeleteTextures(1,tex,0);GLES20.glDeleteProgram(program);}

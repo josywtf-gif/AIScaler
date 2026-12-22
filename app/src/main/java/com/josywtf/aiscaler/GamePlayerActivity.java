@@ -38,7 +38,7 @@ public final class GamePlayerActivity extends Activity {
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=generatedFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting){refreshThermals();if(seenFrame&&Ui.prefs(GamePlayerActivity.this).getBoolean("fpsHud",false))updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if("diagnosticLog".equals(k)){updateSessionLog();return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k))updateFpsText();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if("diagnosticLog".equals(k)||DiagnosticLevel.KEY.equals(k)||GpuDiagnostics.TRACE_KEY.equals(k)){updateSessionLog();if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k))updateFpsText();};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -114,8 +114,13 @@ public final class GamePlayerActivity extends Activity {
         try{bound=true;Shizuku.bindUserService(args,connection);main.postDelayed(timeout,35000);main.post(stats);}catch(RuntimeException e){showError("Не удалось подключить Shizuku");}
     }
     private void updateSessionLog(){
-        if(Ui.prefs(this).getBoolean("diagnosticLog",false)){if(sessionLog==null){sessionLog=new SessionLog(this);if(renderer!=null)renderer.sessionLog(sessionLog);sessionLog.event("session start output="+(directOutput?"direct_surface":"gles")+" src="+sourceWidth+"x"+sourceHeight+" density="+sourceDensity);}}
-        else if(sessionLog!=null){if(renderer!=null)renderer.sessionLog(null);sessionLog.close();sessionLog=null;}
+        int level=SessionLog.level(Ui.prefs(this));
+        if(sessionLog!=null&&sessionLog.level!=level){if(renderer!=null)renderer.sessionLog(null);sessionLog.close();sessionLog=null;}
+        if(level!=DiagnosticLevel.OFF&&sessionLog==null){sessionLog=new SessionLog(this,level);if(renderer!=null)renderer.sessionLog(sessionLog);sessionLog.event("session start output="+(directOutput?"direct_surface":"gles")+" src="+sourceWidth+"x"+sourceHeight+" density="+sourceDensity);}
+    }
+    static boolean markArtifact(){
+        GamePlayerActivity a=active;if(a==null||a.closed||a.sessionLog==null)return false;
+        a.sessionLog.event("ARTIFACT_MARK monotonic_ns="+System.nanoTime()+" manual=true");return true;
     }
     private void updateFpsText(){
         if(statsHud==null||failed||exiting||!seenFrame||!Ui.prefs(this).getBoolean("fpsHud",false))return;

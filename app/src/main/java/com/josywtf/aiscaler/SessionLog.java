@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class SessionLog {
     private static final String TAG="AIScalerLog";
     private final Context app;
+    final int level;
+    static int level(android.content.SharedPreferences prefs){
+        return DiagnosticLevel.resolve(prefs.getBoolean("diagnosticLog",false),prefs.getInt(DiagnosticLevel.KEY,-1),prefs.getBoolean(GpuDiagnostics.TRACE_KEY,false));
+    }
     private final ThreadPoolExecutor io=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128),r->{Thread t=new Thread(r,"AIScaler-log");t.setDaemon(true);return t;});
     private final AtomicInteger dropped=new AtomicInteger();
     private final long start=SystemClock.elapsedRealtime();
@@ -30,8 +34,8 @@ final class SessionLog {
     private BufferedWriter writer;
     private Uri uri;
     private long nextThermalSample,nextFlush;private String thermalValues="";
-    SessionLog(Context context){
-        app=context.getApplicationContext();
+    SessionLog(Context context,int level){
+        app=context.getApplicationContext();this.level=level;
         submit(()->open());
     }
     private void submit(Runnable r){try{io.execute(r);}catch(RejectedExecutionException e){dropped.incrementAndGet();}}
@@ -46,7 +50,7 @@ final class SessionLog {
             if(uri==null)throw new IOException("Downloads insert failed");
             OutputStream out=cr.openOutputStream(uri,"w");if(out==null)throw new IOException("Downloads open failed");
             writer=new BufferedWriter(new OutputStreamWriter(out,StandardCharsets.UTF_8));
-            write("AIScaler "+BuildConfig.VERSION_NAME+" build="+BuildConfig.VERSION_CODE+" Android="+Build.VERSION.SDK_INT+" device="+Build.MODEL+" CPU timings are command submission, not GPU completion");
+            write("AIScaler "+BuildConfig.VERSION_NAME+" build="+BuildConfig.VERSION_CODE+" Android="+Build.VERSION.SDK_INT+" device="+Build.MODEL+" diagnostic_level="+level+" elapsed_realtime_ns="+SystemClock.elapsedRealtimeNanos()+" monotonic_ns="+System.nanoTime()+" wall_ms="+System.currentTimeMillis()+" CPU timings are command submission, not GPU completion; FRAME and PRESENT are linked by submission_id; no screenshots");
             ContentValues visible=new ContentValues();visible.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(uri,visible,null,null);
         }catch(Exception e){Log.e(TAG,"Cannot create log",e);closeWriter();if(uri!=null){try{cr.delete(uri,null,null);}catch(Exception ignored){}uri=null;}SessionErrors.record(app,"Лог: "+e);}
     }
@@ -56,6 +60,7 @@ final class SessionLog {
     }
     private void closeWriter(){if(writer!=null){try{writer.close();}catch(IOException ignored){}writer=null;}}
     void event(String line){if(!closed){long t=SystemClock.elapsedRealtime()-start;submit(()->write(t+"ms EVENT "+line));}}
+    void frame(String line){if(!closed&&DiagnosticLevel.frames(level)){long t=SystemClock.elapsedRealtimeNanos();submit(()->write(t/1000+"us FRAME "+line));}}
     void sample(String line){if(!closed){long t=SystemClock.elapsedRealtime()-start;submit(()->{
         if(t>=nextThermalSample){nextThermalSample=t+5000;
         PowerManager pm=app.getSystemService(PowerManager.class);int thermal=pm==null?-1:pm.getCurrentThermalStatus();

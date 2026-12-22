@@ -4,6 +4,8 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.98: compare off/basic/advanced/deep overhead on stock and Turnip, align ARTIFACT_MARK and video with submission_id, capture PTS, GPU timer, EGL present and tile maps. Verify deep RGBA trace throughout session, stage coverage and queue drops. Use evidence to identify first defective stage; visual anomalies are not yet fixed.
+
 - [ ] 0.9.97: validate gain/bias matching, urgent MID cache consistency, moving shadows, dark tiles, RGB integrity, p95 GPU fences, actual 25–45 → 60 presentation, temperature and touch latency. Compare with 0.9.96 on stock and Turnip game drivers; retain 48 ms target and capture ownership.
 
 - [ ] 0.9.96: verify bounded on-demand work, useful-pair preparation, exact-repeat accounting, source-gap recovery and sparse-tile confidence on Adreno with stock/Turnip game drivers; measure 25–45 → 60 FPS, capture/import blocked ticks, actual EGL presentation, temperature and touch latency. No new queue depth or shared GPU import context.
