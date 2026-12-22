@@ -2,6 +2,9 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.88
+- Keep the 0.9.87 compute/imageStore output and GPU-only capture. Remove the confidence-dependent early fallback phase from Motion; unwarped RGB always uses the requested display time, including shadows and opposing exposure changes. Accepted optical flow and GPU barriers remain unchanged. Add forward/reverse exposure tests in fragment and compute. Restore nearby original endpoints when both adjacent source pairs are locally close to 2:1; fractional samples retain exact target time and irregular pairs retain existing limits. Hardware validation remains required.
+
 ## 0.9.87
 - On GLES 3.1+, run the same Motion synthesis math in a compute shader with immutable RGBA8 output and explicit GPU memory visibility barriers, bypassing the full-resolution synthesis FBO draw. Preserve the existing capture modes, optical flow, cadence and presentation quality. This is a candidate for the common render-path corruption, not a confirmed hardware fix.
 - Read the actual output viewport centre in optional integrity traces even when its dimensions differ from capture. Add Mesa regression cases for compute/fragment agreement, repeated output writes and complete coverage at 600p and 720p. Turnip device validation remains required.

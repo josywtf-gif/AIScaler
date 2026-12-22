@@ -203,15 +203,15 @@ assert err(synth(constant_flow(0,255),constant_flow(0,255),.5),a)<.1,"static fra
 ta,tb=texture(w,h,a),texture(w,h,b)
 # Clipped search vectors must not create displaced strips.
 clipped=synth(constant_flow(30,255),constant_flow(-30,255),.5)
-assert err(clipped,b)<.1,"search-limit vectors should fall back to one source"
-# High-contrast disocclusion with untrusted flow must not become a gray double edge.
+assert err(clipped,blend)<1.,"search-limit vectors must retain the requested time"
+# With no trusted correspondence, a uniform exposure change follows time.
 dark=bytes((15,15,15,255))*w*h;light=bytes((235,235,235,255))*w*h
 ta,tb=texture(w,h,dark),texture(w,h,light)
 untrusted=synth(constant_flow(0,0),constant_flow(0,0),.5)
-assert err(untrusted,light)<1.,"untrusted high-contrast fallback"
+assert err(untrusted,bytes((125,125,125,255))*w*h)<1.,"untrusted exposure midpoint"
 medium_a=bytes((80,80,80,255))*w*h;medium_b=bytes((145,145,145,255))*w*h
 ta,tb=texture(w,h,medium_a),texture(w,h,medium_b)
-assert err(synth(constant_flow(0,0),constant_flow(0,0),.5),medium_b)<1.,"moderate contrast failed-motion fallback"
+assert err(synth(constant_flow(0,0),constant_flow(0,0),.5),bytes((113,113,113,255))*w*h)<=1.,"moderate exposure midpoint"
 # Nonzero vectors below the confidence threshold must not create a band at any phase.
 weak=texture(4,4,b"".join(bytes((136,128,c,255))*4 for c in (0,32,32,0)))
 for phase in (.25,.4,.5,.75):
@@ -222,12 +222,25 @@ for phase in (.25,.4,.5,.75):
 red=bytes((240,25,25,255))*w*h;green=bytes((25,95,25,255))*w*h
 ta,tb=texture(w,h,red),texture(w,h,green)
 rejected=synth(constant_flow(30,0),constant_flow(30,0),.5)
-assert all(abs(rejected[i+c]-green[i+c])<=1 for i in region for c in range(3)),"chromatic rejected-flow fallback"
+assert all(abs(rejected[i+c]-(red[i+c]+green[i+c])/2)<=1 for i in region for c in range(3)),"chromatic rejected-flow temporal fallback"
 # Cross the midpoint with unreliable motion in a dark region.
 ta,tb=[texture(w,h,bytes((v,v,v,255))*w*h) for v in (4,68)]
 missing=constant_flow(0,0)
 before,center,after=[synth(missing,missing,t) for t in (.499,.5,.501)]
 assert max(err(before,center),err(center,after))<=1.,"midpoint flash"
+# A disappearing shadow and simultaneously darkening surroundings must
+# share the same temporal coordinate, even outside the old dim threshold.
+# Test forward/reverse pairs and the production compute path.
+for lo,hi in ((8,72),(35,135),(65,180),(90,220)):
+    first=bytes((lo,lo,lo,255))*(w//2)+bytes((hi,hi,hi,255))*(w-w//2)
+    second=bytes((hi,hi,hi,255))*(w//2)+bytes((lo,lo,lo,255))*(w-w//2)
+    for left,right in ((first*h,second*h),(second*h,first*h)):
+        ta,tb=texture(w,h,left),texture(w,h,right)
+        for t in (.1,.25,.5,.75,.9):
+            expected=bytes(round(x*(1-t)+y*t) for x,y in zip(left,right))
+            compute_synth(compute_out,w,h,{"a":ta,"b":tb,"forwardFlow":missing,"backwardFlow":missing},step,t,(4,4))
+            for actual in (synth(missing,missing,t),read(compute_out,w,h)):
+                assert max(abs(actual[i]-expected[i]) for i in range(len(actual)) if i%4!=3)<=1,"shadow/exposure time reversal"
 ta,tb=texture(w,h,a),texture(w,h,b)
 # Exercise real luma, motion and refine stages, not just supplied vectors.
 la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h))

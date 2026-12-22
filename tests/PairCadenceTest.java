@@ -225,6 +225,32 @@ public final class PairCadenceTest {
             require(originals>=40&&generated>=40,"adaptive alignment retains real and generated frames: "+originals+"/"+generated);
         }
     }
+    static void adaptiveOriginalPreference(){
+        for(long offset:new long[]{-7*MS,-5*MS,5*MS,7*MS}){
+            long[] ring=new long[AIFrameGen.RING],raw=ring.clone();
+            OriginalCadence.Choice choice=new OriginalCadence.Choice();
+            long last=Long.MIN_VALUE,source=0;
+            int current=-1,frames=0,originals=0,generated=0;
+            for(int k=0;k<240;k++){
+                long target=k*SLOT+offset;
+                while(source*2*SLOT<=target+41*MS){
+                    current=(current+1)%ring.length;ring[current]=source*2*SLOT;
+                    raw[current]=ring[current]+(source%2==0?0:15*MS);
+                    source++;frames=Math.min(frames+1,ring.length);
+                }
+                OriginalCadence.selectUniform(ring,raw,current,frames,target,SLOT,last,AIFrameGen.MAX_PAIR,false,false,choice);
+                if(k>=40){
+                    require(choice.time>last,"phase offset must not repeat output");
+                    if(choice.phase==0f)originals++;else{
+                        generated++;
+                        require(Math.abs(ring[choice.a]+(ring[choice.b]-ring[choice.a])*(double)choice.phase-target)<100,"adaptive phase retained");
+                    }
+                }
+                last=Math.max(last,choice.time);
+            }
+            require(originals==100&&generated==100,"phase drift 30+30: "+originals+"/"+generated+" offset="+offset);
+        }
+    }
     static void adaptiveNearThirty(){
         long slot=1_000_000_000L/60,base=OriginalCadence.liveDelay(2.*slot,slot);
         OriginalCadence.Choice choice=new OriginalCadence.Choice();
@@ -257,6 +283,7 @@ public final class PairCadenceTest {
     public static void main(String[] args){
         stalledSource();
         adaptiveSourceGrid();
+        adaptiveOriginalPreference();
         adaptiveNearThirty();
         uniformRuntime();
         variableInput(false,false);variableInput(true,false);

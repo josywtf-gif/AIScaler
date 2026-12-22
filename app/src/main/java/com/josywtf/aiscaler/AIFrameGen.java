@@ -171,25 +171,15 @@ final class AIFrameGen {
         "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
         // Discarded vectors cannot select different fallback phases on adjacent blocks.
         "float confidence=max(confA,confB),speed=max(length(df)*smoothstep(0.,FG_CONF_LOW,confA),length(dg)*smoothstep(0.,FG_CONF_LOW,confB));"+
-        // The unwarped blend needs motion on both sides and at least one good fit.
-        // Keep independent one-sided warps above. A stationary fit alone cannot shift the blend.
-        "float missing=1.-smoothstep(FG_CONF_LOW,FG_CONF_HIGH,min(confidence,min(moveA,moveB)));"+
-        // A straight moving edge can explain all the contrast at both anchors.
-        // Only the residual mismatch can support a textured transition.
-        // Use the existing color errors, without derivatives or search limits.
-        "float residual=abs((zeroA+zeroB)-(zero+pairErr));"+
-        "float detail=max(evA,evB)*smoothstep(.01,.03,min(abs(ea-eb),residual));"+
-        "detail*=smoothstep(0.,FG_CONF_LOW,max(f.b,g.b));"+
-        // Tie the phase transition to the same weight used for the final color.
+        // The fallback is a sample at the requested display time, not an
+        // early copy of B. Previously the local confidence changed its phase
+        // (t=.5 could become 1), so a shadow and its lit surroundings could
+        // appear at different times and then jump when the next pair arrived.
+        // Keep the accepted motion/visibility weights, but never let rejected
+        // motion change the temporal coordinate of the unwarped endpoints.
         "float weight=max(va,vb)*smoothstep(0.,.025,sum);"+
         "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
-        "float fast=mix(1.-detail,max(smoothstep(4.,10.,speed),missing),weight);"+
-        // Ease unreliable local samples toward B by the midpoint without switching at t=0.5.
-        // Unreliable flow in a dim, low-contrast fade must follow the display phase.
-        // Leave supported warps, bright transitions and disocclusions unchanged.
-        "float dim=(1.-smoothstep(.13,.22,max(peakRGB(baseA),peakRGB(baseB))))*(1.-smoothstep(.095,.16,peakRGB(abs(baseA-baseB))));"+
-        "fast*=1.-dim*(1.-smoothstep(.05,.45,weight));"+
-        "vec3 base=mix(baseA,baseB,mix(t,smoothstep(.20,.50,t),fast)),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
+        "vec3 base=mix(baseA,baseB,t),warped=(aWeight*ca+bWeight*cb)/max(sum,.00001);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
