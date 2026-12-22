@@ -359,12 +359,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     }
                     if(tracing&&scheduled){
                         boolean sameProbe=interpolation.sampledContent(submissionId);
-                        if(sameProbe||evidence.due(System.nanoTime())){
+                        if(evidence.due(System.nanoTime(),sameProbe)){
                             boolean budget=gpuReady&&prepFence==0&&clockDue-System.nanoTime()>slotInterval/3
                                 &&(rgbaCapture==null||!rgbaCapture.captureReady());
                             if(budget)interpolation.captureEvidence(evidence,submissionId,submitted,shownPhase,r.left,outH-r.bottom,r.width(),r.height());
                             else evidence.skipped(submissionId,sameProbe);
-                        }
+                        }else if(sameProbe)evidence.backoff(submissionId);
                     }
                     // Flow draws and synthesis share this context and GL command order.
                     if(es3&&!simple&&!nativeRate&&(scheduled||fresh)){

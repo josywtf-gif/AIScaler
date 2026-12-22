@@ -62,7 +62,9 @@ final class EvidenceCapture {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);check();
     }
-    boolean due(long now){return session!=null&&!failed&&now>=next;}
+    boolean due(long now){return due(now,false);}
+    boolean due(long now,boolean sameProbe){return session!=null&&!failed&&EvidenceCodec.due(now,next,interval,sameProbe);}
+    void backoff(long id){if(session!=null&&!failed)session.event("EVIDENCE_DROP reason=backoff submission_id="+id);}
     void skipped(long id,boolean sameProbe){
         if(session==null||failed)return;
         requested++;budgetDrops++;
