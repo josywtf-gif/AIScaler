@@ -86,6 +86,20 @@ final class OriginalCadence {
             adjustment=logical-pts;return logical;
         }
     }
+    // When the two neighboring pairs are both locally close to 2:1,
+    // a small phase offset must not turn almost every output into a synth.
+    // This is an endpoint preference within the adaptive sampler, not a
+    // fixed midpoint mode; all other slots retain their exact phase.
+    static long endpointWindow(long[] stamps,long[] raw,int oldest,int current,int nearest,long slot,long maxPair){
+        long narrow=Math.min(1_200_000L,slot/16);
+        if(nearest==oldest||nearest==current||slot<=0)return narrow;
+        int n=stamps.length,prev=(nearest+n-1)%n,next=(nearest+1)%n;
+        long before=stamps[nearest]-stamps[prev],after=stamps[next]-stamps[nearest];
+        if(Math.abs(before-2*slot)>slot*.10||Math.abs(after-2*slot)>slot*.10)return narrow;
+        if(!allowMidpoint(raw[nearest]-raw[prev],before,slot,maxPair)
+            ||!allowMidpoint(raw[next]-raw[nearest],after,slot,maxPair))return narrow;
+        return slot*45/100;
+    }
     // Runtime selection samples one independent time grid, without snapping
     // to the nearest arbitrary source frame or feeding selection error back.
     static void selectUniform(long[] stamps,long[] rawStamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
@@ -103,7 +117,7 @@ final class OriginalCadence {
         // For non-integer ratios sample the actual display instant. Successive
         // slots may share a pair, but each has its own phase and output time.
         if(!locked){
-            if(best<=Math.min(1_200_000L,slot/16)&&stamps[nearest]>lastTime){
+            if(best<=endpointWindow(stamps,rawStamps,oldest,current,nearest,slot,maxPair)&&stamps[nearest]>lastTime){
                 out.original(nearest,stamps,NONE);return;
             }
             if(left<0){out.original(oldest,stamps,RING_OVERRUN);return;}

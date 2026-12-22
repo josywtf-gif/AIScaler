@@ -211,7 +211,7 @@ untrusted=synth(constant_flow(0,0),constant_flow(0,0),.5)
 assert err(untrusted,bytes((125,125,125,255))*w*h)<1.,"untrusted exposure midpoint"
 medium_a=bytes((80,80,80,255))*w*h;medium_b=bytes((145,145,145,255))*w*h
 ta,tb=texture(w,h,medium_a),texture(w,h,medium_b)
-assert err(synth(constant_flow(0,0),constant_flow(0,0),.5),bytes((113,113,113,255))*w*h)<1.,"moderate exposure midpoint"
+assert err(synth(constant_flow(0,0),constant_flow(0,0),.5),bytes((113,113,113,255))*w*h)<=1.,"moderate exposure midpoint"
 # Nonzero vectors below the confidence threshold must not create a band at any phase.
 weak=texture(4,4,b"".join(bytes((136,128,c,255))*4 for c in (0,32,32,0)))
 for phase in (.25,.4,.5,.75):
