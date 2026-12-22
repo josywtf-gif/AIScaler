@@ -20,6 +20,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private SessionLog tracedLog;
     private long submissionId;
     private SessionLog frameLog;
+    private long lastAutoCadence;
     private boolean tracing;
     private final FrameIntegrity integrity=new FrameIntegrity();
     void settingsChanged(){
@@ -29,12 +30,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private void updateTrace(){
         SessionLog session=log;
         if(session!=tracedLog){
-            tracedLog=session;
+            tracedLog=session;lastAutoCadence=0;
             if(session!=null){
                 session.event("diagnostic_start level="+session.level+" es3="+es3+" rgba_input="+rgbaInput+
                     " gl_vendor="+GLES20.glGetString(GLES20.GL_VENDOR)+" gl_renderer="+GLES20.glGetString(GLES20.GL_RENDERER)+
                     " gl_version="+GLES20.glGetString(GLES20.GL_VERSION)+" glsl="+GLES20.glGetString(GLES20.GL_SHADING_LANGUAGE_VERSION)+
                     " egl_vendor="+EGL14.eglQueryString(EGL14.eglGetCurrentDisplay(),EGL14.EGL_VENDOR)+" egl_version="+EGL14.eglQueryString(EGL14.eglGetCurrentDisplay(),EGL14.EGL_VERSION));
+                if(DiagnosticLevel.frames(session.level))session.event("AUTO_TEST start visual_probe="+(DiagnosticLevel.pixels(session.level)&&es3)+" no_manual_marks=true");
                 if(DiagnosticLevel.pixels(session.level))session.event("gpu_trace=continuous strip=64x8_center tiles=64x8 tile_order=bottom_up rgba_source_only="+rgbaInput);
             }
         }
@@ -328,6 +330,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         }
                     }
                     if(scheduled){
+                        if(frameLog!=null&&lastPresentSubmit!=0&&DiagnosticLevel.cadenceGap(submitted-lastPresentSubmit,slotInterval)
+                            &&(lastAutoCadence==0||submitted-lastAutoCadence>=250_000_000L)){
+                            lastAutoCadence=submitted;
+                            frameLog.event("AUTO_CADENCE submission_id="+submissionId+" sample_ns="+submitted+" gap_ns="+(submitted-lastPresentSubmit)+
+                                " slot_ns="+slotInterval+" gpu_ready="+gpuReady+" flow_status="+flowStatus+" held="+interpolation.holding()+" fresh="+fresh);
+                        }
                         if(lastPresentSubmit!=0)maxPresentSubmitGap=Math.max(maxPresentSubmitGap,submitted-lastPresentSubmit);lastPresentSubmit=submitted;
                         displaySlots++;boolean generated=interpolation.shownGenerated();
                         boolean unique=interpolation.changed()&&!interpolation.sameOutput();
@@ -340,6 +348,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         // A pending upload bypasses nextDue on the next display pulse.
                         if(interpolation.drained(pending.get()||(rgbaCapture!=null&&rgbaCapture.hasPendingWork())))nextDue=Long.MAX_VALUE;
                     }
+                    // Sample before optional precompute consumes the idle slot. Never wait for diagnostic fences.
+                    if(es3&&!simple){
+                        boolean spare=tracing&&scheduled&&gpuReady&&prepFence==0&&clockDue-System.nanoTime()>slotInterval/3
+                            &&(rgbaCapture==null||!rgbaCapture.captureReady());
+                        interpolation.sampleContent(tracing?frameLog:null,spare,shownPhase,submissionId);
+                    }
                     // Flow draws and synthesis share this context and GL command order.
                     if(es3&&!simple&&!nativeRate&&(scheduled||fresh)){
                         long prep=System.nanoTime();
@@ -350,11 +364,6 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         else if(!gpuReady){precomputeDeferred++;prepGpuBusy++;}
                         else if(rgbaInput&&rgbaCapture!=null&&rgbaCapture.captureReady()){precomputeDeferred++;prepCaptureBusy++;}
                         else{boolean submittedPrep=interpolation.prepareNext(scheduled?target+slotInterval:clockDue-timeAnchor-playbackDelay+gridOffset,slotInterval,maxPair,false,false);trackPreparation(submittedPrep);long prepNs=System.nanoTime()-prep;maxPrepSubmit=Math.max(maxPrepSubmit,prepNs);maxMotion=Math.max(maxMotion,prepNs);}
-                    }
-                    if(es3&&!simple){
-                        boolean spare=scheduled&&gpuReady&&prepFence==0&&clockDue-System.nanoTime()>slotInterval/2
-                            &&(rgbaCapture==null||!rgbaCapture.captureReady());
-                        interpolation.sampleContent(tracing,spare,shownPhase,submissionId);
                     }
                     nextAllowed=clockDue;finishDraw(now,stagingUsed);report();return;
                 }catch(RuntimeException|LinkageError e){
@@ -408,6 +417,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(ts==Long.MIN_VALUE||ts==lastTimestamp)return false;
         long old=lastTimestamp;if(!first)event("source transform="+java.util.Arrays.toString(matrix));
         lastTimestamp=ts;sourceId++;count++;captureArrival=rgbaInput?rgbaCapture.captureArrival():now;if(captureArrival<=0||captureArrival>System.nanoTime())captureArrival=now;
+        if(frameLog!=null&&old!=Long.MIN_VALUE&&ts<old)frameLog.event("AUTO_CAPTURE_PTS_REVERSED submission_id="+submissionId+" sample_ns="+System.nanoTime()+" pts_ns="+ts+" previous_pts_ns="+old);
         if(frameLog!=null)frameLog.frame("kind=capture submission_id="+submissionId+" source_id="+sourceId+" pts_ns="+ts+" previous_pts_ns="+old+" arrival_ns="+captureArrival+" monotonic_ns="+System.nanoTime()+" texture="+inputTexture()+" size="+sourceWidth+"x"+sourceHeight+" rgba="+rgbaInput+" staging_fence="+(spareFence!=0));maxCaptureToRender=Math.max(maxCaptureToRender,Math.max(0,System.nanoTime()-captureArrival));
         latestSourceGap=first?ts-old:0;
         if(first){long delta=latestSourceGap;maxGap=Math.max(maxGap,delta);if(delta>period*1.65)gaps++;

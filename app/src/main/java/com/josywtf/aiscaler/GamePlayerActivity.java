@@ -118,10 +118,6 @@ public final class GamePlayerActivity extends Activity {
         if(sessionLog!=null&&sessionLog.level!=level){if(renderer!=null)renderer.sessionLog(null);sessionLog.close();sessionLog=null;}
         if(level!=DiagnosticLevel.OFF&&sessionLog==null){sessionLog=new SessionLog(this,level);if(renderer!=null)renderer.sessionLog(sessionLog);sessionLog.event("session start output="+(directOutput?"direct_surface":"gles")+" src="+sourceWidth+"x"+sourceHeight+" density="+sourceDensity);}
     }
-    static boolean markArtifact(){
-        GamePlayerActivity a=active;if(a==null||a.closed||a.sessionLog==null)return false;
-        a.sessionLog.event("ARTIFACT_MARK monotonic_ns="+System.nanoTime()+" manual=true");return true;
-    }
     private void updateFpsText(){
         if(statsHud==null||failed||exiting||!seenFrame||!Ui.prefs(this).getBoolean("fpsHud",false))return;
         android.content.SharedPreferences p=Ui.prefs(this);
