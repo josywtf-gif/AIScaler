@@ -245,6 +245,23 @@ field_probe=program(field_src+"void main(){float c=field(forwardFlow,vec2(.5),ve
 sparse_field=texture(2,2,bytes((128,128,255,128))+bytes((128,128,0,128))*3)
 coverage=read(draw(field_probe,1,1,{"forwardFlow":sparse_field},step,extra={"uFieldSize":(2,2)}),1,1)[0]
 assert 62<=coverage<=65,("unsupported tile confidence",coverage)
+# Invert a known nonuniform affine flow, not a constant translation. The
+# reported anchor, sampled vector and projected display coordinate must agree.
+# A smooth expansion/compression has an analytic inverse at every phase.
+inverse_probe=program(field_src+"void main(){vec2 p;float geom;vec3 m=inverseField(forwardFlow,a,b,vUV,uPhase,p,geom);vec2 r=(p-vUV)/uStep+uPhase*decode(m);fgColor=vec4(p.x,geom,min(1.,length(r)),1.);}")
+flat_guide=texture(w,h,bytes((128,128,128,255))*w*h)
+for slope in (16.,-16.):
+    affine_field=texture(16,2,bytes(c for y in range(2) for x in range(16)
+        for c in (round(128+4*slope*((x+.5)/16-.5)),128,255,128)))
+    for phase in (.25,.5,.75):
+        values=read(draw(inverse_probe,8,1,{"forwardFlow":affine_field,"a":flat_guide,"b":flat_guide},step,phase,extra={"uFieldSize":(16,2)}),8,1)
+        for x in range(2,6):
+            z=(x+.5)/8
+            expected=(z+phase*slope*step[0]*.5)/(1.+phase*slope*step[0])
+            actual=values[4*x]/255.
+            assert abs(actual-expected)<=.012,("nonuniform inverse anchor",slope,phase,x,actual,expected)
+            assert values[4*x+2]<=55,("inverse reprojection residual",slope,phase,x,values[4*x+2])
+            assert values[4*x+1]>=220,("valid affine motion rejected",slope,phase,x,values[4*x+1])
 # The deadline fallback must use actual endpoint RGB at each phase.
 fa_color=bytes((18,72,130,255))*w*h
 fb_color=bytes((160,30,22,255))*w*h
@@ -458,6 +475,10 @@ for ratio in (.6,1.,1.5):
     assert measured_flow(image(0),image(4),injected)==measured_flow(image(0),image(4)),"foreign vector inherited"
 late=measured_flow(image(0),image(4),history,0.,urgent=True)
 assert sum(abs(late[i]-132)<=1 for i in core)>len(core)*.75,"late path lost motion"
+# A given source pair must yield identical fields independent of its deadline.
+for shift in (-18,5,21):
+    first,second=image(0),image(shift)
+    assert measured_flow(first,second,urgent=True)==measured_flow(first,second,urgent=False),"deadline changed pair geometry"
 # A hard cut must invalidate the alpha eligibility of the next predictor.
 cut=bytes(v if i%4==3 else (20 if (i//4)%w<w//2 else 240) for i,v in enumerate(image(0)))
 cut_field=measured_flow(image(0),cut,history)
