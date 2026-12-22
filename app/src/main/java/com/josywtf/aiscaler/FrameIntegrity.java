@@ -186,6 +186,10 @@ final class FrameIntegrity {
             " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_output_viewport="+outputWidth+"x"+outputHeight+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1)+" integrity_copy_b_max="+((received&48)==48?maxB:-1)+" integrity_copy_b_mean_x100="+((received&48)==48?sumB*100/(W*H*3):-1);
         if(log!=null){
             log.event("INTEGRITY"+latest+" sample_start_ns="+started+" sample_end_ns="+System.nanoTime()+" submitted_mask="+Integer.toHexString(submitted)+" received_mask="+Integer.toHexString(received));
+            for(int stage=0;stage<STAGES;stage++)if((received&(1<<stage))!=0&&(stage<6||stage==12)){
+                log.evidence("INTEGRITY_RGB","integrity_seq="+serial+" output_id="+outputId+" stage="+stage+
+                    " a_ns="+a+" b_ns="+b+" sample_ns="+started+" grid="+W+"x"+H+" format=RGBA8 origin=bottom_left",data[stage].clone());
+            }
             for(int stage=6;stage<=11;stage++)if((received&(1<<stage))!=0){
                 log.event("TILE_MAP integrity_seq="+serial+" output_id="+outputId+" stage="+stage+" rgba_metric_hex="+metricMap(stage));
                 if(stage==6||stage==7||stage==11){

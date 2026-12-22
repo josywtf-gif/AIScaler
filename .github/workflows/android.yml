@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/automatic-artifact-0999, feature/diagnostic-levels-0998, fix/affine-motion-0997, fix/bounded-motion-0996, fix/uniform-shadow-0995, fix/stable-motion-0993, fix/adaptive-motion-0992, fix/motion-structure-0991, fix/capture-cadence-recovery-0990, fix/motion-paired-light-0989, fix/motion-time-consistency-0988, fix/compute-synthesis-0987, fix/single-context-import-0986, fix/capture-import-0985, fix/motion-explicit-lod-0984, fix/adaptive-source-phase-0983, fix/turnip-shadow-0982, fix/restore-motion-0981, fix/rgba-upload-0977, fix/motion-texture-0976, fix/motion-glitches-0975, fix/motion-bands-0974, fix/stripe-diagnostics-0973, fix/artifact-quality-0972, fix/motion-stability-0971, fix/player-handle-0970, fix/cadence-quality-0968, fix/isolated-frame-output-0967, feature/steamdeck-ui-statistics-0966, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938, fix/static-frame-0939, fix/unified-quality-0940, fix/decky-post-fg-0943, fix/cadence-fsr-exclusive-0944, fix/super-resolution-0948, fix/texture-heat-0950, fix/pipeline-efficiency-0951, fix/capture-900p-0952, fix/sgsr-0953, fix/crop-fg-isolation-0959]
+    branches: [main, feature/self-contained-log-09100, feature/automatic-artifact-0999, feature/diagnostic-levels-0998, fix/affine-motion-0997, fix/bounded-motion-0996, fix/uniform-shadow-0995, fix/stable-motion-0993, fix/adaptive-motion-0992, fix/motion-structure-0991, fix/capture-cadence-recovery-0990, fix/motion-paired-light-0989, fix/motion-time-consistency-0988, fix/compute-synthesis-0987, fix/single-context-import-0986, fix/capture-import-0985, fix/motion-explicit-lod-0984, fix/adaptive-source-phase-0983, fix/turnip-shadow-0982, fix/restore-motion-0981, fix/rgba-upload-0977, fix/motion-texture-0976, fix/motion-glitches-0975, fix/motion-bands-0974, fix/stripe-diagnostics-0973, fix/artifact-quality-0972, fix/motion-stability-0971, fix/player-handle-0970, fix/cadence-quality-0968, fix/isolated-frame-output-0967, feature/steamdeck-ui-statistics-0966, feature/gray-capture-720-1080, fix/virtual-display-motion, fix/capture-backpressure-launch, fix/fsr-playout-efficiency, fix/fsr-resize-cadence-0933, fix/fsr-surface-resize-0934, fix/fsr-fullscreen-0935, fix/fsr-auto-0936, fix/fsr-fixed-720-0937, fix/compact-720-0938, fix/static-frame-0939, fix/unified-quality-0940, fix/decky-post-fg-0943, fix/cadence-fsr-exclusive-0944, fix/super-resolution-0948, fix/texture-heat-0950, fix/pipeline-efficiency-0951, fix/capture-900p-0952, fix/sgsr-0953, fix/crop-fg-isolation-0959]
   workflow_dispatch:
 permissions:
   contents: write
@@ -59,6 +59,10 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/AutoArtifact.java tests/AutoArtifactTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.AutoArtifactTest
+      - name: Test self-contained evidence format
+        run: |
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/EvidenceCodec.java tests/EvidenceCodecTest.java
+          java -cp /tmp/fg-test com.josywtf.aiscaler.EvidenceCodecTest
       - name: Test capture compatibility policy
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/CapturePolicy.java tests/CapturePolicyTest.java
@@ -110,7 +114,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Автоматические отметки подозрительных теней, яркости, цветовых гличей, полос, копирования и нарушений кадровой синхронизации без кнопок. Три уровня диагностики сохранены. Генератор и качество не изменены; требуется проверка на устройстве."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Самодостаточный глубокий TXT: сжатые миниатюры пары, синтеза, итогового буфера и полей Motion, исходные карты проб и целостности, метки кадров и пропусков. Без отдельного видео и ручной отметки. Проверка покрытия и нагрузки на устройстве обязательна."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"
