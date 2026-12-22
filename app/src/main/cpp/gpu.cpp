@@ -11,28 +11,54 @@ static bool ext(const char* list,const char* name){
 }
 template<class T> static T proc(const char* name){return reinterpret_cast<T>(eglGetProcAddress(name));}
 #define JNI(name) Java_com_josywtf_aiscaler_GpuNative_##name
-// Each AsyncRgbaUpload has its own thread and dedicated ES3 context.
-// Cache storage by HardwareBuffer ID, never by a recycled Java/native pointer.
-static constexpr unsigned IMPORTS=6;
+// GPU import and the render pipeline use the same EGL context. Each acquire
+// creates a fresh EGLImage; its producer Image remains retained through the copy fence.
 static thread_local EGLDisplay display=EGL_NO_DISPLAY;
-static thread_local EGLImageKHR images[IMPORTS]{};
-static thread_local jlong ids[IMPORTS]{};
-static thread_local unsigned cursor;
+static thread_local EGLContext importContext=EGL_NO_CONTEXT;
+static thread_local EGLImageKHR pendingImage=EGL_NO_IMAGE_KHR;
+static thread_local EGLSyncKHR copyFence=EGL_NO_SYNC_KHR;
+static thread_local PFNEGLCREATESYNCKHRPROC createSync;
+static thread_local PFNEGLCLIENTWAITSYNCKHRPROC waitSync;
+static thread_local PFNEGLDESTROYSYNCKHRPROC destroySync;
 static thread_local GLuint src,externalSrc,externalProgram,fb[2];
 static thread_local PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client;
 static thread_local PFNEGLCREATEIMAGEKHRPROC createImage;
 static thread_local PFNEGLDESTROYIMAGEKHRPROC destroyImage;
 static thread_local PFNGLEGLIMAGETARGETTEXTURE2DOESPROC bindImage;
 
+static bool retireFrame(bool wait){
+    if(pendingImage==EGL_NO_IMAGE_KHR)return true;
+    if(copyFence!=EGL_NO_SYNC_KHR){
+        // An EGL fence can be retired even if GLSurfaceView recreated its context.
+        EGLint status=waitSync(display,copyFence,0,wait?EGL_FOREVER_KHR:0);
+        if(status==EGL_TIMEOUT_EXPIRED_KHR)return false;
+        if(status!=EGL_CONDITION_SATISFIED_KHR){
+            if(eglGetCurrentContext()!=importContext)return false;
+            glFinish(); // exceptional wait failure only
+        }
+        destroySync(display,copyFence);copyFence=EGL_NO_SYNC_KHR;
+    }
+    destroyImage(display,pendingImage);pendingImage=EGL_NO_IMAGE_KHR;
+    return true;
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI(retireImport)(JNIEnv*,jclass,jboolean wait){
+    return retireFrame(wait)?JNI_TRUE:JNI_FALSE;
+}
 extern "C" JNIEXPORT void JNICALL JNI(releaseImports)(JNIEnv*,jclass){
     if(display==EGL_NO_DISPLAY)return;
-    if(eglGetCurrentDisplay()==display){
+    if(!retireFrame(true))return;
+    if(eglGetCurrentDisplay()==display&&eglGetCurrentContext()==importContext){
         glDeleteFramebuffers(2,fb);glDeleteTextures(1,&src);glDeleteTextures(1,&externalSrc);if(externalProgram)glDeleteProgram(externalProgram);
     }
-    for(auto& image:images)if(image!=EGL_NO_IMAGE_KHR){
-        destroyImage(display,image);image=EGL_NO_IMAGE_KHR;
+    src=externalSrc=externalProgram=fb[0]=fb[1]=0;display=EGL_NO_DISPLAY;importContext=EGL_NO_CONTEXT;
+}
+static jint sealCopy(jint result){
+    copyFence=createSync(display,EGL_SYNC_FENCE_KHR,nullptr);
+    if(copyFence==EGL_NO_SYNC_KHR){
+        // Never hand the producer image back while a submitted copy may read it.
+        glFinish();retireFrame(true);return 0;
     }
-    src=externalSrc=externalProgram=fb[0]=fb[1]=0;display=EGL_NO_DISPLAY;
+    glFlush();return result;
 }
 static GLuint importShader(GLenum type,const char* text){
     GLuint shader=glCreateShader(type);if(!shader)return 0;
@@ -63,36 +89,35 @@ static void initExternal(){
 static bool initImports(){
     EGLDisplay d=eglGetCurrentDisplay();if(d==EGL_NO_DISPLAY)return false;
     const char* e=eglQueryString(d,EGL_EXTENSIONS);
-    if(!ext(e,"EGL_ANDROID_get_native_client_buffer")||!ext(e,"EGL_ANDROID_image_native_buffer"))return false;
+    if(!ext(e,"EGL_ANDROID_get_native_client_buffer")||!ext(e,"EGL_ANDROID_image_native_buffer")||!ext(e,"EGL_KHR_fence_sync"))return false;
     client=proc<PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC>("eglGetNativeClientBufferANDROID");
     createImage=proc<PFNEGLCREATEIMAGEKHRPROC>("eglCreateImageKHR");
     destroyImage=proc<PFNEGLDESTROYIMAGEKHRPROC>("eglDestroyImageKHR");
     bindImage=proc<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>("glEGLImageTargetTexture2DOES");
-    if(!client||!createImage||!destroyImage||!bindImage)return false;
-    display=d;
+    createSync=proc<PFNEGLCREATESYNCKHRPROC>("eglCreateSyncKHR");
+    waitSync=proc<PFNEGLCLIENTWAITSYNCKHRPROC>("eglClientWaitSyncKHR");
+    destroySync=proc<PFNEGLDESTROYSYNCKHRPROC>("eglDestroySyncKHR");
+    if(!client||!createImage||!destroyImage||!bindImage||!createSync||!waitSync||!destroySync)return false;
+    display=d;importContext=eglGetCurrentContext();
     glGenFramebuffers(2,fb);glGenTextures(1,&src);glBindTexture(GL_TEXTURE_2D,src);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D,0);
     bool ok=src&&fb[0]&&fb[1]&&glGetError()==GL_NO_ERROR;if(ok)initExternal();return ok;
 }
-extern "C" JNIEXPORT jint JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong id,jint target,jint w,jint h,jboolean flip){
-    if(!object||target<=0||w<=0||h<=0)return JNI_FALSE;
+extern "C" JNIEXPORT jint JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject object,jlong /*id*/,jint target,jint w,jint h,jboolean flip){
+    if(!object||target<=0||w<=0||h<=0||pendingImage!=EGL_NO_IMAGE_KHR)return JNI_FALSE;
+    if(display!=EGL_NO_DISPLAY&&eglGetCurrentContext()!=importContext)JNI(releaseImports)(env,nullptr);
     if(display==EGL_NO_DISPLAY&&!initImports())return JNI_FALSE;
-    EGLImageKHR image=EGL_NO_IMAGE_KHR;
-    for(unsigned i=0;i<IMPORTS;i++)if(images[i]&&ids[i]==id){image=images[i];break;}
-    if(!image){
-        AHardwareBuffer* buffer=AHardwareBuffer_fromHardwareBuffer(env,object);if(!buffer)return JNI_FALSE;
-        AHardwareBuffer_Desc desc{};AHardwareBuffer_describe(buffer,&desc);
-        if(desc.width!=(uint32_t)w||desc.height!=(uint32_t)h||desc.layers!=1||desc.format!=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)return JNI_FALSE;
-        if(!(desc.usage&AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE))return JNI_FALSE;
-        EGLClientBuffer cb=client(buffer);if(!cb)return JNI_FALSE;
-        const EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
-        image=createImage(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,cb,attrs);
-        if(!image)return JNI_FALSE;
-        if(images[cursor])destroyImage(display,images[cursor]);
-        images[cursor]=image;ids[cursor]=id;cursor=(cursor+1)%IMPORTS;
-    }
+    AHardwareBuffer* buffer=AHardwareBuffer_fromHardwareBuffer(env,object);if(!buffer)return JNI_FALSE;
+    AHardwareBuffer_Desc desc{};AHardwareBuffer_describe(buffer,&desc);
+    if(desc.width!=(uint32_t)w||desc.height!=(uint32_t)h||desc.layers!=1||desc.format!=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)return JNI_FALSE;
+    if(!(desc.usage&AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE))return JNI_FALSE;
+    EGLClientBuffer cb=client(buffer);if(!cb)return JNI_FALSE;
+    const EGLint attrs[]={EGL_IMAGE_PRESERVED_KHR,EGL_TRUE,EGL_NONE};
+    EGLImageKHR image=createImage(display,EGL_NO_CONTEXT,EGL_NATIVE_BUFFER_ANDROID,cb,attrs);
+    if(!image)return JNI_FALSE;
+    pendingImage=image;
     // Prefer hardware sampling of the producer EGLImage. The GPU-only blit
     // remains a compatibility route; neither maps the buffer on CPU.
     if(externalSrc&&externalProgram){
@@ -108,7 +133,7 @@ extern "C" JNIEXPORT jint JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject obj
             }
         }
         glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,0);
-        if(externalOk)return 2;
+        if(externalOk)return sealCopy(2);
         glFinish();glDeleteTextures(1,&externalSrc);glDeleteProgram(externalProgram);externalSrc=externalProgram=0;while(glGetError()!=GL_NO_ERROR){}
     }
     // Rebind after every acquire fence. The blit keeps playout independent
@@ -122,8 +147,8 @@ extern "C" JNIEXPORT jint JNICALL JNI(copyBuffer)(JNIEnv* env,jclass,jobject obj
         if(ok){glBlitFramebuffer(0,0,w,h,0,flip?h:0,w,flip?0:h,GL_COLOR_BUFFER_BIT,GL_NEAREST);ok=glGetError()==GL_NO_ERROR;}
     }
     glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);
-    if(!ok){glFinish();while(glGetError()!=GL_NO_ERROR){}}
-    return ok?1:0;
+    if(!ok){glFinish();retireFrame(true);while(glGetError()!=GL_NO_ERROR){}return 0;}
+    return sealCopy(1);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL JNI(uploadRgba)(JNIEnv* env,jclass,jobject pixels,

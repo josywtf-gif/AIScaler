@@ -28,6 +28,9 @@ final class RgbaCapture implements AutoCloseable {
     private final Handler handler;
     private HandlerThread uploadWorker;private Handler uploadHandler;
     private volatile AsyncRgbaUpload async;private boolean syncFresh;private String importCaps="not_checked";
+    // Renderer-thread-only ownership of a GPU-imported producer image.
+    private final Image[] syncRetained=new Image[1];
+    private long syncImportAt,syncImportFenceMax;private int syncImportRetired;
     private final Object mailbox=new Object();private Image ready;private long readyAt;private boolean closed;
     private int acquired,replaced,acquireErrors;private int geometryDrops;private long workerAcquireMax,mailboxAgeMax;private volatile long uploadedArrival;private long previousPts=Long.MIN_VALUE,previousArrival,workerPtsGapMax,workerArrivalGapMax;private volatile String hardwareBufferInfo="unchecked";
     private static final java.time.Duration FENCE_WAIT=java.time.Duration.ofMillis(4);
@@ -40,6 +43,7 @@ final class RgbaCapture implements AutoCloseable {
         gpuOnly=CapturePolicy.gpuOnly(hardwareImport,android.os.Build.VERSION.SDK_INT,version!=null&&version.startsWith("OpenGL ES 3"),GpuNative.AVAILABLE);
         hardwareDisabled=!gpuOnly;if(hardwareDisabled)hardwarePath="rgba_cpu_upload";
         width=w;height=h;
+        describeImportCaps();
         // API 33 builder explicitly requests the hardware format, with no CPU mapping usage.
         // CPU compatibility is a separate reader/session, not a fallback on GPU-only buffers.
         if(gpuOnly){
@@ -59,17 +63,31 @@ final class RgbaCapture implements AutoCloseable {
         },handler);
     }
     Surface surface(){return reader.getSurface();}
-    void startAsync(ImageReader.OnImageAvailableListener listener){
+    private void describeImportCaps(){
         String e=android.opengl.EGL14.eglQueryString(android.opengl.EGL14.eglGetCurrentDisplay(),android.opengl.EGL14.EGL_EXTENSIONS);
         String gl=GLES20.glGetString(GLES20.GL_EXTENSIONS);
         importCaps="native_client:"+hasExt(e,"EGL_ANDROID_get_native_client_buffer")+",native_image:"+hasExt(e,"EGL_ANDROID_image_native_buffer")+",egl_image:"+hasExt(gl,"GL_OES_EGL_image")+",frame_timestamps:"+hasExt(e,"EGL_ANDROID_get_frame_timestamps");
-        // GL uploads may block in the driver; never let them block ImageReader callbacks.
+    }
+    void startAsync(ImageReader.OnImageAvailableListener listener){
+        if(gpuOnly)throw new IllegalStateException("GPU import requires renderer context");
+        // CPU RGBA uploads remain on the existing shared worker.
         uploadWorker=new HandlerThread("AIScaler-upload");uploadWorker.start();uploadHandler=new Handler(uploadWorker.getLooper());
         async=new AsyncRgbaUpload(this,uploadHandler,()->listener.onImageAvailable(reader));
     }
     private static boolean hasExt(String all,String ext){return all!=null&&(" "+all+" ").contains(" "+ext+" ");}
     boolean gpuOnly(){return gpuOnly;}
-    void checkAvailable(){AsyncRgbaUpload a=async;if(gpuOnly&&(a==null||a.state()==2))throw new IllegalStateException("GPU import недоступен ("+(a==null?"no_async":a.failureReason())+"). Выберите совместимый захват и перезапустите игру.");}
+    void checkAvailable(){if(gpuOnly)retireSyncImport(false);}
+    boolean needsImportPoll(){return syncRetained[0]!=null;}
+    void retireSyncImport(boolean wait){
+        if(syncRetained[0]==null)return;
+        if(!GpuNative.retireImport(wait)){
+            if(wait)throw new IllegalStateException("GPU import retirement failed");
+            return;
+        }
+        Image image=syncRetained[0];syncRetained[0]=null;
+        syncImportFenceMax=Math.max(syncImportFenceMax,System.nanoTime()-syncImportAt);syncImportRetired++;
+        image.close();
+    }
     boolean synchronous(){AsyncRgbaUpload a=async;return a==null||a.state()==2;}
     void discardBefore(long cutoff){
         synchronized(mailbox){resumeCutoff=cutoff;}
@@ -83,7 +101,7 @@ final class RgbaCapture implements AutoCloseable {
     int sourceTexture(int fallback){AsyncRgbaUpload a=async;return a==null||syncFresh?fallback:a.texture(fallback);}
     int exchangeTexture(int expected,int replacement){AsyncRgbaUpload a=async;return a==null||syncFresh?0:a.exchangeTexture(expected,replacement);}
     int returnTexture(int texture){AsyncRgbaUpload a=async;return a==null?0:a.returnTexture(texture);}
-    boolean captureReady(){AsyncRgbaUpload a=async;return synchronous()?hasReady():a.state()==1&&a.hasReady();}
+    boolean captureReady(){AsyncRgbaUpload a=async;return synchronous()?(!needsImportPoll()&&hasReady()):a.state()==1&&a.hasReady();}
     static String sampler2D(String source){
         return source.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D");
     }
@@ -102,7 +120,12 @@ final class RgbaCapture implements AutoCloseable {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER,0);
         check("unpack buffer allocation");
     }
-    long uploadLatest(int tex,float[] transform){return uploadLatest(tex,transform,null,0);}
+    long uploadLatest(int tex,float[] transform){
+        if(!gpuOnly)return uploadLatest(tex,transform,null,0);
+        retireSyncImport(false);if(needsImportPoll())return Long.MIN_VALUE;
+        syncImportAt=System.nanoTime();
+        return uploadLatest(tex,transform,syncRetained,0);
+    }
     long uploadLatest(int tex,float[] transform,Image[] retained,int unpackBuffer){
         long acquireStart=System.nanoTime();Image image;
         boolean stale;
@@ -147,7 +170,7 @@ final class RgbaCapture implements AutoCloseable {
                             return image.getTimestamp();
                         }
                         GpuNative.releaseImports();hardwareDisabled=true;hardwarePath="import_unsupported";
-                    }catch(RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="import_exception";if(retained[0]==image){GLES20.glFinish();retained[0]=null;}}
+                    }catch(RuntimeException|LinkageError e){hardwareDisabled=true;hardwarePath="import_exception";if(retained[0]==image){GLES20.glFinish();if(!GpuNative.retireImport(true))throw new IllegalStateException("GPU import retirement failed",e);retained[0]=null;}}
                 }
                 synchronized(statsLock){hardwareFallbacks++;}
             }else if(retained!=null&&importRequested){if("not_attempted".equals(hardwarePath))hardwarePath="native_or_api_unavailable";synchronized(statsLock){hardwareFallbacks++;}}
@@ -214,9 +237,9 @@ final class RgbaCapture implements AutoCloseable {
             transform[13]=c.bottom/(float)height;
     }
     boolean hasReady(){synchronized(mailbox){return ready!=null;}}
-    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" geometry_drops="+geometryDrops+" worker_acquire_over_16ms="+slowAcquires+" resume_mailbox_drops="+resumeDrops+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=geometryDrops=slowAcquires=resumeDrops=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000+" reader_gpu_only="+gpuOnly+" reader_usage="+Long.toHexString(android.os.Build.VERSION.SDK_INT>=33?reader.getUsage():HardwareBuffer.USAGE_CPU_READ_OFTEN)+" hardware_import_requested="+importRequested+" hardware_import_attempts="+importAttempts+" hardware_imports="+hardwareImports+" hardware_fallbacks="+hardwareFallbacks+" hardware_acquire_fence_timeouts="+hardwareFenceTimeouts+" hardware_import_cpu_max_us="+hardwareImportMax/1000+" hardware_acquire_fence_wait_max_us="+hardwareFenceWaitMax/1000;hardwareImportMax=hardwareFenceWaitMax=0;importAttempts=hardwareImports=hardwareFallbacks=hardwareFenceTimeouts=0;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}return s+workerStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy="+hardwarePath+" capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
+    String takeStats(){String workerStats;synchronized(mailbox){workerStats=" worker_acquired="+acquired+" mailbox_replaced="+replaced+" acquire_errors="+acquireErrors+" geometry_drops="+geometryDrops+" worker_acquire_over_16ms="+slowAcquires+" resume_mailbox_drops="+resumeDrops+" worker_acquire_max_us="+workerAcquireMax/1000+" mailbox_age_max_us="+mailboxAgeMax/1000+" worker_pts_gap_max_us="+workerPtsGapMax/1000+" worker_arrival_gap_max_us="+workerArrivalGapMax/1000;acquired=replaced=acquireErrors=geometryDrops=slowAcquires=resumeDrops=0;workerAcquireMax=mailboxAgeMax=workerPtsGapMax=workerArrivalGapMax=0;}String s;synchronized(statsLock){s=" rgba_uploads="+uploads+" rgba_stride="+rowStride+" rgba_row_length="+rowLengthSupported+" rgba_direct="+directRows+" rgba_packed="+packedRows+" acquire_cpu_max_us="+acquireMax/1000+" pack_cpu_max_us="+packMax/1000+" upload_cpu_max_us="+uploadMax/1000+" reader_gpu_only="+gpuOnly+" reader_usage="+Long.toHexString(android.os.Build.VERSION.SDK_INT>=33?reader.getUsage():HardwareBuffer.USAGE_CPU_READ_OFTEN)+" hardware_import_requested="+importRequested+" hardware_import_attempts="+importAttempts+" hardware_imports="+hardwareImports+" hardware_fallbacks="+hardwareFallbacks+" hardware_acquire_fence_timeouts="+hardwareFenceTimeouts+" hardware_import_cpu_max_us="+hardwareImportMax/1000+" hardware_acquire_fence_wait_max_us="+hardwareFenceWaitMax/1000;hardwareImportMax=hardwareFenceWaitMax=0;importAttempts=hardwareImports=hardwareFallbacks=hardwareFenceTimeouts=0;uploads=directRows=packedRows=0;acquireMax=packMax=uploadMax=0;}String syncStats=gpuOnly?" eglimage_cache=off sync_import_retired="+syncImportRetired+" sync_import_pending="+(needsImportPoll()?1:0)+" sync_import_fence_max_us="+syncImportFenceMax/1000:"";syncImportRetired=0;syncImportFenceMax=0;return s+workerStats+syncStats+" import_caps="+importCaps+" hardware_buffer="+hardwareBufferInfo+" zero_copy="+hardwarePath+" capture_upload_threads="+(uploadWorker==null?1:2)+(async==null?" async_rgba=disabled":async.takeStats());}
     private static void check(String stage){
         int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("RGBA "+stage+" GL "+error);
     }
-    @Override public void close(){Image old;synchronized(mailbox){if(closed)return;closed=true;old=ready;ready=null;}if(old!=null)old.close();reader.setOnImageAvailableListener(null,null);Runnable finish=()->handler.post(()->{try{reader.close();}finally{worker.quitSafely();}});if(async!=null&&uploadHandler!=null){async.close();uploadHandler.post(finish);uploadWorker.quitSafely();}else finish.run();}
+    @Override public void close(){retireSyncImport(true);Image old;synchronized(mailbox){if(closed)return;closed=true;old=ready;ready=null;}if(old!=null)old.close();reader.setOnImageAvailableListener(null,null);Runnable finish=()->handler.post(()->{try{reader.close();}finally{worker.quitSafely();}});if(async!=null&&uploadHandler!=null){async.close();uploadHandler.post(finish);uploadWorker.quitSafely();}else finish.run();}
 }

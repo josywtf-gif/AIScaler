@@ -91,7 +91,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         pulseTime=frameTime;return true;
     }
     // These are GL-thread events, before pausing and after resuming GLSurfaceView.
-    void pauseGeneration(){event("pause");generationPaused=true;resetGeneration();}
+    void pauseGeneration(){event("pause");if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);generationPaused=true;resetGeneration();}
     private boolean resumeWindow;
     void resumeGeneration(){
         event("resume");
@@ -350,6 +350,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // WHEN_DIRTY consumes one render request, not one request per ready image.
             // A coalesced callback or busy staging fence must not strand the mailbox.
             RgbaCapture capture=rgbaCapture;
+            if(valid&&!resizing&&capture!=null&&capture.needsImportPoll()&&(settings.mode==0||generationFault))view.postDelayed(view::requestRender,4);
             if(valid&&!resizing&&capture!=null&&capture.captureReady()){
                 pending.set(true);
                 if(settings.mode==0||generationFault){
@@ -409,6 +410,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         integrity.release();event("resize "+w+"x"+h);resizing=true;resizeWaitUntil=0;boolean changed=w!=sourceWidth||h!=sourceHeight;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);
         if(interpolation!=null){interpolation.returnSource(rgbaCapture);interpolation.release();interpolation=null;}resetTiming();
         if(rgbaInput&&changed){
+            // The old capture must retire its producer image before a new import can start.
+            if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);
             RgbaCapture next=newRgbaCapture(w,h);
             try{clearStaging();stagingAllocated=false;if(!es3||!CapturePolicy.shared(capturePath))ensureStaging(next);}catch(RuntimeException e){next.close();throw e;}
             if(retiredCapture!=null)retiredCapture.close();
@@ -436,5 +439,5 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     private static int shader(int type,String src){int id=GLES20.glCreateShader(type);GLES20.glShaderSource(id,src);GLES20.glCompileShader(id);int[] ok=new int[1];GLES20.glGetShaderiv(id,GLES20.GL_COMPILE_STATUS,ok,0);if(ok[0]==0){String msg=GLES20.glGetShaderInfoLog(id);GLES20.glDeleteShader(id);throw new IllegalStateException(msg);}return id;}
     static int link(String v,String f){int a=shader(GLES20.GL_VERTEX_SHADER,v),b=shader(GLES20.GL_FRAGMENT_SHADER,f),p=GLES20.glCreateProgram();GLES20.glAttachShader(p,a);GLES20.glAttachShader(p,b);GLES20.glLinkProgram(p);GLES20.glDeleteShader(a);GLES20.glDeleteShader(b);int[] ok=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(p));return p;}
-    void release(){stagingAllocated=false;integrity.release();gpuDiagnostics.reset();lastStretch=false;valid=false;resizeWaitUntil=0;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.returnSource(rgbaCapture);interpolation.release();interpolation=null;}if(rgbaCapture!=null){rgbaCapture.close();rgbaCapture=null;}if(retiredCapture!=null){retiredCapture.close();retiredCapture=null;}if(surface!=null){if(!rgbaInput)surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}if(presentation!=null){presentation.release();presentation=null;}clearStaging();clearDrawFences();clearPreparation();if(tex!=0)GLES20.glDeleteTextures(1,new int[]{tex},0);if(spareTex!=0)GLES20.glDeleteTextures(1,new int[]{spareTex},0);tex=spareTex=0;}
+    void release(){stagingAllocated=false;integrity.release();gpuDiagnostics.reset();lastStretch=false;valid=false;resizeWaitUntil=0;pending.set(false);nextDue=Long.MAX_VALUE;nextAllowed=0;if(interpolation!=null){interpolation.returnSource(rgbaCapture);interpolation.release();interpolation=null;}if(rgbaCapture!=null){rgbaCapture.close();rgbaCapture=null;}if(retiredCapture!=null){retiredCapture.close();retiredCapture=null;}if(GpuNative.AVAILABLE)GpuNative.releaseImports();if(surface!=null){if(!rgbaInput)surface.release();surface=null;}if(texture!=null){texture.setOnFrameAvailableListener(null);texture.release();texture=null;}if(presentation!=null){presentation.release();presentation=null;}clearStaging();clearDrawFences();clearPreparation();if(tex!=0)GLES20.glDeleteTextures(1,new int[]{tex},0);if(spareTex!=0)GLES20.glDeleteTextures(1,new int[]{spareTex},0);tex=spareTex=0;}
 }

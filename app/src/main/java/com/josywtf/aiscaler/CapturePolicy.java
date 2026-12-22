@@ -6,9 +6,10 @@ final class CapturePolicy {
     static final String IMPORT_MIGRATION_KEY="captureImportMigration0985";
     // One-time upgrade to GPU capture on eligible devices; explicit choices remain available.
     static int migrate(int v,boolean migrated,boolean eligible){return !migrated&&eligible?SHARED_IMPORT:normalize(v);}
-    static boolean shared(int v){return normalize(v)!=SINGLE;}
+    // The persisted GPU-import value is unchanged; only CPU RGBA uses a shared context.
+    static boolean shared(int v){return normalize(v)==SHARED_RGBA;}
     static boolean hardwareImport(int v){return normalize(v)==SHARED_IMPORT;}
     static boolean gpuOnly(boolean requested,int sdk,boolean es3,boolean nativeAvailable){return requested&&sdk>=33&&es3&&nativeAvailable;}
     static boolean simple(int v){return v==1;}
-    static String label(int v){return normalize(v)==SINGLE?"single_rgba":normalize(v)==SHARED_RGBA?"shared_rgba":"shared_import";}
+    static String label(int v){return normalize(v)==SINGLE?"single_rgba":normalize(v)==SHARED_RGBA?"shared_rgba":"single_import";}
 }
