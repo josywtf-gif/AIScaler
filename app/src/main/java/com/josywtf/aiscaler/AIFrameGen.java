@@ -16,7 +16,7 @@ final class AIFrameGen {
     static String computeSynthesis(){
         return "#version 310 es\n#define fgSample(s,p) textureLod(s,p,0.0)\n"+
             "precision highp float;precision highp int;layout(local_size_x=8,local_size_y=8) in;"+
-            "layout(rgba8,binding=0) writeonly uniform highp image2D fgOutput;"+
+            "layout(rgba8,binding=0) writeonly uniform highp image2D fgOutput;\n"+
             SYNTH.replace("varying vec2 vUV;","vec2 vUV;")
                 .replace("texture2D(","fgSample(")
                 .replace("void main(){","void main(){ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);ivec2 size=imageSize(fgOutput);if(any(greaterThanEqual(pixel,size)))return;vUV=(vec2(pixel)+.5)/vec2(size);")
