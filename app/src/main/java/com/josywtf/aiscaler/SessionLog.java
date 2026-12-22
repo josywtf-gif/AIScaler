@@ -50,7 +50,7 @@ final class SessionLog {
             if(uri==null)throw new IOException("Downloads insert failed");
             OutputStream out=cr.openOutputStream(uri,"w");if(out==null)throw new IOException("Downloads open failed");
             writer=new BufferedWriter(new OutputStreamWriter(out,StandardCharsets.UTF_8));
-            write("AIScaler "+BuildConfig.VERSION_NAME+" build="+BuildConfig.VERSION_CODE+" Android="+Build.VERSION.SDK_INT+" device="+Build.MODEL+" diagnostic_level="+level+" elapsed_realtime_ns="+SystemClock.elapsedRealtimeNanos()+" monotonic_ns="+System.nanoTime()+" wall_ms="+System.currentTimeMillis()+" CPU timings are command submission, not GPU completion; FRAME and PRESENT are linked by submission_id; no screenshots");
+            write("AIScaler "+BuildConfig.VERSION_NAME+" build="+BuildConfig.VERSION_CODE+" Android="+Build.VERSION.SDK_INT+" device="+Build.MODEL+" diagnostic_level="+level+" session_start_elapsed_ms="+start+" elapsed_realtime_ns="+SystemClock.elapsedRealtimeNanos()+" monotonic_ns="+System.nanoTime()+" wall_ms="+System.currentTimeMillis()+" CPU timings are command submission, not GPU completion; FRAME and PRESENT are linked by submission_id; no screenshots");
             ContentValues visible=new ContentValues();visible.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(uri,visible,null,null);
         }catch(Exception e){Log.e(TAG,"Cannot create log",e);closeWriter();if(uri!=null){try{cr.delete(uri,null,null);}catch(Exception ignored){}uri=null;}SessionErrors.record(app,"Лог: "+e);}
     }

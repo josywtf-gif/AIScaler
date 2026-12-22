@@ -167,7 +167,7 @@ final class Ui {
         animator.addListener(new AnimatorListenerAdapter(){@Override public void onAnimationEnd(Animator a){if(detail.getTag()!=a)return;detail.setTag(null);if(!show)detail.setVisibility(View.GONE);}});
         animator.start();
     }
-    private static void observe(View view,SharedPreferences p,Runnable sync,String... keys){
+    static void observe(View view,SharedPreferences p,Runnable sync,String... keys){
         SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,key)->{for(String k:keys)if(k.equals(key)){sync.run();break;}};
         view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}

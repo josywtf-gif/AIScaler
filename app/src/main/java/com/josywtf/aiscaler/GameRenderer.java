@@ -310,7 +310,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         " scheduled="+scheduled+" fresh="+fresh+" flow_status="+flowStatus+" gpu_ready="+gpuReady+" prep_fence="+(prepFence!=0)+
                         " ring_frames="+interpolation.ringFrames()+" slot_ns="+slotInterval+" pulse_ns="+pulse+" capture_age_us="+(submitted-captureArrival)/1000+
                         " flow_cpu_us="+flowNs/1000+" synth_cpu_us="+(synthesisEnd-renderStart)/1000+" output_cpu_us="+(submitted-synthesisEnd)/1000+
-                        " budget_blend="+interpolation.shownFallback()+" late="+(scheduled&&submitted-now>slotInterval));
+                        " budget_blend="+interpolation.shownFallback()+" late="+(scheduled&&submitted-now>slotInterval)+
+                        " cadence_gap="+(scheduled&&lastPresentSubmit!=0&&DiagnosticLevel.cadenceGap(submitted-lastPresentSubmit,slotInterval)));
                     if(logging){
                         maxSynthesisSubmit=Math.max(maxSynthesisSubmit,synthesisEnd-renderStart);
                         maxOutputSubmit=Math.max(maxOutputSubmit,submitted-synthesisEnd);

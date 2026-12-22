@@ -24,7 +24,7 @@ final class FrameIntegrity {
     private SessionLog log;
     private long started;
     void begin(boolean enabled,long now,boolean fresh,int w,int h,SessionLog log){
-        this.log=log;
+        if(this.log!=log){release();this.log=log;}
         active=false;
         if(!enabled){if(program!=0)release();return;}
         if(failed)return;

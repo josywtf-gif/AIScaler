@@ -12,7 +12,7 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
-    private void chooseDiagnostic(View parent){
+    private void chooseDiagnostic(){
         SharedPreferences p=Ui.prefs(this);
         new AlertDialog.Builder(this).setTitle("Уровень диагностики")
             .setSingleChoiceItems(DiagnosticLevel.LABELS,SessionLog.level(p),(dialog,which)->{
@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
         left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
         sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
-        Ui.section(settingsPage,"Логирование");LinearLayout logs=Ui.card(settingsPage,16);TextView diagnostic=Ui.button(this,"",false,()->chooseDiagnostic(logs));logs.addView(diagnostic);
+        Ui.section(settingsPage,"Логирование");LinearLayout logs=Ui.card(settingsPage,16);TextView diagnostic=Ui.button(this,"",false,this::chooseDiagnostic);logs.addView(diagnostic);
         SharedPreferences diagnosticPrefs=Ui.prefs(this);
         Runnable diagnosticLabel=()->diagnostic.setText("Диагностика: "+DiagnosticLevel.LABELS[SessionLog.level(diagnosticPrefs)]);
         Ui.observe(diagnostic,diagnosticPrefs,diagnosticLabel,"diagnosticLog",DiagnosticLevel.KEY,GpuDiagnostics.TRACE_KEY);
