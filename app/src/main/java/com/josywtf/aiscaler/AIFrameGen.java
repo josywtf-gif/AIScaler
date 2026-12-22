@@ -223,7 +223,11 @@ final class AIFrameGen {
         "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
         "float y=.01+.99*dot(color,vec3(.25,.5,.25));vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);"+
         // Confidence-weighted coordinates must not manufacture confidence in unsupported tiles.
-        "float coverage=dot(w,vec4(l.b,r.b,u.b,v.b));w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));w/=dot(w,vec4(1.));"+
+        "vec4 conf=vec4(l.b,r.b,u.b,v.b);float coverage=dot(w,conf);w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));"+
+        // Rejected vectors are not geometric samples. Keep bilinear coverage
+        // independent, so valid neighbours cannot promote an unsupported tile.
+        "w*=smoothstep(vec4(0.),vec4(FG_CONF_LOW),conf);float total=dot(w,vec4(1.));"+
+        "if(total<=.000001)return vec3(vec2(128./255.),0.);w/=total;"+
         "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
         "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
         "m.b=min(m.b,coverage)*(1.-smoothstep(.6,2.4,spread));return m;}"+

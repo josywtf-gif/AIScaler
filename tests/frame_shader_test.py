@@ -245,6 +245,19 @@ field_probe=program(field_src+"void main(){float c=field(forwardFlow,vec2(.5),ve
 sparse_field=texture(2,2,bytes((128,128,255,128))+bytes((128,128,0,128))*3)
 coverage=read(draw(field_probe,1,1,{"forwardFlow":sparse_field},step,extra={"uFieldSize":(2,2)}),1,1)[0]
 assert 62<=coverage<=65,("unsupported tile confidence",coverage)
+# Unsupported neighbouring vectors must neither bend a valid displacement
+# nor veto it through the spread penalty. Coverage remains one quarter.
+field_vector_probe=program(field_src+"void main(){vec3 m=field(forwardFlow,vec2(.5),vec3(.5));fgColor=vec4(m,1.);}")
+for invalid in ((8,248),(248,8),(128,8),(8,128)):
+    corrupted=texture(2,2,bytes((144,128,255,128))+bytes((*invalid,0,128))*3)
+    sample=read(draw(field_vector_probe,1,1,{"forwardFlow":corrupted},step,extra={"uFieldSize":(2,2)}),1,1)
+    assert abs(sample[0]-144)<=1 and abs(sample[1]-128)<=1,("rejected vector shifted geometry",sample)
+    assert 62<=sample[2]<=65,("rejected vector vetoed valid coverage",sample)
+# No supported vector means zero displacement and zero trust.
+invalid_only=texture(2,2,bytes((248,8,0,128))*4)
+sample=read(draw(field_vector_probe,1,1,{"forwardFlow":invalid_only},step,extra={"uFieldSize":(2,2)}),1,1)
+assert sample[:3]==bytes((128,128,0)),("unsupported field retained geometry",sample)
+
 # The deadline fallback must use actual endpoint RGB at each phase.
 fa_color=bytes((18,72,130,255))*w*h
 fb_color=bytes((160,30,22,255))*w*h
