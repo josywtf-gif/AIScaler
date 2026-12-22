@@ -4,7 +4,7 @@ import java.util.Arrays;
 import android.opengl.EGL14;
 final class GpuDiagnostics {
     static final String TRACE_KEY="gpuTrace30";
-    private static final String[] STAGES={"copy","luma","motion","refine","synth","output","probe"};
+    private static final String[] STAGES={"copy","luma","motion","refine","synth","output","probe","pyramid","camera","mid","capture"};
     private static final class Query {final int id,stage;Query(int id,int stage){this.id=id;this.stage=stage;}}
     private final ArrayDeque<Query> queries=new ArrayDeque<>();
     private static final class Present {final long id;final int kind;Present(long id,int kind){this.id=id;this.kind=kind;}}

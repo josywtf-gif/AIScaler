@@ -172,17 +172,37 @@ for t in (0.,.25,.5,.75,1.,.5):
 # Non-multiple workgroup edges and both current capture sizes: every pixel
 # must be written, including the final partial workgroup. Distinct grayscale
 # endpoints make missing rows, stale storage or RGB corruption observable.
-for cw,ch in ((131,97),(1296,600),(1568,720)):
+for cw,ch in ((131,97),(1296,600),(1568,720),(1920,1080),(1303,601)):
     cta=texture(cw,ch,bytes((21,21,21,255))*cw*ch)
     ctb=texture(cw,ch,bytes((87,87,87,255))*cw*ch)
     zero=constant_flow(0,0)
     out=compute_texture(cw,ch)
     inputs={"a":cta,"b":ctb,"forwardFlow":zero,"backwardFlow":zero}
-    for t,value in ((0.,21),(1.,87),(0.,21)):
+    for t,value in ((0.,21),(.5,54),(1.,87),(0.,21)):
         compute_synth(out,cw,ch,inputs,(4/cw,4/ch),t,(4,4))
         rgba=read(out,cw,ch)
         assert rgba[0::4]==bytes((value,))*cw*ch and rgba[1::4]==rgba[0::4] and rgba[2::4]==rgba[0::4],"compute incomplete or stale output"
 one=synth(fwd,constant_flow(-2,0),.5);assert err(one,truth)<baseline*.85,("independent forward direction",err(one,truth),baseline)
+# Inject a single stale texel at each extreme, including the sky and partial tiles.
+trace_program=program((path/"TILE_TRACE.frag").read_text())
+def trace_tiles(pixels,base,width,height,kind,ratio=0.):
+    return read(draw(trace_program,64,8,{"image":pixels,"a":base,"b":base},(1.,1.),
+                     matrices={"uMatrix":copy_identity},floats={"kind":kind,"ratio":ratio}),64,8)
+for x,y in ((0,0),(130,96),(75,90)):
+    original=bytes((180,180,180,255))*131*97
+    bad=bytearray(original)
+    off=(y*131+x)*4
+    bad[off:off+3]=bytes(3)
+    old=texture(131,97,original)
+    test=texture(131,97,bytes(bad))
+    for mode in (0,1):
+        trace=trace_tiles(test,old,131,97,mode)
+        assert max(trace[0::4])==180 and max(trace[1::4])==180
+        assert sum(v!=0 for v in trace[0::4])==1
+        if mode==0:assert max(trace[2::4])==180
+assert max(trace_tiles(constant_flow(2,255),constant_flow(-2,255),4,4,2,1.)[1::4])==0
+assert max(trace_tiles(constant_flow(2,255),constant_flow(2,255),4,4,2,1.)[1::4])>=15
+print("Full texture diagnostic, partial workgroups and drift detection passed")
 # A low-contrast textured translation can have almost identical unwarped
 # output pixels; anchored matching must still move the visible structure.
 low_a=image(0,.3);low_b=image(8,.3);low_truth=image(4,.3)
@@ -270,11 +290,11 @@ cw,ch=(w+47)//48,(h+47)//48
 mw,mh=(w+23)//24,(h+23)//24
 fw,fh=(w+7)//8,(h+7)//8
 assert g("GetUniformLocation",I,U,C.c_char_p)(programs["REFINE"],b"uSeedStep")>=0,"missing refinement seed step"
-def flow(x,y,lx,ly,px,py):
+def flow(x,y,lx,ly,px,py,history=None,detail=1.,urgent=False):
     cam=draw(programs["CAMERA"],1,1,{"a":px,"b":py},step,nearest=True)
     coarse=draw(programs["MOTION"],cw,ch,{"a":px,"b":py,"camera":cam},step,extra={"uPatch":(1/pw,1/ph)},nearest=True)
-    mid=draw(programs["MID"],mw,mh,{"a":lx,"b":ly,"seed":coarse,"camera":cam},step,extra={"uPatch":(2/lw,2/lh)},nearest=True)
-    return draw(programs["REFINE"],fw,fh,{"a":x,"b":y,"seed":mid},step,pixel=(1/w,1/h),extra={"uSeedStep":(1/mw,1/mh)})
+    mid=draw(programs["MID"],mw,mh,{"a":lx,"b":ly,"seed":coarse,"camera":cam},step,extra={"uPatch":(2/lw,2/lh)},floats={"uUrgent":float(urgent)},nearest=True)
+    return draw(programs["REFINE"],fw,fh,{"a":x,"b":y,"seed":mid,"scene":cam,"previousBack":history[0] if history else mid,"previousForward":history[1] if history else mid},step,floats={"uHistory":history[2] if history else 0.,"uDetail":detail},pixel=(1/w,1/h),extra={"uSeedStep":(1/mw,1/mh)})
 fa=flow(ta,tb,la,lb,pa,pb);fbwd=flow(tb,ta,lb,la,pb,pa)
 actual=synth(fa,fbwd,.5,(fw,fh))
 print("motion regression: blend MAE",baseline,"known-flow MAE",err(mid,truth),"single-side MAE",err(one,truth),"full-pipeline MAE",err(actual,truth))
@@ -310,13 +330,14 @@ for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional ca
 def lit_surface(exposure):
     return bytes(c for y in range(h) for x in range(w)
                  for c in (35+x+((x*x+3*y*y+5*x*y)%17)+exposure,)*3+(255,))
-def measured_flow(first,second):
+def measured_flow(first,second,history=None,detail=1.,as_texture=False,urgent=False):
     atex,btex=texture(w,h,first),texture(w,h,second)
     al=draw(programs["LUMA"],lw,lh,{"image":atex},(1/w,1/h))
     bl=draw(programs["LUMA"],lw,lh,{"image":btex},(1/w,1/h))
     ap=draw(programs["PYRAMID_FAST"],pw,ph,{"image":al},step)
     bp=draw(programs["PYRAMID_FAST"],pw,ph,{"image":bl},step)
-    return read(flow(atex,btex,al,bl,ap,bp),fw,fh)
+    field=flow(atex,btex,al,bl,ap,bp,history,detail,urgent)
+    return field if as_texture else read(field,fw,fh)
 for first,second in ((lit_surface(0),lit_surface(12)),(lit_surface(12),lit_surface(0))):
     field=measured_flow(first,second)
     core=[(y*fw+x)*4 for y in range(2,fh-2) for x in range(3,fw-3)]
@@ -327,6 +348,53 @@ for first,second in ((lit_surface(0),lit_surface(12)),(lit_surface(12),lit_surfa
     expected=bytes(round((x+y)/2) for x,y in zip(first,second))
     assert err(output,expected)<1.5,"stationary illumination changed texture geometry"
 
+# Sky, including the top and bottom rows. An additive exposure step
+# on a featureless surface must not invent a displacement along the ramp.
+for slope in (0,.25):
+    sky=bytes(c for y in range(h) for x in range(w) for c in (round(74+slope*y),round(125+slope*y),round(184+slope*y),255))
+    dusk=bytes(v if i%4==3 else v-14 for i,v in enumerate(sky))
+    result=pipeline(sky,dusk)
+    assert max(abs(result[i]-(sky[i]-7)) for i in range(len(sky)) if i%4<3)<=1,"sky exposure squares"
+    field=measured_flow(sky,dusk)
+    assert max(abs(field[i]-128) for i in range(len(field)) if i%4<2)<=1,"arbitrary sky vector"
+# Hairline foreground over a moving, textured background and changing visibility.
+def strands(dx):
+    data=bytearray(image(dx))
+    for y in range(10,h-10):
+        for start in range(32,90,7):
+            x=start+dx+(y//11)%3
+            k=4*(y*w+x)
+            data[k:k+4]=bytes((18,18,18,255))
+    return bytes(data)
+first,second,expected=strands(0),strands(4),strands(2)
+hair=[i for i in region if expected[i]==18]
+result=pipeline(first,second)
+reference=bytes(round((x+y)/2) for x,y in zip(first,second))
+assert sum(abs(result[i]-18) for i in hair)<sum(abs(reference[i]-18) for i in hair),"thin lines lost"
+assert result[0::4]==result[1::4]==result[2::4]
+# A previous pair with a different duration is only a prediction.
+# Compare multiple consecutive pairs with the exact translated midpoint.
+history=None
+for k in range(14):
+    left=image(4*k);right=image(4*k+4)
+    detail=1.-.035*k
+    fa=measured_flow(left,right,history,detail,True)
+    reverse=(history[0],history[1],-history[2]) if history else None
+    fbwd=measured_flow(right,left,reverse,detail,True)
+    ta,tb=texture(w,h,left),texture(w,h,right)
+    result=synth(fa,fbwd,.5,(fw,fh))
+    assert err(result,image(4*k+2))<2.0,"history drift"
+    history=(fbwd,fa,1.)
+for ratio in (.6,1.,1.5):
+    injected=(constant_flow(-18,255),constant_flow(18,255),ratio)
+    assert measured_flow(image(0),image(4),injected)==measured_flow(image(0),image(4)),"foreign vector inherited"
+late=measured_flow(image(0),image(4),history,0.,urgent=True)
+assert sum(abs(late[i]-132)<=1 for i in core)>len(core)*.75,"late path lost motion"
+# A hard cut must invalidate the alpha eligibility of the next predictor.
+cut=bytes(v if i%4==3 else (20 if (i//4)%w<w//2 else 240) for i,v in enumerate(image(0)))
+cut_field=measured_flow(image(0),cut,history)
+assert max(cut_field[3::4])==0,"scene cut retained predictor"
+print("Sky, moving strands, temporal history, variable flow budget and cut passed")
 # Track a dim moving texture with the real motion search and refinement.
 shadow=pipeline(image(0,.04),image(2,.04))
 shadow_error=err(shadow,image(1,.04))

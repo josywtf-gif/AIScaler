@@ -4,15 +4,16 @@ import android.opengl.GLES20;
 import android.opengl.GLES30;
 import java.nio.*;
 
-/** Sparse asynchronous diagnostic fingerprints, not a full-image corruption detector. */
+/** Asynchronous center fingerprints and GPU reductions over the full texture. */
 final class FrameIntegrity {
-    private static final int W=FrameStrip.W,H=FrameStrip.H,BYTES=W*H*4,STAGES=6;
+    private static final int W=FrameStrip.W,H=FrameStrip.H,BYTES=W*H*4,STAGES=13;
     private static final String V="attribute vec2 aPos;varying vec2 uv;void main(){gl_Position=vec4(aPos,0.,1.);uv=aPos*.5+.5;}";
     private static final String F="precision highp float;varying vec2 uv;uniform highp sampler2D image;uniform mat4 transform;void main(){gl_FragColor=vec4(texture2D(image,(transform*vec4(uv,0.,1.)).xy).rgb,1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final int[] tex=new int[1],fbo=new int[1],pbo=new int[STAGES];
     private final long[] fence=new long[STAGES];
     private final byte[][] data=new byte[STAGES][BYTES];
+    private int tiles,tilePos;
     private int program,pos,sampler,transform,submitted,received,serial;private long next,deadline;
     private final float[] strip=new float[16],mappedStrip=new float[16];
     private int width,height,phase,unmatched,outputWidth,outputHeight;
@@ -43,6 +44,8 @@ final class FrameIntegrity {
         }catch(RuntimeException|LinkageError e){fail();}
     }
     private void init(){
+        tiles=GameRenderer.link("#version 300 es\nin vec2 aPos;void main(){gl_Position=vec4(aPos,0.,1.);}",AIFrameGen.TILE_TRACE);
+        tilePos=GLES20.glGetAttribLocation(tiles,"aPos");
         program=GameRenderer.link(V,F);pos=GLES20.glGetAttribLocation(program,"aPos");sampler=GLES20.glGetUniformLocation(program,"image");transform=GLES20.glGetUniformLocation(program,"transform");
         GLES20.glGenTextures(1,tex,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex[0]);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
@@ -54,15 +57,45 @@ final class FrameIntegrity {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);check();
     }
     void capture(int source,float[] matrix,int ring,long stamp,RgbaCapture capture){
-        if(!active||(submitted&4)!=0)return;
+        if(!active||capture==null||(submitted&4)!=0)return;
         if((submitted&1)==0){
             a=stamp;cpuA=capture.strips.lookup(stamp);
             sample(0,source,matrix);
-            if(ring!=0)sample(1,ring,SuperResolution.IDENTITY);
+            if(ring!=0){sample(1,ring,SuperResolution.IDENTITY);reduce(6,ring,source,source,matrix,0,0);}
         }else if((submitted&16)==0&&stamp!=a){
             b=stamp;cpuB=capture.strips.lookup(stamp);
-            sample(4,source,matrix);sample(5,ring,SuperResolution.IDENTITY);
+            sample(4,source,matrix);sample(5,ring,SuperResolution.IDENTITY);if(ring!=0)reduce(7,ring,source,source,matrix,0,0);
         }
+    }
+    void flow(long left,long right,int coarse,int mid,int fine,int history,float ratio){
+        if(!active||left!=a||right!=b||(submitted&256)!=0)return;
+        reduce(8,coarse,coarse,coarse,SuperResolution.IDENTITY,2,0);
+        reduce(9,mid,mid,mid,SuperResolution.IDENTITY,2,0);
+        reduce(10,fine,ratio>0?history:fine,fine,SuperResolution.IDENTITY,2,ratio);
+    }
+    void synthesis(long left,long right,int output,int first,int second){
+        if(active&&left==a&&right==b&&(submitted&2048)==0)
+            reduce(11,output,first,second,SuperResolution.IDENTITY,1,0);
+    }
+    private void reduce(int stage,int image,int first,int second,float[] matrix,int kind,float ratio){
+        if(!active)return;
+        try{
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,W,H);
+            GLES20.glUseProgram(tiles);
+            for(int i=0;i<3;i++){
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0+i);
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,i==0?image:i==1?first:second);
+                GLES20.glUniform1i(GLES20.glGetUniformLocation(tiles,i==0?"image":i==1?"a":"b"),i);
+            }
+            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(tiles,"uMatrix"),1,false,matrix,0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(tiles,"kind"),kind);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(tiles,"ratio"),ratio);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);quad.position(0);GLES20.glEnableVertexAttribArray(tilePos);
+            try{GLES20.glVertexAttribPointer(tilePos,2,GLES20.GL_FLOAT,false,0,quad);GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}
+            finally{GLES20.glDisableVertexAttribArray(tilePos);}
+            read(stage,0,0);
+        }catch(RuntimeException|LinkageError e){fail();}
+        finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
     }
     void selected(int texture,float[] matrix,boolean synth,long left,long right,float t,long id){
         if(!active||(submitted&4)!=0||left!=a||right!=(synth?b:a))return;
@@ -76,8 +109,14 @@ final class FrameIntegrity {
         // The output may be letterboxed or rounded differently from the
         // capture. Read the actual viewport centre, not the capture size.
         outputWidth=w;outputHeight=h;
-        try{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);read(3,x+(w-W)/2,y+(h-H)/2);}
+        try{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);read(3,x+(w-W)/2,y+(h-H)/2);
+            // The window surface is not a sampler. Keep a separate viewport thumbnail.
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER,fbo[0]);
+            GLES30.glBlitFramebuffer(x,y,x+w,y+h,0,0,W,H,GLES20.GL_COLOR_BUFFER_BIT,GLES20.GL_NEAREST);
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);read(12,0,0);
+        }
         catch(RuntimeException|LinkageError e){fail();}
+        finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
     }
     private void sample(int stage,int input,float[] matrix){
         if(!active||input<=0)return;
@@ -114,11 +153,23 @@ final class FrameIntegrity {
         }
     }
     private String hash(int i){return (received&(1<<i))==0?"na":FrameStrip.summary(ByteBuffer.wrap(data[i]),0,W*4);}
+    private String peaks(int stage){
+        if((received&(1<<stage))==0)return "na";
+        int a=0,b=0,c=0,d=0,index=-1;
+        for(int i=0;i<BYTES;i+=4){
+            int value=data[stage][i]&255;
+            if(value>a){a=value;index=i/4;}
+            b=Math.max(b,data[stage][i+1]&255);c=Math.max(c,data[stage][i+2]&255);d=Math.max(d,data[stage][i+3]&255);
+        }
+        return a+"/"+b+"/"+c+"/"+d+"@"+index;
+    }
     private void publish(){
         int max=0,sum=0;if((received&3)==3)for(int p=0;p<BYTES;p++)if((p&3)!=3){int d=Math.abs((data[0][p]&255)-(data[1][p]&255));max=Math.max(max,d);sum+=d;}
         int maxB=0,sumB=0;if((received&48)==48)for(int p=0;p<BYTES;p++)if((p&3)!=3){int d=Math.abs((data[4][p]&255)-(data[5][p]&255));maxB=Math.max(maxB,d);sumB+=d;}
         if((received&12)!=12)unmatched++;
-        latest=" integrity_seq="+serial+" strip_rgb_tint_bright=64x8 integrity_a_ns="+a+
+        latest=" tiles_copy_a="+peaks(6)+" tiles_copy_b="+peaks(7)+" tiles_motion="+peaks(8)+
+            " tiles_mid="+peaks(9)+" tiles_refine="+peaks(10)+" tiles_synth="+peaks(11)+" viewport_grid="+hash(12)+
+            " integrity_seq="+serial+" strip_rgb_tint_bright=64x8 integrity_a_ns="+a+
             " integrity_b_ns="+(b==Long.MIN_VALUE?-1:b)+" integrity_phase="+phase+" integrity_output_id="+outputId+
             " integrity_cpu="+cpuA+" integrity_cpu_b="+cpuB+" integrity_upload_b="+hash(4)+" integrity_ring_b="+hash(5)+" integrity_capture="+hash(0)+" integrity_ring="+hash(1)+" integrity_selected="+hash(2)+" integrity_selected_kind="+((received&4)==0?"na":generated?"synth":"original")+" integrity_output_center="+hash(3)+" integrity_output_viewport="+outputWidth+"x"+outputHeight+" integrity_copy_max="+((received&3)==3?max:-1)+" integrity_copy_mean_x100="+((received&3)==3?sum*100/(W*H*3):-1)+" integrity_copy_b_max="+((received&48)==48?maxB:-1)+" integrity_copy_b_mean_x100="+((received&48)==48?sumB*100/(W*H*3):-1);
     }
@@ -128,6 +179,7 @@ final class FrameIntegrity {
     void release(){
         for(int i=0;i<STAGES;i++)if(fence[i]!=0){GLES30.glDeleteSync(fence[i]);fence[i]=0;}
         if(program!=0){GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER,0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES30.glDeleteBuffers(STAGES,pbo,0);GLES20.glDeleteFramebuffers(1,fbo,0);GLES20.glDeleteTextures(1,tex,0);GLES20.glDeleteProgram(program);}
+        if(tiles!=0){GLES20.glDeleteProgram(tiles);tiles=0;}
         program=0;submitted=received=0;next=deadline=0;active=failed=false;latest="";
         java.util.Arrays.fill(pbo,0);tex[0]=fbo[0]=0;
     }

@@ -100,6 +100,21 @@ final class OriginalCadence {
             ||!allowMidpoint(raw[next]-raw[nearest],after,slot,maxPair))return narrow;
         return slot*45/100;
     }
+    // Assign each original to its closest display slot. Intermediate slots
+    // use producer PTS directly, never the rate estimator's predicted times.
+    // The half-open window makes a tie belong to exactly one display slot.
+    static void selectPlayout(long[] pts,int current,int frames,long target,long slot,long last,long limit,boolean locked,boolean nativeRate,Choice out){
+        if(!locked&&!nativeRate&&target>last){
+            int best=-1;
+            for(int k=0;k<frames;k++){
+                int j=(current-k+pts.length)%pts.length;
+                long delta=pts[j]-target;
+                if(pts[j]>last&&delta>=-slot/2&&delta<slot-slot/2)best=j;
+            }
+            if(best>=0){out.original(best,pts,NONE);return;}
+        }
+        selectUniform(pts,pts,current,frames,target,slot,last,limit,locked,nativeRate,out);
+    }
     // Runtime selection samples one independent time grid, without snapping
     // to the nearest arbitrary source frame or feeding selection error back.
     static void selectUniform(long[] stamps,long[] rawStamps,int current,int frames,long target,long slot,long lastTime,long maxPair,boolean locked,boolean nativeRate,Choice out){
@@ -208,6 +223,10 @@ final class OriginalCadence {
             &&logicalGap<=limit&&logicalGap>=slot*1.72&&logicalGap<=slot*2.28;
     }
     static long liveDelay(double period,long slot){
+        // Four 60 Hz slots cover a 40 ms pair plus preparation and capture jitter.
+        // Keep a constant budget across the entire adaptive range.
+        if(!nativeRate(period,slot)&&period<=slot*2.50&&Math.abs(slot-16_666_667L)<=1)
+            return Math.min(AIFrameGen.MAX_DELAY,4*slot);
         // 45fps on a 60Hz producer arrives at alternating 16/33ms gaps.
         double budget=nativeRate(period,slot)?period:Math.max(period,slot*2.0);
         // Keep space for a 40 ms frame at 25 FPS, without extending delay on stalls.
@@ -217,7 +236,7 @@ final class OriginalCadence {
     // Reserve half a display interval only for stable 30 to 60 fps playback.
     static long liveDelay(double period,long slot,boolean locked){
         long base=liveDelay(period,slot);
-        if(!locked||Math.abs(slot-AIFrameGen.DEFAULT_PERIOD/2)>1||!doubleRate(period,slot))return base;
+        if(base>=60_000_000L||!locked||Math.abs(slot-AIFrameGen.DEFAULT_PERIOD/2)>1||!doubleRate(period,slot))return base;
         return Math.min(AIFrameGen.MAX_DELAY,base+slot/2);
     }
     static long slewDelay(long current,long desired,long slot){long step=Math.max(1,slot/64);return current+Math.max(-step,Math.min(step,desired-current));}
@@ -231,6 +250,11 @@ final class OriginalCadence {
         if(slot<=0)return 0;
         long age=Math.max(0,now-tick);
         return slot-age%slot;
+    }
+    static boolean needsPulse(long tick,long due,boolean pending){
+        // While filling the initial queue, collect captures even before the
+        // first display deadline. Afterwards coalesce sub-slot wakeups.
+        return tick+AIFrameGen.PULSE_TOLERANCE>=due||pending&&(due==Long.MAX_VALUE||due-tick>16_666_667L);
     }
     static long missedSlots(long due,long tick,long slot){return Math.max(0L,tick-due+AIFrameGen.PULSE_TOLERANCE)/slot;}
     static long nextDue(long due,long tick,long slot){return due==0?tick+slot:due+(missedSlots(due,tick,slot)+1)*slot;}
@@ -256,7 +280,7 @@ final class OriginalCadence {
     // The display grid is independent from source-phase corrections. Limit the
     // total phase offset, not just the size of one correction.
     static long phaseOffset(long offset,long correction,long slot){return Math.max(-slot/2,Math.min(slot/2,offset+correction));}
-    // Never let a slow source clock/PLL consume the entire five-frame ring.
+    // Never let a slow source clock/PLL consume the entire capture ring.
     // Re-anchor toward the live pair; the caller retains monotonic presentation.
     static long liveTarget(long target,long latest,long delay,long slot,boolean fresh){
         if(target<latest-delay||fresh&&target>latest+slot)return latest-delay+slot/2;
