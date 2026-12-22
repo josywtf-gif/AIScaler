@@ -4,6 +4,8 @@ Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno dev
 
 ## P0 — Correctness before features
 
+- [ ] 0.9.101: validate source-anchored motion evidence on the same game scene with deep diagnostics. Compare 0.9.100 and 0.9.101 for dark/bright candidates, valid shadow motion, actual presentation rate, temperature, and touch latency. Synthetic regression targets false reciprocal motion on stationary lighting changes; hardware confirmation is required.
+
 - [ ] 0.9.100: decode EVIDENCE payloads offline, align atlas with AUTO_PROBE and frame IDs; compare ring A/B, selected, window and valid forward/backward motion fields. Measure evidence coverage, drops, size, timing and temperature on Adreno/Turnip. Missing samples cannot certify absence of defects.
 
 - [ ] 0.9.99: validate automatic candidate coverage, false positives and probe overhead with Turnip and system game drivers; align AUTO_PROBE/AUTO_ARTIFACT/AUTO_CADENCE with screen recording; distinguish natural motion and scene changes from corruption. No manual marker needed.

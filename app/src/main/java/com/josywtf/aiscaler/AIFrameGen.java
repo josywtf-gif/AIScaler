@@ -273,13 +273,18 @@ final class AIFrameGen {
         // Search-limit vectors are clipped hypotheses, not reliable motion.
         "float limitA=1.-smoothstep(24.,29.,max(abs(df.x),abs(df.y))),limitB=1.-smoothstep(24.,29.,max(abs(dg.x),abs(dg.y)));confA*=limitA;confB*=limitB;"+
         "float zero=diff(baseA,baseB),pairErr=affinePhoto(ca,cb,sharedLight,penalty,gain,offset,affineTrust);"+
-        // Compare both the stationary and moving hypotheses under the SAME
-        // lighting model. Otherwise an exposure offset rewards false motion.
-        "float zeroFit=affinePhoto(baseA,baseB,sharedLight,penalty,gain,offset,affineTrust);"+
+        // Compare hypotheses at the SAME source anchor under the same lighting
+        // model. The destination's exposure error cannot prove a displacement
+        // at another coordinate; even reciprocal vectors can match the wrong
+        // stationary surface. Do not promote agreement between displaced
+        // endpoints into independent motion evidence.
         "float zeroA=affinePhoto(ca,texture2D(b,pa).rgb,sharedLight,penalty,gain,offset,affineTrust),zeroB=affinePhoto(cb,texture2D(a,pb).rgb,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
-        "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zeroFit,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zeroFit,eb));"+
-        // Agreement between warped samples is evidence only when both geometries and fits support it.
-        "float paired=evidence(zeroFit,pairErr)*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
+        "float evA=anchorEvidence(zeroA,ea,ga,photo(ea)),evB=anchorEvidence(zeroB,eb,gb,photo(eb));"+
+        // One side of a moving edge can be locally flat. Share positive
+        // anchor evidence only if both paths represent the same trajectory;
+        // two unproven anchors never acquire evidence from the output pixel.
+        "float trajectory=consistent(df,dg)*min(min(ga,gb),min(photo(ea),photo(eb)));"+
+        "float sharedEvidence=max(evA,evB)*trajectory;evA=max(evA,sharedEvidence);evB=max(evB,sharedEvidence);"+
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
