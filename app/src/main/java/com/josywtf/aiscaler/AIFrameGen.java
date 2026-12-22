@@ -124,6 +124,7 @@ final class AIFrameGen {
         // Keep the existing nine taps, shadow scaling and out-of-bounds penalty.
         "vec4 e(vec2 p,vec2 d){vec2 z=p+d*uStep;float x=texture2D(a,p).r,y=texture2D(b,z).r;return vec4(x-y,shadowScale(max(x,y)),.18*(1.-inside(z)),x);}"+
         "float residual(vec4 v,float bias){return abs(v.x-bias)*v.y+v.z;}"+
+        "float affineResidual(vec4 v,float gain,float bias){return abs(v.x-(gain-1.)*(v.w-v.x)-bias)*v.y+v.z;}"+
         "vec2 levels(vec4 v){return vec2(v.w,v.w-v.x);}"+
         "float cost(vec2 d){vec2 s=uPatch;vec4 c=e(vUV,d),l=e(vUV-vec2(s.x,0.),d),r=e(vUV+vec2(s.x,0.),d),u=e(vUV+vec2(0.,s.y),d),v=e(vUV-vec2(0.,s.y),d),p=e(vUV+s,d),q=e(vUV-s,d),j=e(vUV+vec2(s.x,-s.y),d),k=e(vUV+vec2(-s.x,s.y),d);"+
         "vec2 lo=min(levels(c),min(min(levels(l),levels(r)),min(min(levels(u),levels(v)),min(min(levels(p),levels(q)),min(levels(j),levels(k))))));"+
@@ -132,7 +133,10 @@ final class AIFrameGen {
         "float bias=.28*c.x+.12*(l.x+r.x+u.x+v.x)+.06*(p.x+q.x+j.x+k.x);"+
         "float shape=.28*residual(c,bias)+.12*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias))+.06*(residual(p,bias)+residual(q,bias)+residual(j,bias)+residual(k,bias));"+
         "float raw=.28*residual(c,0.)+.12*(residual(l,0.)+residual(r,0.)+residual(u,0.)+residual(v,0.))+.06*(residual(p,0.)+residual(q,0.)+residual(j,0.)+residual(k,0.));"+
-        "float illuminationWeight=textureEvidence*(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,abs(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));return mix(raw,min(raw,shape+biasPenalty*abs(bias)*c.y),illuminationWeight);}"+
+        "float illuminationWeight=textureEvidence*(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,abs(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));float additive=mix(raw,min(raw,shape+biasPenalty*abs(bias)*c.y),illuminationWeight);"+
+        "float gain=clamp(span.x/max(span.y,.012),.65,1.55);if(min(span.x,span.y)<=.018||abs(gain-1.)<=.04)return additive;float meanB=.28*(c.w-c.x)+.12*(l.w-l.x+r.w-r.x+u.w-u.x+v.w-v.x)+.06*(p.w-p.x+q.w-q.x+j.w-j.x+k.w-k.x);"+
+        "float offset=clamp(bias-(gain-1.)*meanB,-.12,.12);float affine=.28*affineResidual(c,gain,offset)+.12*(affineResidual(l,gain,offset)+affineResidual(r,gain,offset)+affineResidual(u,gain,offset)+affineResidual(v,gain,offset))+.06*(affineResidual(p,gain,offset)+affineResidual(q,gain,offset)+affineResidual(j,gain,offset)+affineResidual(k,gain,offset));"+
+        "float trust=textureEvidence*smoothstep(.018,.055,min(span.x,span.y))*(1.-smoothstep(.004,.020,affine))*smoothstep(.04,.16,abs(gain-1.));return mix(additive,min(additive,affine+biasPenalty*(abs(offset)+abs(gain-1.)*meanB)*c.y),trust);}"+
         "float score(vec2 d){return cost(d)+.00012*length(d);}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=score(d);if(c<v){v=c;best=d;}}";
     static final String MOTION=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,camera;uniform vec2 uStep,uPatch;"+FLOW_COMMON+LUMA_MATCH+
@@ -163,17 +167,21 @@ final class AIFrameGen {
         // Use the same exposure-compensated matching objective at full RGB
         // resolution. A false displacement cannot win simply by darkening a
         // matching surface; RGB residuals still distinguish different textures.
-        "struct Tap{vec4 delta;vec2 levels;};"+
-        "Tap e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;return Tap(vec4(x-y,shadowScale(max(peakRGB(x),peakRGB(y)))+2.*(1.-inside(z))),vec2(dot(x,vec3(.25,.5,.25)),dot(y,vec3(.25,.5,.25))));}"+
+        "struct Tap{vec4 delta;vec2 levels;vec3 reference;};"+
+        "Tap e(vec2 p,vec2 d){vec2 z=p+d*uStep;vec3 x=texture2D(a,p).rgb,y=texture2D(b,z).rgb;return Tap(vec4(x-y,shadowScale(max(peakRGB(x),peakRGB(y)))+2.*(1.-inside(z))),vec2(dot(x,vec3(.25,.5,.25)),dot(y,vec3(.25,.5,.25))),y);}"+
         "float rgbError(vec3 x){return dot(abs(x),vec3(.25,.5,.25));}"+
         "float residual(Tap v,vec3 bias){float outside=step(2.5,v.delta.a);return rgbError(v.delta.rgb-bias)*(v.delta.a-2.*outside)+.18*outside;}"+
+        "float affineResidual(Tap v,float gain,vec3 bias){return residual(v,bias+(gain-1.)*v.reference);}"+
         "float cost(vec2 d){vec2 s=uPixel*3.;Tap c=e(vUV,d),l=e(vUV-vec2(s.x,0.),d),r=e(vUV+vec2(s.x,0.),d),u=e(vUV+vec2(0.,s.y),d),v=e(vUV-vec2(0.,s.y),d);"+
         "vec2 span=max(c.levels,max(max(l.levels,r.levels),max(u.levels,v.levels)))-min(c.levels,min(min(l.levels,r.levels),min(u.levels,v.levels)));float textureEvidence=smoothstep(.008,.018,min(span.x,span.y));"+
         "vec3 bias=.32*c.delta.rgb+.17*(l.delta.rgb+r.delta.rgb+u.delta.rgb+v.delta.rgb);"+
         "float shape=.32*residual(c,bias)+.17*(residual(l,bias)+residual(r,bias)+residual(u,bias)+residual(v,bias));"+
         "float raw=.32*residual(c,vec3(0.))+.17*(residual(l,vec3(0.))+residual(r,vec3(0.))+residual(u,vec3(0.))+residual(v,vec3(0.)));"+
         "if(dot(d,d)==0.&&min(span.x,span.y)>.001&&max(span.x,span.y)<.012&&shape<.002&&rgbError(bias)>.012)return shape;"+
-        "float illuminationWeight=textureEvidence*(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,rgbError(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));return mix(raw,min(raw,shape+biasPenalty*rgbError(bias)*(c.delta.a-2.*step(2.5,c.delta.a))),illuminationWeight);}"+
+        "float illuminationWeight=textureEvidence*(1.-smoothstep(.004,.020,shape))*smoothstep(.012,.035,rgbError(bias));float biasPenalty=mix(.02,.15,smoothstep(0.,.75,length(d)));float scale=c.delta.a-2.*step(2.5,c.delta.a);float additive=mix(raw,min(raw,shape+biasPenalty*rgbError(bias)*scale),illuminationWeight);"+
+        "float gain=clamp(span.x/max(span.y,.012),.65,1.55);if(min(span.x,span.y)<=.018||abs(gain-1.)<=.04)return additive;vec3 meanB=.32*c.reference+.17*(l.reference+r.reference+u.reference+v.reference);vec3 offset=clamp(bias-(gain-1.)*meanB,vec3(-.12),vec3(.12));"+
+        "float affine=.32*affineResidual(c,gain,offset)+.17*(affineResidual(l,gain,offset)+affineResidual(r,gain,offset)+affineResidual(u,gain,offset)+affineResidual(v,gain,offset));"+
+        "float trust=textureEvidence*smoothstep(.018,.055,min(span.x,span.y))*(1.-smoothstep(.004,.020,affine))*smoothstep(.04,.16,abs(gain-1.));return mix(additive,min(additive,affine+biasPenalty*(rgbError(offset)+abs(gain-1.)*rgbError(meanB))*scale),trust);}"+
         "void candidate(vec2 d,inout vec2 best,inout float v){d=clamp(d,vec2(-FG_RANGE),vec2(FG_RANGE));float c=cost(d)+.00012*length(d);if(c<v){best=d;v=c;}}"+
         // Previous reverse flow starts on the shared original. For B->A,
         // reproject the current seed first. Never average unrelated vectors.
@@ -223,6 +231,7 @@ final class AIFrameGen {
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
         "float photoError(vec3 x,vec3 y,vec3 light,float penalty){return min(diff(x,y),diff(x,y+light)+penalty);}"+
+        "float affinePhoto(vec3 x,vec3 y,vec3 light,float penalty,float gain,float offset,float trust){float old=photoError(x,y,light,penalty);if(trust<=0.)return old;float e=diff(x,y*gain+vec3(offset))+.08*(abs(offset)+abs(gain-1.)*peakRGB(y));return mix(old,min(old,e),trust);}"+
         "float evidence(float zero,float err){return smoothstep(.025,.40,(zero-err)/max(zero,.012));}"+
         // Evaluate improvement at the actual source anchor, not solely at the output pixel.
         // Low contrast matches still need positive evidence, reciprocal geometry and photometry.
@@ -253,17 +262,21 @@ final class AIFrameGen {
         "vec3 da=ca-pairedB,db=pairedA-cb;float light=dot(da+db,vec3(.125,.25,.125));"+
         "float stable=(1.-smoothstep(.01,.05,peakRGB(abs(da-db))))*consistent(df,dg)*min(f.b,g.b);"+
         "vec3 sharedLight=vec3(clamp(light,-.12,.12)*stable);"+
-        "float penalty=.08*abs(light);float ea=photoError(ca,pairedB,sharedLight,penalty),eb=photoError(cb,pairedA,-sharedLight,penalty);"+
+        "float penalty=.08*abs(light);vec3 deltaA=ca-pairedA,deltaB=pairedB-cb;float spreadB=dot(deltaB,deltaB);float gain=clamp(dot(deltaA,deltaB)/max(spreadB,.0004),.65,1.55);"+
+        "float offset=clamp(dot((ca+pairedA)-(pairedB+cb)*gain,vec3(.125,.25,.125)),-.12,.12);"+
+        "float affineFit=max(peakRGB(abs(ca-pairedB*gain-vec3(offset))),peakRGB(abs(pairedA-cb*gain-vec3(offset))));"+
+        "float affineTrust=smoothstep(.001,.008,spreadB)*(1.-smoothstep(.008,.04,affineFit))*consistent(df,dg)*min(f.b,g.b)*smoothstep(.04,.16,abs(gain-1.));"+
+        "float inverseGain=1./gain,inverseOffset=-offset*inverseGain;float ea=affinePhoto(ca,pairedB,sharedLight,penalty,gain,offset,affineTrust),eb=affinePhoto(cb,pairedA,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
         "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB),gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA);"+
         // A reliable direction is not vetoed by the other direction's low confidence.
         "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
         // Search-limit vectors are clipped hypotheses, not reliable motion.
         "float limitA=1.-smoothstep(24.,29.,max(abs(df.x),abs(df.y))),limitB=1.-smoothstep(24.,29.,max(abs(dg.x),abs(dg.y)));confA*=limitA;confB*=limitB;"+
-        "float zero=diff(baseA,baseB),pairErr=photoError(ca,cb,sharedLight,penalty);"+
+        "float zero=diff(baseA,baseB),pairErr=affinePhoto(ca,cb,sharedLight,penalty,gain,offset,affineTrust);"+
         // Compare both the stationary and moving hypotheses under the SAME
         // lighting model. Otherwise an exposure offset rewards false motion.
-        "float zeroFit=photoError(baseA,baseB,sharedLight,penalty);"+
-        "float zeroA=photoError(ca,texture2D(b,pa).rgb,sharedLight,penalty),zeroB=photoError(cb,texture2D(a,pb).rgb,-sharedLight,penalty);"+
+        "float zeroFit=affinePhoto(baseA,baseB,sharedLight,penalty,gain,offset,affineTrust);"+
+        "float zeroA=affinePhoto(ca,texture2D(b,pa).rgb,sharedLight,penalty,gain,offset,affineTrust),zeroB=affinePhoto(cb,texture2D(a,pb).rgb,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
         "float evA=max(anchorEvidence(zeroA,ea,ga,photo(ea)),evidence(zeroFit,ea)),evB=max(anchorEvidence(zeroB,eb,gb,photo(eb)),evidence(zeroFit,eb));"+
         // Agreement between warped samples is evidence only when both geometries and fits support it.
         "float paired=evidence(zeroFit,pairErr)*min(min(ga,gb),min(photo(ea),photo(eb)));evA=max(evA,paired);evB=max(evB,paired);"+
@@ -277,7 +290,7 @@ final class AIFrameGen {
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
         "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
         "float reciprocal=min(consistent(df,dg),min(ga,gb))*min(photo(ea),photo(eb));"+
-        "float shadowTrust=smoothstep(.60,.90,reciprocal)*smoothstep(.15,.55,min(evA,evB));"+
+        "float shadowTrust=smoothstep(.60,.90,reciprocal)*smoothstep(.15,.55,min(evA,evB));shadowTrust=max(shadowTrust,affineTrust*smoothstep(.75,.95,reciprocal)*smoothstep(.25,.65,min(evA,evB)));"+
         "wa*=mix(shadow,1.,max(confA,shadowTrust));wb*=mix(shadow,1.,max(confB,shadowTrust));"+
         // Soft local visibility arbitration, not a hard full-screen A/B switch.
         "float disagree=smoothstep(.035,.18,pairErr);"+

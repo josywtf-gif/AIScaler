@@ -238,7 +238,7 @@ final class OriginalCadence {
     }
     // A delayed Choreographer timestamp may be more than one slot old.
     // Use the next future deadline for preparation only; never move playout.
-    static boolean allowOnDemand(boolean ready,long remaining,long slot){return ready&&slot>0&&remaining>=slot/4;}
+    static boolean allowOnDemand(boolean ready,long remaining,long slot){return ready&&slot>0&&remaining>=slot/2;}
     static boolean usefulPreparation(long a,long b,long target,long last,long slot,long maxPair){
         long gap=b-a;return slot>0&&gap>=slot*.70&&gap<=Math.min(maxPair,AIFrameGen.MAX_PAIR)&&b>Math.max(target,last)&&a<target+2*slot;
     }

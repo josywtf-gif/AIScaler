@@ -389,6 +389,15 @@ for first,second in ((lit_surface(0),lit_surface(12)),(lit_surface(12),lit_surfa
     expected=bytes(round((x+y)/2) for x,y in zip(first,second))
     assert err(output,expected)<1.5,"stationary illumination changed texture geometry"
 
+# Multiplicative exposure on a stationary textured surface must not invent RGB motion.
+gain_first=lit_surface(0)
+gain_second=bytes(round(v*.72) if i%4!=3 else v for i,v in enumerate(gain_first))
+gain_field=measured_flow(gain_first,gain_second)
+assert sum(abs(gain_field[i]-128) for i in range(len(gain_field)) if i%4<2)/(len(gain_field)/2)<3., "gain change produced false geometry"
+gain_mid=pipeline(gain_first,gain_second)
+gain_expected=bytes(round((x+y)/2) if i%4!=3 else 255 for i,(x,y) in enumerate(zip(gain_first,gain_second)))
+assert err(gain_mid,gain_expected)<2., "gain change altered stationary texture"
+assert gain_mid[0::4]==gain_mid[1::4]==gain_mid[2::4], "gain compensation corrupted RGB"
 # Sky, including the top and bottom rows. An additive exposure step
 # on a featureless surface must not invent a displacement along the ramp.
 for slope in (0,.25):
