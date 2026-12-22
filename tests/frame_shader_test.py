@@ -331,13 +331,13 @@ def scene(dx,object_dx):
         for x in range(44+object_dx,68+object_dx):
             v=190+40*((x-object_dx+y)%2);i=(y*w+x)*4;data[i:i+4]=bytes((v,70,30,255))
     return bytes(data)
-def pipeline(a,b):
+def pipeline(a,b,t=.5):
     global ta,tb
     ta,tb=texture(w,h,a),texture(w,h,b)
     la=draw(programs["LUMA"],lw,lh,{"image":ta},(1/w,1/h));lb=draw(programs["LUMA"],lw,lh,{"image":tb},(1/w,1/h))
     pyramid=programs["PYRAMID_FAST" if lw==4*pw and lh==4*ph else "PYRAMID"]
     pa=draw(pyramid,pw,ph,{"image":la},step);pb=draw(pyramid,pw,ph,{"image":lb},step)
-    return synth(flow(ta,tb,la,lb,pa,pb),flow(tb,ta,lb,la,pb,pa),.5,(fw,fh))
+    return synth(flow(ta,tb,la,lb,pa,pb),flow(tb,ta,lb,la,pb,pa),t,(fw,fh))
 for first,second,expected,label in [(image(0),image(5),image(2.5),"fractional camera"),(scene(0,0),scene(8,-6),scene(4,-3),"camera and moving object")]:
     result=pipeline(first,second);blended=bytes(round((x+y)/2) for x,y in zip(first,second));e=err(result,expected);ref=err(blended,expected)
     print(label,"MAE",e,"blend",ref)
@@ -443,6 +443,16 @@ def shadow_edge(x):
     return (bytes((32,32,32,255))*x+bytes((8,8,8,255))*(w-x))*h
 edge_mid=pipeline(shadow_edge(50),shadow_edge(58))
 assert err(edge_mid,shadow_edge(54))<.5,"moving shadow lost its warp"
+# Moving shadow at fractional display phases: no flash or color excursion.
+for shift in (0, 4, 8):
+    for t in (.25,.5,.75):
+        first,second=shadow_edge(44+shift),shadow_edge(52+shift)
+        sample=pipeline(first,second,t)
+        expected=shadow_edge(44+shift+round(8*t))
+        reference=bytes(round(x*(1-t)+y*t) for x,y in zip(first,second))
+        assert err(sample,expected)<err(reference,expected),"fractional moving shadow lost its warp"
+        assert min(sample[0::4])>=8 and max(sample[0::4])<=32,"shadow luminance excursion"
+        assert sample[0::4]==sample[1::4]==sample[2::4],"moving shadow RGB corruption"
 
 # Attribute a single contaminated source to its two neighboring pairs.
 clean=[image(x,.15) for x in (0,2,4)]
