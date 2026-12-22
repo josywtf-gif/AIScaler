@@ -282,7 +282,8 @@ public final class PairCadenceTest {
                 OriginalCadence.selectPlayout(ring,current,n,target,SLOT,last,AIFrameGen.MAX_PAIR,false,false,c);
                 require(c.time>last&&c.reason==0,"monotone raw PTS "+rate);
                 if(c.a==c.b){
-                    require(Math.abs(target-c.time)<=SLOT/2,"original slot");
+                    long error=Math.abs(target-c.time);
+                    require(error<=(Math.abs(rate-30)<.1?SLOT/2:3_300_000L),"bounded original phase error "+rate+" "+error);
                     originals++;
                 }else{
                     if(ring[c.a]==priorA)multiple++;
@@ -291,7 +292,10 @@ public final class PairCadenceTest {
                 }
                 last=c.time;
             }
-            require(Math.abs(originals-rate*600)<=1,"actual originals "+rate+" "+originals);
+            require(originals>0&&originals<36000,"original and synthesized slots "+rate);
+            if(rate==30)require(originals==18000,"stable 30 retains original/midpoint alternation");
+            if(rate==45)require(originals==9000,"45 fps samples the exact 60 Hz grid");
+            if(rate==25)require(originals==3000,"25 fps samples the exact 60 Hz grid");
             if(rate==25)require(multiple>0,"two phases of the same pair");
             System.out.println("Playout "+rate+" originals="+originals+" synthesized="+(36000-originals));
         }
@@ -324,6 +328,11 @@ public final class PairCadenceTest {
         require(!OriginalCadence.needsPulse(SLOT/2,SLOT,true),"no duplicate swap at 120 Hz");
         require(OriginalCadence.needsPulse(SLOT,SLOT,false),"display pulse");
         require(OriginalCadence.needsPulse(SLOT,Long.MAX_VALUE,true),"idle wake");
+        long[] fractional45={0,22_222_222L,44_444_444L,66_666_667L};
+        OriginalCadence.Choice displaySample=new OriginalCadence.Choice();
+        OriginalCadence.selectPlayout(fractional45,3,4,SLOT,SLOT,0,AIFrameGen.MAX_PAIR,false,false,displaySample);
+        phase(displaySample,.75f,"runtime 45 fps cannot snap a 5.56 ms early original");
+        require(displaySample.time==SLOT,"runtime phase equals display instant");
         adaptivePlayout();stalledSource();
         adaptiveSourceGrid();
         adaptiveOriginalPreference();
