@@ -1,10 +1,10 @@
 package com.josywtf.aiscaler;
 
-// One session-sized 600p or 720p capture and presentation, preserving display aspect ratio.
+// One session-sized 540p, 600p or 720p capture and presentation, preserving display aspect ratio.
 final class UpscaleGeometry {
     static final int SOURCE_RESOLUTION=720;
     static final String CAPTURE_KEY="captureResolution";
-    static int normalize(int resolution){return resolution==600?600:SOURCE_RESOLUTION;}
+    static int normalize(int resolution){return resolution==540||resolution==600?resolution:SOURCE_RESOLUTION;}
     static int[] outputSize(int width,int height){return outputSize(width,height,SOURCE_RESOLUTION);}
     static int[] outputSize(int width,int height,int resolution){
         int shortEdge=normalize(resolution);
@@ -12,7 +12,7 @@ final class UpscaleGeometry {
         // Respect the virtual-display service's existing 2560 long-edge limit.
         double scale=Math.min(shortEdge/(double)Math.min(width,height),2560.0/Math.max(width,height));
         int w=Math.max(1,(int)Math.round(width*scale)),h=Math.max(1,(int)Math.round(height*scale));
-        // Align the long edge to 16 pixels; preserve the selected 600/720 short edge.
+        // Align the long edge to 16 pixels; preserve the selected 540/600/720 short edge.
         if(w>h)w=alignLong(w,h);else if(h>w)h=alignLong(h,w);
         return new int[]{w,h};
     }

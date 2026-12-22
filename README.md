@@ -1,5 +1,7 @@
 # Project status
 
+Current (0.9.104): the side panel offers 540 / 600 / 720 capture resolution for the next game session, preserving device aspect ratio; default 720. Quality 1–5 uses the same bounded single-pass filter, with stronger levels 3–5. See CHANGELOG.md for the Motion fix and hardware validation requirements.
+
 - [Roadmap / Compatibility matrix](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
 

@@ -592,11 +592,12 @@ for phase in (.25,.4,.5,.75):
 output=program((path/"OUTPUT.frag").read_text())
 post=program((path/"POST.frag").read_text())
 ident=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
-def render(pixels,sw=18,sh=12,dw=27,dh=18,q=0,sat=1,grade=0,crop=ident,matrix=ident):
+quality_strengths=[float(v) for v in (path/"QUALITY_STRENGTHS.txt").read_text().splitlines()]
+def render(pixels,sw=18,sh=12,dw=27,dh=18,q=0,sat=1,grade=0,crop=ident,matrix=ident,strength=None):
     source=texture(sw,sh,pixels)
     return read(draw(output,dw,dh,{"image":source},(1/sw,1/sh),
         matrices={"uMatrix":matrix,"uCrop":crop},
-        floats={"uQuality":q*.2,"uSat":sat,"uPost":grade}),dw,dh)
+        floats={"uQuality":quality_strengths[q] if strength is None else strength,"uSat":sat,"uPost":grade}),dw,dh)
 color=bytes((74,128,180,255))*18*12
 grades=set()
 for preset in range(6):
@@ -627,6 +628,8 @@ for dw,dh in ((72,48),(108,72)):
     assert len(set(levels))==5,"all five levels distinct"
     distances=[sum(abs(a-b) for a,b in zip(neutral,level)) for level in levels]
     assert all(a<b for a,b in zip(distances,distances[1:])),"detail strength increases"
+    old_max=render(texels,72,48,dw,dh,strength=1.)
+    assert distances[-1]>sum(abs(a-b) for a,b in zip(neutral,old_max)),"maximum quality did not increase"
 # Exact 1:1 passthrough, independent color, crop and producer orientation.
 source=bytes(v for y in range(12) for x in range(18) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,255))
 assert render(source,dw=18,dh=12)==source,"native neutral passthrough"

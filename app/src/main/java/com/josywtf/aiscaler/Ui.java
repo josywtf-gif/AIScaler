@@ -117,14 +117,14 @@ final class Ui {
         observe(detail,p,()->detail.setVisibility(p.getBoolean("fpsHud",false)?View.VISIBLE:View.GONE),"fpsHud");
     }
     static void captureResolution(LinearLayout l){
-        options(l,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{600,720},new String[]{"600","720"});
+        options(l,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{540,600,720},new String[]{"540","600","720"});
         space(l,8);
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
     }
-    // Quality has one always-visible 0–5 slider. Saturation keeps its own switch.
+    // Quality has one always-visible 1–5 slider. Saturation keeps its own switch.
     private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
         Switch toggle=saturation?switchSetting(parent,title,enabled):null;

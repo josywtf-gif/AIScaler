@@ -89,7 +89,7 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/TaskTransfer.java tests/TaskTransferPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
-      - name: Test aspect-preserving 600p / 720p capture and session geometry
+      - name: Test aspect-preserving 540p / 600p / 720p capture and session geometry
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/UpscaleGeometry.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.UpscalePolicyTest
@@ -114,7 +114,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Исправлена передача подтверждения движения между несовпадающими траекториями SYNTH. Добавлен GLES-тест фактической функции передачи доказательства. Захват, качество и динамические 60 FPS не изменены. Проверка артефактов и плавности на Adreno/Turnip обязательна."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Исправлена передача подтверждения движения между несовпадающими траекториями SYNTH. Добавлен GLES-тест фактической функции передачи доказательства. Добавлено 540p рядом с 600p/720p, усилены уровни качества 3–5 без дополнительных GPU-проходов. Динамические 60 FPS не изменены. Проверка артефактов и плавности на Adreno/Turnip обязательна."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"
