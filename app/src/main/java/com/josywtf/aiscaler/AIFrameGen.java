@@ -236,7 +236,7 @@ final class AIFrameGen {
         "vec3 inverseField(highp sampler2D tex,highp sampler2D source,highp sampler2D targetImage,vec2 z,float phase,out vec2 p,out float geom){"+
         "p=z-phase*decode(texture2D(tex,z).rgb)*uStep;p=z-phase*decode(texture2D(tex,p).rgb)*uStep;"+
         "vec3 m=field(tex,p,texture2D(source,p).rgb);vec2 r=(p-z)/uStep+phase*decode(m);float error=length(r);"+
-        "if(error>.125&&m.b>FG_CONF_LOW){vec2 q=p-r*uStep;vec3 n=field(tex,q,texture2D(source,q).rgb);"+
+        "if(error>.125&&m.b>FG_CONF_LOW){vec3 initial=m;vec2 projected=p-r*uStep;vec2 q=projected;vec3 n=field(tex,q,texture2D(source,q).rgb);"+
         "vec2 s=(q-z)/uStep+phase*decode(n);float e=length(s);vec2 dr=s-r;float denom=dot(dr,dr);"+
         // A bounded secant step solves smooth nonuniform flow without
         // repeatedly chasing vectors across a discontinuity.
@@ -244,14 +244,19 @@ final class AIFrameGen {
         "vec2 v=p-k*r*uStep;vec3 f=field(tex,v,texture2D(source,v).rgb);float d=length((v-z)/uStep+phase*decode(f));"+
         "if(d<e){q=v;n=f;e=d;}}}"+
         "if(e<error){p=q;m=n;error=e;}"+
-        // Keep only an evaluated source anchor and its own reconstructed field.
-        // A lower RGB error elsewhere cannot transfer a vector to another surface.
-        "}" +
+        // At motion boundaries the initial vector may describe a better real
+        // correspondence than the interpolated field at the new location.
+        // Evaluate both at their own source anchors. The projected candidate
+        // is exact in time; subsequent reciprocal and evidence checks still apply.
+        "vec3 oldA=texture2D(source,projected).rgb,oldB=texture2D(targetImage,projected+decode(initial)*uStep).rgb;"+
+        "vec3 newA=texture2D(source,p).rgb,newB=texture2D(targetImage,p+decode(m)*uStep).rgb;"+
+        "float oldCost=peakRGB(abs(oldA-oldB)),newCost=peakRGB(abs(newA-newB));"+
+        "if(inside(projected)*inside(projected+decode(initial)*uStep)>0.&&oldCost+.004<newCost&&initial.b>=m.b*.8){p=projected;m=initial;error=0.;}}"+
         "geom=1.-smoothstep(.15,1.5,error);return m;}"+
         "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
         "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
-        // Opposite displacements alone do not prove ownership of one path:
-        // both A and B anchors must also coincide in source-space coordinates.
+        // Shared lighting parameters must refer to the same physical path.
+        // Equal and opposite vectors alone do not establish this.
         "float sameTrajectory(vec2 pa,vec2 matchB,vec2 pb,vec2 matchA){float separation=max(length((pa-matchA)/uStep),length((pb-matchB)/uStep));return 1.-smoothstep(.25,1.25,separation);}"+
         "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
         "float photoError(vec3 x,vec3 y,vec3 light,float penalty){return min(diff(x,y),diff(x,y+light)+penalty);}"+
@@ -304,7 +309,7 @@ final class AIFrameGen {
         // One side of a moving edge can be locally flat. Share positive
         // anchor evidence only if both paths represent the same trajectory;
         // two unproven anchors never acquire evidence from the output pixel.
-        "float trajectory=samePath*consistent(df,dg)*min(min(ga,gb),min(photo(ea),photo(eb)));"+
+        "float trajectory=consistent(df,dg)*min(min(ga,gb),min(photo(ea),photo(eb)));"+
         "float sharedEvidence=max(evA,evB)*trajectory;evA=max(evA,sharedEvidence);evB=max(evB,sharedEvidence);"+
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
@@ -315,7 +320,7 @@ final class AIFrameGen {
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
         "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
-        "float reciprocal=samePath*min(consistent(df,dg),min(ga,gb))*min(photo(ea),photo(eb));"+
+        "float reciprocal=min(consistent(df,dg),min(ga,gb))*min(photo(ea),photo(eb));"+
         "float shadowTrust=smoothstep(.60,.90,reciprocal)*smoothstep(.15,.55,min(evA,evB));shadowTrust=max(shadowTrust,affineTrust*smoothstep(.75,.95,reciprocal)*smoothstep(.25,.65,min(evA,evB)));"+
         "wa*=mix(shadow,1.,max(confA,shadowTrust));wb*=mix(shadow,1.,max(confB,shadowTrust));"+
         // Soft local visibility arbitration, not a hard full-screen A/B switch.

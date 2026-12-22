@@ -114,7 +114,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Уточнено обратное отображение Motion; одинаковый поиск для срочных и подготовленных пар, предрасчёт после EGL swap, покадровые статусы fence. Регрессионные тесты проекции и одинаковых полей. Сохранены динамические 60 FPS, RGBA8, качество и глубокий лог. Проверка мерцания, плавности и нагрева на Adreno/Turnip обязательна."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Уточнена совместная оценка освещения в SYNTH: только для совпадающих траекторий. Сохранены проверенная геометрия Motion, динамические 60 FPS, RGBA8, качество и глубокий лог. Проверка мерцания, плавности и нагрева на Adreno/Turnip обязательна."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"

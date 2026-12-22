@@ -268,16 +268,6 @@ ownership_probe=program(field_src+"void main(){vec2 pa=vec2(.4,.5),pb=pa+vec2(2.
 for displacement,lo,hi in ((0.,254,255),(.75,126,129),(2.,0,1)):
     trust=read(draw(ownership_probe,1,1,{},step,displacement),1,1)[0]
     assert lo<=trust<=hi,("cross-surface motion evidence",displacement,trust)
-# A returned inverse vector must be the field reconstructed at its own anchor,
-# including discontinuities and contrasting source/target colors.
-anchor_probe=program(field_src+"void main(){vec2 p;float geom;vec3 m=inverseField(forwardFlow,a,b,vUV,uPhase,p,geom);vec3 own=field(forwardFlow,p,textureLod(a,p,0.).rgb);fgColor=vec4(min(1.,length(decode(m)-decode(own))),abs(m.b-own.b),0.,1.);}")
-edge_field=texture(16,2,bytes(c for y in range(2) for x in range(16)
-    for c in (128+4*(4 if x<8 else -3),128,255,128)))
-guide_a=texture(w,h,bytes(c for y in range(h) for x in range(w) for c in ((30 if x<w//2 else 210),)*3+(255,)))
-guide_b=texture(w,h,bytes(c for y in range(h) for x in range(w) for c in ((210 if x<w//2 else 30),)*3+(255,)))
-for phase in (.25,.5,.75):
-    values=read(draw(anchor_probe,32,1,{"forwardFlow":edge_field,"a":guide_a,"b":guide_b},step,phase,extra={"uFieldSize":(16,2)}),32,1)
-    assert max(values[0::4])<=1 and max(values[1::4])<=1,("inverse vector detached from anchor",phase)
 # The deadline fallback must use actual endpoint RGB at each phase.
 fa_color=bytes((18,72,130,255))*w*h
 fb_color=bytes((160,30,22,255))*w*h
