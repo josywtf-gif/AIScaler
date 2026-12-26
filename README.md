@@ -1,5 +1,11 @@
 # Project status
 
+## LSFG stage 1 — unreleased work
+
+The preparation branch removes the custom GLES frame generator. Capture, direct presentation, the independent FPS limiter and SGSR1 remain. The generation toggle stores a preference only; no synthetic frames are presented until stage 2. In Settings, select your own Windows x64 Lossless.dll with the LSFG 3.1 DXBC resources. The app copies it privately, validates PE/resources, translates to SPIR-V and prewarms the 26 compute pipeline layouts. A mismatched driver/GPU, DLL digest, subgroup or damaged cache triggers rebuilding. Eden (GPLv3+) is the UI reference; the pinned lsfg-vk Android legacy core and translator are MIT (dependency notices are bundled). No DLL is distributed or executed. Build locally with `bash scripts/fetch-lsfg.sh` before Gradle.
+
+Cache format `AISCLFG2`: 8-byte magic, four LE32 words (vendor, device, driver, Vulkan API), 16-byte pipelineCacheUUID, four LE32 subgroup properties (size, stages, operations, quad), 64 ASCII DLL SHA-256 characters, LE32 CRCs of the 25 numbered SPIR-V resources in ascending ID order, one LE32 CRC of the driver payload, then raw Vulkan cache bytes. Stage 2 must pass only the raw payload to `vkCreatePipelineCache`, validate the same metadata and use identical pipeline layouts. This stage uses the Android Vulkan device selected by the legacy core, not necessarily the game's Turnip driver. Actual compilation with the user DLL requires an Android device; no claim of generated FPS or thermal improvement is made.
+
 Current (0.9.104): the side panel offers 540 / 600 / 720 capture resolution for the next game session, preserving device aspect ratio; default 720. Quality 1–5 uses the same bounded single-pass filter, with stronger levels 3–5. See CHANGELOG.md for the Motion fix and hardware validation requirements.
 
 - [Roadmap / Compatibility matrix](ROADMAP.md)

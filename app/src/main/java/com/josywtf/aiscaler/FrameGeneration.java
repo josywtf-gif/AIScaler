@@ -4,9 +4,9 @@ import android.content.SharedPreferences;
 final class FrameGeneration {
     static final String TARGET_KEY="frameTarget", MOTION_SCALE_KEY="frameMotionScale",
         LIMIT_ENABLED_KEY="fpsLimiterEnabled", LIMIT_KEY="fpsLimiter";
-    static int mode(SharedPreferences p){
-        return normalize(p.getInt("frameMode",0))==0?0:FrameTiming.target(p.getInt(TARGET_KEY,60));
-    }
+    // Stage 1 prepares the cache only; do not report or schedule generated frames.
+    static int mode(SharedPreferences p){return 0;}
+    static boolean configured(SharedPreferences p){return LosslessFile.ready(p)&&normalize(p.getInt("frameMode",0))!=0;}
     // Preserve the on/off state of the removed legacy modes.
     static int normalize(int v){return v==2||v==3||v==4||v>=45&&v<=120?60:0;}
     static boolean fixed(int mode){return mode>=45&&mode<=120;}

@@ -81,10 +81,10 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,TEXT,3);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,0xff747474,4),off=outlined(c,INNER,4);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key)||ImageQuality.QUALITY_ENABLED.equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.mode(p)>0:ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        boolean def="stretch".equals(key)||ImageQuality.QUALITY_ENABLED.equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.configured(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->fg?!LosslessFile.ready(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
         Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
         toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
-        observe(toggle,p,sync,key,ImageQuality.SATURATION_ENABLED,PostProcess.KEY);return toggle;
+        observe(toggle,p,sync,key,ImageQuality.SATURATION_ENABLED,PostProcess.KEY,LosslessFile.STATUS_KEY);return toggle;
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
@@ -111,16 +111,20 @@ final class Ui {
         observe(parent,p,sync,PostProcess.KEY);
     }
     static void generation(LinearLayout l){
-        switchSetting(l,"Генерация кадров","frameMode");
-        space(l,8);
-        slider(l,"Точность",FrameGeneration.MOTION_SCALE_KEY,100,25,100,"%");
-        l.addView(text(l.getContext(),"Точность работы генерации: чем меньше, тем быстрее и менее точно",12,MUTED));
+        Context c=l.getContext();SharedPreferences p=prefs(c);
+        switchSetting(l,"Генерация кадров (LSFG)","frameMode");
+        TextView state=text(c,"",12,MUTED);l.addView(state);
+        observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов. Игровой движок подключается на следующем этапе.":"Загрузите Lossless.dll в настройках приложения."),LosslessFile.STATUS_KEY);
         space(l,12);
-        slider(l,"Целевой FPS",FrameGeneration.TARGET_KEY,60,45,120," FPS");
-        space(l,8);
+        options(l,"Целевой FPS",FrameGeneration.TARGET_KEY,60,new int[]{45,60,90,120},new String[]{"45","60","90","120"});
+        space(l,8);slider(l,"Точное значение FPS",FrameGeneration.TARGET_KEY,60,45,120," FPS");
+        space(l,12);
+        options(l,"Точность генерации",FrameGeneration.MOTION_SCALE_KEY,100,new int[]{25,50,75,100},new String[]{"25%","50%","75%","100%"});
+        l.addView(text(c,"Точность работы генерации: чем меньше, тем быстрее и менее точно",12,MUTED));
+        space(l,12);
         switchSetting(l,"Ограничитель FPS",FrameGeneration.LIMIT_ENABLED_KEY);
         slider(l,"Лимит FPS",FrameGeneration.LIMIT_KEY,60,30,120," FPS");
-        l.addView(text(l.getContext(),"Ограничивает вывод AIScaler, а не FPS движка игры.",12,MUTED));
+        l.addView(text(c,"Ограничивает вывод AIScaler, а не FPS движка игры.",12,MUTED));
     }
     static void captureSettings(LinearLayout l){
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});

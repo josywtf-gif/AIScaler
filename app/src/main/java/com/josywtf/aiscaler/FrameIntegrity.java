@@ -7,6 +7,20 @@ import java.nio.*;
 /** Asynchronous center fingerprints and GPU reductions over the full texture. */
 final class FrameIntegrity {
     private static final int W=FrameStrip.W,H=FrameStrip.H,BYTES=W*H*4,STAGES=13;
+    static final String TILE_TRACE="#version 300 es\nprecision highp float;precision highp int;"+
+        "uniform highp sampler2D image,a,b;uniform mat4 uMatrix;uniform float kind,ratio;out vec4 result;"+
+        "float lum(vec3 c){return dot(c,vec3(.25,.5,.25));}"+
+        "void main(){ivec2 n=textureSize(image,0),tile=ivec2(gl_FragCoord.xy),grid=ivec2(64,8);"+
+        "ivec2 lo=tile*n/grid,hi=(tile+1)*n/grid;vec4 peak=vec4(0.);"+
+        "for(int j=lo.y;j<hi.y;j++)for(int i=lo.x;i<hi.x;i++){ivec2 p=ivec2(i,j);"+
+        "vec3 c=texelFetch(image,p,0).rgb,x=texelFetch(image,min(p+ivec2(1,0),n-1),0).rgb,y=texelFetch(image,min(p+ivec2(0,1),n-1),0).rgb;"+
+        "vec2 uv=(vec2(p)+.5)/vec2(n);if(kind>1.5){vec2 d=c.rg-128./255.;"+
+        "vec2 prev=textureLod(a,uv,0.).rg-128./255.;float drift=ratio>0.?length(d+prev*ratio):0.;"+
+        "peak=max(peak,vec4(max(length(c.rg-x.rg),length(c.rg-y.rg)),drift,1.-c.b,length(d)));}else{"+
+        "vec3 left=textureLod(a,(uMatrix*vec4(uv,0.,1.)).xy,0.).rgb,right=textureLod(b,uv,0.).rgb;"+
+        "float low=min(lum(left),lum(right)),high=max(lum(left),lum(right)),l=lum(c);"+
+        "vec3 delta=abs(c-left);float err=kind<.5?max(delta.r,max(delta.g,delta.b)):max(0.,l-high);"+
+        "peak=max(peak,vec4(low-l,max(abs(l-lum(x)),abs(l-lum(y))),err,1.-l));}}result=peak;}";
     private static final String V="attribute vec2 aPos;varying vec2 uv;void main(){gl_Position=vec4(aPos,0.,1.);uv=aPos*.5+.5;}";
     private static final String F="precision highp float;varying vec2 uv;uniform highp sampler2D image;uniform mat4 transform;void main(){gl_FragColor=vec4(texture2D(image,(transform*vec4(uv,0.,1.)).xy).rgb,1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -49,7 +63,7 @@ final class FrameIntegrity {
         }catch(RuntimeException|LinkageError e){fail();}
     }
     private void init(){
-        tiles=GameRenderer.link("#version 300 es\nin vec2 aPos;void main(){gl_Position=vec4(aPos,0.,1.);}",AIFrameGen.TILE_TRACE);
+        tiles=GameRenderer.link("#version 300 es\nin vec2 aPos;void main(){gl_Position=vec4(aPos,0.,1.);}",TILE_TRACE);
         tilePos=GLES20.glGetAttribLocation(tiles,"aPos");
         program=GameRenderer.link(V,F);pos=GLES20.glGetAttribLocation(program,"aPos");sampler=GLES20.glGetUniformLocation(program,"image");transform=GLES20.glGetUniformLocation(program,"transform");
         GLES20.glGenTextures(1,tex,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex[0]);
