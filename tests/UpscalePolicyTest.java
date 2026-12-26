@@ -57,6 +57,14 @@ public final class UpscalePolicyTest {
         if(ContentCropPolicy.singleBottomInset(new int[]{-1,0,92,0},h))throw new AssertionError("ambiguous side");
         if(ContentCropPolicy.singleBottomInset(new int[]{0,0,92,20},h))throw new AssertionError("ambiguous top");
         if(ContentCropPolicy.edge(java.nio.ByteBuffer.allocate(w*h),w,h,false,false)!=-1)throw new AssertionError("black frame");
+        // Fullscreen stretch crops only the side margins around the central 16:9 area.
+        for(int[] geometry:new int[][]{{1600,720},{1568,720},{1328,600},{1200,540},{2560,640}}){
+            float inset=UpscaleGeometry.stretchInset(geometry[0],geometry[1]);
+            if(!(inset>0&&inset<.5f)||Math.abs(geometry[0]*(1f-2f*inset)-geometry[1]*16f/9f)>.01f)throw new AssertionError("centered 16:9");
+        }
+        for(int[] geometry:new int[][]{{1280,720},{960,540},{720,1600},{1000,1000},{0,720},{1600,0},{1024,768}})
+            if(UpscaleGeometry.stretchInset(geometry[0],geometry[1])!=0f)throw new AssertionError("no horizontal crop");
+        if(Math.abs(UpscaleGeometry.stretchInset(1600,720)-.1f)>1e-6f)throw new AssertionError("touch and UV inset");
         System.out.println("540p / 600p / 720p capture, output geometry and inset regressions passed");
     }
 }

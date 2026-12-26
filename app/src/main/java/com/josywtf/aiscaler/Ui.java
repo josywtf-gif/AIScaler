@@ -76,7 +76,7 @@ final class Ui {
         for(int j=0;j<2;j++){layers.setLayerHeight(j,dp(c,6));layers.setLayerGravity(j,Gravity.FILL_HORIZONTAL|Gravity.CENTER_VERTICAL);}
         bar.setProgressDrawable(layers);GradientDrawable thumb=bg(c,CARD,3);thumb.setSize(dp(c,20),dp(c,20));thumb.setStroke(dp(c,2),ACCENT);bar.setThumb(thumb);bar.setThumbOffset(dp(c,10));bar.setSplitTrack(false);
     }
-    static void stretch(LinearLayout l){switchSetting(l,"Растянуть на весь экран","stretch");}
+    static void stretch(LinearLayout l){switchSetting(l,"На весь экран","stretch");}
     static Switch switchSetting(LinearLayout l,String label,String key){
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,TEXT,3);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
@@ -114,11 +114,12 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);
         switchSetting(l,"Генерация кадров (LSFG)","frameMode");
         TextView state=text(c,"",12,MUTED);l.addView(state);
-        observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов. LSFG работает при наличии ресурса GPU.":"Загрузите Lossless.dll в настройках приложения."),LosslessFile.STATUS_KEY);
+        observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов":"Добавьте Lossless.dll"),LosslessFile.STATUS_KEY);
         space(l,12);
         options(l,"Точность генерации",FrameGeneration.MOTION_SCALE_KEY,FrameGeneration.DEFAULT_MOTION_SCALE,new int[]{25,50,75,100},new String[]{"25%","50%","75%","100%"});
-        l.addView(text(c,"Точность работы генерации: чем меньше, тем быстрее и менее точно. 75% — рекомендуемый режим; применяется при следующем запуске игры.",12,MUTED));
-        l.addView(text(c,"Цель — 60 FPS, если экран поддерживает эту частоту. LSFG адаптирует число промежуточных кадров к частоте игры.",12,MUTED));
+        l.addView(text(c,"75% — рекомендуется",12,MUTED));
+        l.addView(text(c,"После перезапуска игры",12,MUTED));
+        l.addView(text(c,"До 60 FPS",12,MUTED));
     }
     static void captureSettings(LinearLayout l){
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});
