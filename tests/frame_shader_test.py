@@ -244,4 +244,11 @@ assert not cut(dark,dark),"static image must not be a cut"
 assert not cut(dark,mild),"small exposure change is not a cut"
 assert cut(dark,bright),"hard cut"
 assert cut(dark,hud),"abrupt isolated center/HUD risk"
+# Alternating high-contrast strips model a large distributed image displacement.
+fast_pan=bytearray(dark)
+for y in range(sh):
+    for x in range(sw):
+        if (x//8)%2==0:
+            fast_pan[(y*sw+x)*4:(y*sw+x)*4+4]=bytes((235,235,235,255))
+assert cut(dark,fast_pan),"large distributed change must not expose speculative interpolation"
 print("LSFG scene discontinuity and center risk guards passed")
