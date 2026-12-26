@@ -6,6 +6,10 @@ public final class FrameTimingTest {
         check(FrameTiming.cap(120,90,60)==60&&FrameTiming.cap(45,120,0)==45&&FrameTiming.cap(0,120,50)==50,"combined cap");
         check(FrameTiming.cap(120,60,0)==60&&FrameTiming.cap(0,90,0)==90,"display cap");
         check(FrameTiming.dimension(321,100)==321&&FrameTiming.dimension(320,25)==80&&FrameTiming.dimension(321,50)==161&&FrameTiming.dimension(1,25)==1,"motion resolution");
+        check(FrameTiming.adaptiveTarget(45)==60&&FrameTiming.adaptiveTarget(75)==90&&FrameTiming.adaptiveTarget(105)==120&&FrameTiming.adaptiveTarget(120)==120,"discrete adaptive targets");
+        check(FrameTiming.flowDivisor(1168,540,100)==2f&&FrameTiming.flowDivisor(1168,540,50)==4f&&FrameTiming.flowDivisor(1168,540,25)==8f,"half flow extent");
+        for(int w:new int[]{256,320,480,540,600,720,1080})for(int scale:new int[]{25,50,75,100})
+            check(((int)(w/FrameTiming.flowDivisor(w,w,scale))>>6)>=1,"all seven mip levels exist");
         long start=1_000_000_000L,p=FrameTiming.period(60);
         check(FrameTiming.nextDeadline(0,start+1_000_000L,start,60)==start+p,"vsync anchor");
         check(FrameTiming.nextDeadline(start,start+3*p+5,0,60)==start+4*p,"skip missed deadlines");

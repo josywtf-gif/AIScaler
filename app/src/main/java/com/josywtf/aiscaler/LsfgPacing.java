@@ -1,9 +1,5 @@
 package com.josywtf.aiscaler;
 
-import java.util.Queue;
-import java.util.function.Consumer;
-import java.util.function.ToLongFunction;
-
 /** Source-time output credit; bounded work and hysteresis, independent of display stalls. */
 final class LsfgPacing {
     private double credit;
@@ -39,9 +35,9 @@ final class LsfgPacing {
         if(!fresh)return nativeRate;
         double ratio=sourcePeriod*fps/1_000_000_000.;
         if(nativeRate){
-            if(ratio>1.17){if(++slowSamples>=3){nativeRate=false;slowSamples=0;fastSamples=0;}}
+            if(ratio>1.04){if(++slowSamples>=3){nativeRate=false;slowSamples=0;fastSamples=0;}}
             else slowSamples=0;
-        }else if(ratio<1.055){if(++fastSamples>=8){nativeRate=true;fastSamples=0;slowSamples=0;}}
+        }else if(ratio<1.015){if(++fastSamples>=8){nativeRate=true;fastSamples=0;slowSamples=0;}}
         else fastSamples=0;
         return nativeRate;
     }
@@ -65,23 +61,18 @@ final class LsfgPacing {
         // Native resource uniforms: midpoint, thirds (mask 5), or quarters (mask 7).
         return a+(b-a)*(mask==5?(pass==0?1:2):pass+1)/(mask==5?3:4);
     }
-    static long playoutDelay(double sourcePeriod,int fps){
+    static final int SKIP=-3,WAIT=-2,ORIGINAL=-1;
+    // One batch, one phase per display tick. No delayed PTS queue or catch-up burst.
+    static int nextPhase(int expected,int remaining,boolean ready,boolean ordered,
+                         long elapsed,int fps,double sourcePeriod,boolean newer){
+        if(!ordered||expected==0||remaining==0)return ORIGINAL;
         long tick=FrameTiming.period(fps);
-        // Budget capture age, pair execution, phase lead and the next refresh.
-        return Math.max(tick*3,Math.min(120_000_000L,2*(long)sourcePeriod+2*tick));
-    }
-    static long playoutDeadline(long now,long delay,int fps){
-        return now-delay+FrameTiming.period(fps)/2;
-    }
-    static long catchupDeadline(long now,long delay,int fps){return now-delay-2*FrameTiming.period(fps);}
-    static <T> T pollReady(Queue<T> ordered,long due,long hardDue,ToLongFunction<T> pts,Consumer<T> discard){
-        T head=ordered.peek();
-        if(head==null||pts.applyAsLong(head)>due)return null;
-        T next=ordered.remove();
-        while(pts.applyAsLong(next)<hardDue&&!ordered.isEmpty()&&pts.applyAsLong(ordered.peek())<=due){
-            discard.accept(next);next=ordered.remove();
-        }
-        return next;
+        // A real display stall may make even a completed batch obsolete.
+        if(newer&&elapsed>Math.max(sourcePeriod+tick,(Integer.bitCount(expected)+1L)*tick))return ORIGINAL;
+        if(ready)return Integer.numberOfTrailingZeros(remaining);
+        if(elapsed<tick*3/4)return WAIT;
+        // Never block or publish B before a later surviving phase.
+        return Integer.bitCount(remaining)>1?SKIP:ORIGINAL;
     }
     void readyPhase(){readyPhases++;}
     void queueDepth(int in,int out,long delay){inputMax=Math.max(inputMax,in);outputMax=Math.max(outputMax,out);delayMax=Math.max(delayMax,delay);}

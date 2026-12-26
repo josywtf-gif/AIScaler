@@ -27,8 +27,9 @@ public final class GamePlayerActivity extends Activity {
         if(a==null||a.closed||!a.opened||a.root==null||a.root.getWidth()<=0||a.root.getHeight()<=0)return null;
         return new int[]{a.sourceWidth,a.sourceHeight,a.outputWidth,a.outputHeight,a.resizing?1:0,a.directOutput?1:0,a.verifiedWidth,a.verifiedHeight,a.verified?1:0};
     }
+    private float requestedSurfaceRate;
     private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps,generatedFps;private boolean seenFrame;
-    private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||(FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0&&FrameGeneration.limiter(Ui.prefs(GamePlayerActivity.this))==0))return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
+    private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
     private int outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="",gpuMetrics="";private long ramUsed=-1,ramTotal=-1;private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
     private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
     private final Runnable backgroundExit=()->{if(stopped&&!closed&&!exiting)requestExit();};
@@ -90,7 +91,11 @@ public final class GamePlayerActivity extends Activity {
             public void generationError(String msg){runOnUiThread(()->{if(closed||exiting||active!=GamePlayerActivity.this)return;SessionErrors.record(GamePlayerActivity.this,msg);Ui.prefs(GamePlayerActivity.this).edit().putInt("frameMode",0).apply();Toast.makeText(GamePlayerActivity.this,"Генерация отключена: "+msg,Toast.LENGTH_LONG).show();});}
             public void error(String msg){runOnUiThread(()->showError(msg));}
         });
-        gl.setRenderer(renderer);renderer.windowSize(initialW,initialH);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);gl.getHolder().setFixedSize(outputWidth,outputHeight);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));gl.setOnTouchListener((v,e)->touch(e));
+        gl.setRenderer(renderer);gl.getHolder().addCallback(new SurfaceHolder.Callback(){
+            public void surfaceCreated(SurfaceHolder h){applySurfaceRate();}
+            public void surfaceChanged(SurfaceHolder h,int format,int w,int height){applySurfaceRate();}
+            public void surfaceDestroyed(SurfaceHolder h){}
+        });renderer.windowSize(initialW,initialH);gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);gl.getHolder().setFixedSize(outputWidth,outputHeight);root.addView(gl,new FrameLayout.LayoutParams(-1,-1));gl.setOnTouchListener((v,e)->touch(e));
         }
         updateSessionLog();
         root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
@@ -175,23 +180,33 @@ public final class GamePlayerActivity extends Activity {
     private void updateDisplayCap(){if(renderer!=null)renderer.displayCap(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));}
     private void updatePulse(){
         Choreographer.getInstance().removeFrameCallback(pulse);
-        int mode=directOutput?0:FrameGeneration.mode(Ui.prefs(this));
-        int limiter=directOutput?0:FrameGeneration.limiter(Ui.prefs(this));
-        int desired=mode>0?(limiter>0?Math.min(mode,limiter):mode):limiter;
-        float requested=0;
+        int desired=directOutput?0:FrameGeneration.mode(Ui.prefs(this));
+        float requested=0;int modeId=0;
         if(desired>0){
             Display screen=getWindowManager().getDefaultDisplay();Display.Mode current=screen.getMode();
-            float highest=screen.getRefreshRate(),best=Float.POSITIVE_INFINITY;
+            Display.Mode highest=current,best=null;
             for(Display.Mode supported:screen.getSupportedModes()){
                 if(supported.getPhysicalWidth()!=current.getPhysicalWidth()||supported.getPhysicalHeight()!=current.getPhysicalHeight())continue;
-                float rate=supported.getRefreshRate();highest=Math.max(highest,rate);
-                if(rate>=desired-.5f)best=Math.min(best,rate);
+                float rate=supported.getRefreshRate();
+                if(rate>highest.getRefreshRate())highest=supported;
+                if(rate>=desired-.5f&&(best==null||rate<best.getRefreshRate()))best=supported;
             }
-            requested=Float.isInfinite(best)?highest:best;
+            Display.Mode chosen=best==null?highest:best;
+            requested=chosen.getRefreshRate();modeId=chosen.getModeId();
         }
-        WindowManager.LayoutParams lp=getWindow().getAttributes();lp.preferredRefreshRate=requested;getWindow().setAttributes(lp);
+        WindowManager.LayoutParams lp=getWindow().getAttributes();
+        lp.preferredRefreshRate=requested;lp.preferredDisplayModeId=modeId;getWindow().setAttributes(lp);
+        requestedSurfaceRate=desired>0?Math.min(desired,requested):0;
+        applySurfaceRate();
         updateDisplayCap();
         if(resumed&&!closed&&!failed&&!exiting&&desired>0)Choreographer.getInstance().postFrameCallback(pulse);
+    }
+    private void applySurfaceRate(){
+        if(Build.VERSION.SDK_INT<30||gl==null)return;
+        Surface s=gl.getHolder().getSurface();
+        if(s==null||!s.isValid())return;
+        try{s.setFrameRate(requestedSurfaceRate,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}
+        catch(RuntimeException e){if(sessionLog!=null)sessionLog.event("surface_frame_rate_rejected="+e);}
     }
     private void immersive(){
         if(closed||isFinishing()||isDestroyed())return;
@@ -324,7 +339,7 @@ public final class GamePlayerActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(opened&&inputReady&&remote!=null&&(e.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK){try{remote.touch(e);return true;}catch(Exception ignored){}}return super.dispatchGenericMotionEvent(e);}
     private void showError(String message){if(closed||exiting||hud==null)return;SessionErrors.record(this,message);failed=true;hud.setText("Игровой режим: "+message);updateHud();Choreographer.getInstance().removeFrameCallback(pulse);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
     @Override protected void onResume(){super.onResume();resumed=true;stopped=false;main.removeCallbacks(backgroundExit);if(gl!=null){gl.onResume();gl.queueEvent(renderer::resumeGeneration);}immersive();updatePulse();scheduleStart();scheduleGeometry();}
-    @Override protected void onPause(){resumed=false;Choreographer.getInstance().removeFrameCallback(pulse);cancelTouch();main.removeCallbacks(startWhenStable);if(gl!=null){gl.queueEvent(renderer::pauseGeneration);gl.onPause();}super.onPause();}
+    @Override protected void onPause(){resumed=false;requestedSurfaceRate=0;applySurfaceRate();Choreographer.getInstance().removeFrameCallback(pulse);cancelTouch();main.removeCallbacks(startWhenStable);if(gl!=null){gl.queueEvent(renderer::pauseGeneration);gl.onPause();}super.onPause();}
     @Override public void onBackPressed(){if(!closed&&!exiting&&!OverlayService.playerBack())requestExit();}
     private void requestExit(){
         if(closed||exiting)return;exiting=true;if(gl!=null&&renderer!=null)gl.queueEvent(renderer::pauseGeneration);Choreographer.getInstance().removeFrameCallback(pulse);updateHud();cancelTouch();inputReady=false;main.removeCallbacks(timeout);if(hud!=null)hud.setText("Закрытие игры…");

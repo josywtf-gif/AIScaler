@@ -11,12 +11,11 @@ final class ImageQuality {
     static int effectiveQuality(SharedPreferences p){return p.getBoolean(QUALITY_ENABLED,true)?qualityLevel(p):0;}
     /** Immutable settings transaction, published to the GL thread by the activity. */
     static final class Settings {
-        final int mode,quality,grade,saturation,motionScale,limiter;final boolean stretch;
+        final int mode,quality,grade,saturation,motionScale;final boolean stretch;
         Settings(SharedPreferences p){
             java.util.Map<String,?> values=p.getAll();
             mode=FrameGeneration.mode(p);
             motionScale=FrameTiming.scale(integer(values,FrameGeneration.MOTION_SCALE_KEY,100));
-            limiter=Boolean.TRUE.equals(values.get(FrameGeneration.LIMIT_ENABLED_KEY))?FrameTiming.limiter(integer(values,FrameGeneration.LIMIT_KEY,60)):0;
             quality=Boolean.FALSE.equals(values.get(QUALITY_ENABLED))?0:clamp(integer(values,"qualityLevel",MIN),MIN,MAX);
             grade=PostProcess.normalize(integer(values,PostProcess.KEY,0));
             int sat=integer(values,"sat",105);

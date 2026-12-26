@@ -17,6 +17,10 @@ public final class LsfgPacingTest {
         for(int i=0;i<2;i++)require(p.rateBypass(1_000_000_000./45,60,true),"exit hysteresis");
         require(!p.rateBypass(1_000_000_000./45,60,true),"leave native-rate bypass");
         require(!p.rateBypass(1_000_000_000./60,90,false),"target change clears bypass");
+        LsfgPacing near=new LsfgPacing();
+        for(int i=0;i<8;i++)near.rateBypass(1_000_000_000./60,60,true);
+        for(int i=0;i<2;i++)require(near.rateBypass(1_000_000_000./55,60,true),"near-rate exit hysteresis");
+        require(!near.rateBypass(1_000_000_000./55,60,true),"55 FPS is not the 60 FPS target");
         long now=1_000_000_000L;
         require(p.accuracy(100)==100,"requested accuracy");
         for(int i=0;i<4;i++)p.feedback(30_000_000L,60,2,33_333_333.,now,false);
@@ -49,28 +53,24 @@ public final class LsfgPacingTest {
         require(LsfgPacing.phaseStamp(a,b,2,1)==a+18_000_000L,"midpoint timestamp");
         require(LsfgPacing.phaseStamp(a,b,5,0)==a+12_000_000L&&LsfgPacing.phaseStamp(a,b,5,2)==a+24_000_000L,"thirds timestamps");
         require(LsfgPacing.phaseStamp(a,b,7,0)<LsfgPacing.phaseStamp(a,b,7,1)&&LsfgPacing.phaseStamp(a,b,7,1)<LsfgPacing.phaseStamp(a,b,7,2),"quarter phase ordering");
-        require(LsfgPacing.playoutDelay(33_333_333.,60)==99_999_998L,"capture plus pair processing and phase lead budget");
-        require(LsfgPacing.playoutDeadline(a+50_000_000L,50_000_000L,60)==a+FrameTiming.period(60)/2,"bounded playout deadline");
-        // Regression: B is queued before the late midpoint. Both must survive.
-        java.util.PriorityQueue<Long> q=new java.util.PriorityQueue<>();
-        java.util.ArrayList<Long> lost=new java.util.ArrayList<>();
-        long tick=FrameTiming.period(60),delay=6*tick;
-        q.add(a+2*tick);q.add(a+tick);
-        require(LsfgPacing.pollReady(q,a+2*tick,a-2*tick,x->x,lost::add)==a+tick,"do not replace due midpoint with B");
-        require(LsfgPacing.pollReady(q,a+2*tick,a-2*tick,x->x,lost::add)==a+2*tick&&lost.isEmpty(),"B follows midpoint");
-        // Simulate 30 -> 60 with each phase arriving three ticks after B.
-        for(int i=0;i<240;i++){
-            long time=a+i*tick;
-            if(i%2==0)q.add(time);
-            if(i>=5&&i%2==1)q.add(time-4*tick);
-            Long next=LsfgPacing.pollReady(q,LsfgPacing.playoutDeadline(time,delay,60),LsfgPacing.catchupDeadline(time,delay,60),x->x,lost::add);
-            if(i>=6)require(next!=null&&next==time-delay,"steady 30 -> 60 with late Vulkan completion, tick "+i);
-        }
-        require(lost.isEmpty(),"no phase drops during steady playout");
-        q.clear();q.add(a);q.add(a+tick);q.add(a+2*tick);
-        require(LsfgPacing.pollReady(q,a+2*tick,a+2*tick,x->x,lost::add)==a+2*tick&&lost.size()==2,"hard catchup bounds genuine overload");
-        q.clear();q.add(a);
-        require(LsfgPacing.pollReady(q,a-1,a-2*tick,x->x,lost::add)==null&&q.size()==1,"future original is retained");
+        long tick=FrameTiming.period(60);
+        require(LsfgPacing.nextPhase(2,2,false,true,0,60,2*tick,false)==LsfgPacing.WAIT,"new pair may run asynchronously");
+        require(LsfgPacing.nextPhase(2,2,false,true,tick,60,2*tick,false)==LsfgPacing.ORIGINAL,"missed slot shows B without waiting");
+        require(LsfgPacing.nextPhase(2,2,true,true,tick,60,2*tick,false)==1,"ready midpoint");
+        require(LsfgPacing.nextPhase(2,2,true,false,tick,60,2*tick,false)==LsfgPacing.ORIGINAL,"no phase after original B or history mismatch");
+        require(LsfgPacing.nextPhase(5,5,false,true,tick,90,3*tick,false)==LsfgPacing.SKIP,"missed first third does not discard the second");
+        require(LsfgPacing.nextPhase(5,4,true,true,2*tick,90,3*tick,false)==2,"surviving third uses native phase 2");
+        require(LsfgPacing.nextPhase(7,7,false,true,tick,120,4*tick,false)==LsfgPacing.SKIP,"missed first quarter retains later phases");
+        require(LsfgPacing.nextPhase(7,6,false,true,2*tick,120,4*tick,false)==LsfgPacing.SKIP,"missed second quarter retains third");
+        require(LsfgPacing.nextPhase(7,4,true,true,3*tick,120,4*tick,false)==2,"surviving last quarter");
+        require(LsfgPacing.nextPhase(7,4,false,true,3*tick,120,4*tick,false)==LsfgPacing.ORIGINAL,"no more phases, show B");
+        require(LsfgPacing.nextPhase(5,5,true,true,tick,60,2.4*tick,false)==0,"first third");
+        require(LsfgPacing.nextPhase(5,4,true,true,2*tick,60,2.4*tick,false)==2,"second third");
+        require(LsfgPacing.nextPhase(7,7,true,true,tick,120,4*tick,false)==0,"first quarter");
+        require(LsfgPacing.nextPhase(7,6,true,true,2*tick,120,4*tick,false)==1,"second quarter");
+        require(LsfgPacing.nextPhase(7,4,true,true,3*tick,120,4*tick,false)==2,"third quarter");
+        require(LsfgPacing.nextPhase(2,2,true,true,8*tick,60,2*tick,true)==LsfgPacing.ORIGINAL,"stale phase is dropped after a real stall");
+        require(LsfgPacing.nextPhase(0,0,false,true,0,60,2*tick,false)==LsfgPacing.ORIGINAL,"history-only work never delays original");
         p.submitted(2);p.completed(20_000_000L,3_000_000L,17_000_000L);p.presented();
         String stats=p.takeStats();
         require(stats.contains("lsfg_phases=1")&&stats.contains("lsfg_fence_max_us=3000")&&stats.contains("lsfg_vk_wall_max_us=17000"),"separate timing");

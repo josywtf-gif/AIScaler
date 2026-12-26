@@ -269,10 +269,10 @@ struct Session {
         }
         glBindFramebuffer(GL_FRAMEBUFFER,0);
     }
-    void init(const std::string& dir,const std::string& digest,int scale){
+    void init(const std::string& dir,const std::string& digest,float flowDivisor){
         std::lock_guard<std::mutex> lock(prepareMutex);
         if(coreActive)throw std::runtime_error("Another LSFG context is active");
-        if(digest.size()!=64||scale<25||scale>100)throw std::runtime_error("Invalid LSFG cache configuration");
+        if(digest.size()!=64||!(flowDivisor>=1.f&&flowDivisor<=float(std::min(width,height))/64.f))throw std::runtime_error("Invalid LSFG cache configuration");
         auto stored=read(dir+"/pipeline.cache",64*1024*1024);
         constexpr size_t headerSize=120, count=25, offset=headerSize+4*(count+1);
         if(stored.size()<offset+32)throw std::runtime_error("Incomplete LSFG cache; import Lossless.dll again");
@@ -287,8 +287,8 @@ struct Session {
         for(const auto& [name,id]:ids)shaders.emplace(name,converted.at(id));
         if(volkInitialize()!=VK_SUCCESS||!vkCreateInstance)throw std::runtime_error("Vulkan loader unavailable");
         coreActive=true;ownsCore=true;
-        // Legacy core expects a divisor (not the fractional UI scale).
-        LSFG_3_1::initialize(0x1463ABAC,false,100.f/float(scale),extra,[this](const std::string& name){
+        // Preserve all seven nonzero mip levels; full-resolution AHB output is unchanged.
+        LSFG_3_1::initialize(0x1463ABAC,false,flowDivisor,extra,[this](const std::string& name){
             auto it=shaders.find(name);if(it==shaders.end())throw std::runtime_error("Missing shader "+name);return it->second;
         });
         VkPhysicalDeviceSubgroupProperties subgroup{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
@@ -340,8 +340,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_josywtf_aiscaler_LsfgNative_create(J
     try{p->allocate(w,h);return reinterpret_cast<jlong>(p.release());}
     catch(const std::exception& x){p->releaseGl();fail(e,x.what());return 0;}catch(...){p->releaseGl();fail(e,"LSFG allocation failed");return 0;}
 }
-extern "C" JNIEXPORT void JNICALL Java_com_josywtf_aiscaler_LsfgNative_init(JNIEnv* e,jclass,jlong p,jstring dir,jstring digest,jint scale){
-    try{session(p)->init(str(e,dir),str(e,digest),scale);}catch(const std::exception& x){fail(e,x.what());}catch(...){fail(e,"LSFG initialization failed");}
+extern "C" JNIEXPORT void JNICALL Java_com_josywtf_aiscaler_LsfgNative_init(JNIEnv* e,jclass,jlong p,jstring dir,jstring digest,jfloat flowDivisor){
+    try{session(p)->init(str(e,dir),str(e,digest),flowDivisor);}catch(const std::exception& x){fail(e,x.what());}catch(...){fail(e,"LSFG initialization failed");}
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_josywtf_aiscaler_LsfgNative_fence(JNIEnv* e,jclass,jlong p){
     try{return reinterpret_cast<jlong>(session(p)->fence());}catch(const std::exception& x){fail(e,x.what());return 0;}

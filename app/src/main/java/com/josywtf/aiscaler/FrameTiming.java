@@ -4,6 +4,12 @@ package com.josywtf.aiscaler;
 final class FrameTiming {
     private static final long SECOND=1_000_000_000L;
     static int target(int value){return Math.max(45,Math.min(120,value));}
+    // Migrate old free-form targets to the nearest supported adaptive target.
+    static int adaptiveTarget(int value){return value<75?60:value<105?90:120;}
+    // LSFG 3.1 has seven mip levels (0..6); the smallest must never be zero.
+    static float flowDivisor(int width,int height,int percent){
+        return Math.min(200f/scale(percent),Math.min(width,height)/64f);
+    }
     static int limiter(int value){return Math.max(30,Math.min(120,value));}
     static int scale(int value){return Math.max(25,Math.min(100,value));}
     static int dimension(int nativeSize,int percent){return Math.max(1,Math.round(nativeSize*Math.max(20,Math.min(100,percent))/100f));}

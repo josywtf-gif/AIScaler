@@ -17,6 +17,10 @@ public final class AIScalerApp extends Application {
         if(PostProcess.normalize(prefs.getInt(PostProcess.KEY,0))!=0)prefs.edit().putBoolean(ImageQuality.SATURATION_ENABLED,false).apply();
         int oldMode=prefs.getInt("frameMode",0),mode=FrameGeneration.normalize(oldMode);
         if(oldMode!=mode)prefs.edit().putInt("frameMode",mode).apply();
+        int target=prefs.getInt(FrameGeneration.TARGET_KEY,60);
+        if(target!=FrameTiming.adaptiveTarget(target)||prefs.contains(FrameGeneration.LIMIT_KEY)||prefs.contains(FrameGeneration.LIMIT_ENABLED_KEY))
+            prefs.edit().putInt(FrameGeneration.TARGET_KEY,FrameTiming.adaptiveTarget(target))
+                .remove(FrameGeneration.LIMIT_KEY).remove(FrameGeneration.LIMIT_ENABLED_KEY).apply();
         // Full-screen is the new default; user may switch it off after this one-time migration.
         if(!prefs.getBoolean("fullscreenDefaultV75",false))prefs.edit().putBoolean("stretch",true).putBoolean("fullscreenDefaultV75",true).apply();
         LosslessFile.initialize(this);

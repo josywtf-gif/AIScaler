@@ -90,7 +90,7 @@ final class Ui {
     static void options(LinearLayout l,String title,String key,int def,int[] values,String[] names){
         Context c=l.getContext();SharedPreferences p=prefs(c);l.addView(heading(c,title,14));space(l,8);
         LiquidSegments row=new LiquidSegments(c);TextView[] buttons=new TextView[values.length];
-        Runnable sync=()->{int chosen=p.getInt(key,def);if(UpscaleGeometry.CAPTURE_KEY.equals(key))chosen=UpscaleGeometry.normalize(chosen);View selected=null;for(int i=0;i<values.length;i++)if(buttons[i]!=null){boolean active=chosen==values[i];segmentLabel(buttons[i],active);if(active)selected=buttons[i];}row.select(selected,true);};
+        Runnable sync=()->{int chosen=p.getInt(key,def);if(UpscaleGeometry.CAPTURE_KEY.equals(key))chosen=UpscaleGeometry.normalize(chosen);if(FrameGeneration.TARGET_KEY.equals(key))chosen=FrameTiming.adaptiveTarget(chosen);View selected=null;for(int i=0;i<values.length;i++)if(buttons[i]!=null){boolean active=chosen==values[i];segmentLabel(buttons[i],active);if(active)selected=buttons[i];}row.select(selected,true);};
         for(int i=0;i<values.length;i++){final int value=values[i];TextView button=button(c,names[i],false,()->{p.edit().putInt(key,value).apply();sync.run();});button.setTextSize(13);button.setMinHeight(dp(c,38));button.setPadding(dp(c,4),dp(c,8),dp(c,4),dp(c,8));buttons[i]=button;if(i>0)horizontalSpace(row,3);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));}
         l.addView(row);SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))sync.run();};
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
@@ -116,14 +116,11 @@ final class Ui {
         TextView state=text(c,"",12,MUTED);l.addView(state);
         observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов. LSFG работает при наличии ресурса GPU.":"Загрузите Lossless.dll в настройках приложения."),LosslessFile.STATUS_KEY);
         space(l,12);
-        slider(l,"Целевой FPS",FrameGeneration.TARGET_KEY,60,45,120," FPS");
+        options(l,"Адаптивная генерация",FrameGeneration.TARGET_KEY,60,new int[]{60,90,120},new String[]{"60 FPS","90 FPS","120 FPS"});
         space(l,12);
         options(l,"Точность генерации",FrameGeneration.MOTION_SCALE_KEY,100,new int[]{25,50,75,100},new String[]{"25%","50%","75%","100%"});
         l.addView(text(c,"Точность работы генерации: чем меньше, тем быстрее и менее точно",12,MUTED));
-        space(l,12);
-        switchSetting(l,"Ограничитель FPS",FrameGeneration.LIMIT_ENABLED_KEY);
-        slider(l,"Лимит FPS",FrameGeneration.LIMIT_KEY,60,30,120," FPS");
-        l.addView(text(c,"Ограничивает вывод AIScaler, а не FPS движка игры.",12,MUTED));
+        l.addView(text(c,"Целевой FPS ограничен доступной частотой экрана. Количество фаз LSFG адаптируется к частоте игры.",12,MUTED));
     }
     static void captureSettings(LinearLayout l){
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});
