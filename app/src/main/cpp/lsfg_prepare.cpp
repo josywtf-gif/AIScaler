@@ -6,8 +6,8 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
-#include <lsfg_3_1.hpp>
 #include <volk.h>
+#include <lsfg_3_1.hpp>
 #include <core/instance.hpp>
 #include <core/device.hpp>
 #include <core/shadermodule.hpp>
