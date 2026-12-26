@@ -25,10 +25,16 @@ final class LsfgPacing {
         long tick=FrameTiming.period(fps);
         return Math.min(70_000_000L,Math.max(2*tick+tick/2,(long)Math.ceil(period)+tick+tick/2));
     }
+    // A completed pair plus a queued real frame already provides the recovery reserve.
+    // Keep the existing timed prime when the worker or the next original is missing.
+    static boolean primeWait(boolean needsPrime,long now,long until,boolean ready,boolean queued){
+        return needsPrime&&now<until&&!(ready&&queued);
+    }
     private double credit;
     private int target,slow,misses,fastSamples,slowSamples,rateTarget,requestedScale,effectiveScale;
     private int jobs,warmJobs,completed,phases,readyPhases,discarded,identical,cuts,scaleChanges,backoffs,inputMax,outputMax,capacityLimited;
     private long fenceMax,vulkanMax,jobMax,probeMax,delayMax;
+    private int nativeBlits,nativeShaderCopies;
     private String lastDrop="none";
     private boolean nativeRate;
     private long blockedUntil,baseline;
@@ -135,6 +141,7 @@ final class LsfgPacing {
         // Bounded fallback on genuine overload; never block the GL thread.
         return Integer.bitCount(remaining)>1?SKIP:ORIGINAL;
     }
+    void inputCopy(boolean blit){if(blit)nativeBlits++;else nativeShaderCopies++;}
     void readyPhase(){readyPhases++;}
     void queueDepth(int in,int out,long delay){inputMax=Math.max(inputMax,in);outputMax=Math.max(outputMax,out);delayMax=Math.max(delayMax,delay);}
     void submitted(int mask){jobs++;if(mask==0)warmJobs++;}
@@ -153,7 +160,9 @@ final class LsfgPacing {
             " lsfg_identity="+identical+" lsfg_scene_cuts="+cuts+" lsfg_scale="+effectiveScale+
             " lsfg_scale_changes="+scaleChanges+" lsfg_backoffs="+backoffs+
             " lsfg_job_max_us="+jobMax/1000+" lsfg_fence_max_us="+fenceMax/1000+
-            " lsfg_vk_wall_max_us="+vulkanMax/1000+" lsfg_probe_max_us="+probeMax/1000+" lsfg_capacity_limited="+capacityLimited;
+            " lsfg_vk_wall_max_us="+vulkanMax/1000+" lsfg_probe_max_us="+probeMax/1000+" lsfg_capacity_limited="+capacityLimited+
+            " lsfg_native_blits="+nativeBlits+" lsfg_native_shader_copies="+nativeShaderCopies;
+        nativeBlits=nativeShaderCopies=0;
         jobs=warmJobs=completed=phases=readyPhases=discarded=identical=cuts=scaleChanges=backoffs=inputMax=outputMax=capacityLimited=0;
         jobMax=fenceMax=vulkanMax=probeMax=delayMax=0;lastDrop="none";return s;
     }

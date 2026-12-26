@@ -43,7 +43,9 @@ final class LsfgInterpolator {
     private boolean suspended,rateDirect;
     private long started,checkStarted,jobId=-1,jobStamp=Long.MIN_VALUE,acceptedId=-1,acceptedStamp=Long.MIN_VALUE,pairStartId=-1,lastSeenId=-1,rateId=-1;
     private int submitted,current,mask,remainingMask,warm=3,jobFps,outputTarget;
-    private boolean dropped,batchStarted;
+    private boolean dropped,batchStarted,sourceCopied,copyUniformsSet;
+    private boolean nativeBlit=true;
+    private final float[] lastCopyMatrix=new float[16];
     private int selectedKind;private long selectedId,selectedStamp=Long.MIN_VALUE;
     private final Consumer<LsfgInterpolator> wake;
     private static final class Slot {
@@ -73,6 +75,7 @@ final class LsfgInterpolator {
     private void recordCompletion(){
         if(!batchStarted){planner.completed(cost,fenceWait,Math.max(0,cost-fenceWait));batchStarted=true;}
     }
+    boolean sourceCopied(){return sourceCopied;}
     int kind(){return selectedKind;} // 0 repeated, 1 original, 2 newly synthesized, -1 direct texture
     long selectedId(){return selectedId;}
     long selectedStamp(){return selectedStamp;}
@@ -124,8 +127,28 @@ final class LsfgInterpolator {
         GLES20.glDisable(GLES20.GL_BLEND);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         GLES20.glDisable(GLES20.GL_STENCIL_TEST);GLES20.glDisable(GLES20.GL_DITHER);GLES20.glColorMask(true,true,true,true);
         GLES20.glUseProgram(copy);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
-        GLES20.glUniform1i(copyImage,0);GLES20.glUniformMatrix4fv(copyMatrix,1,false,transform,0);
+        if(!copyUniformsSet)GLES20.glUniform1i(copyImage,0);
+        if(!copyUniformsSet||!java.util.Arrays.equals(lastCopyMatrix,transform)){
+            GLES20.glUniformMatrix4fv(copyMatrix,1,false,transform,0);
+            System.arraycopy(transform,0,lastCopyMatrix,0,16);
+        }
+        copyUniformsSet=true;
         try{draw(copyPos,copyUv);}finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
+    }
+    // Both FBOs are complete, same-size RGBA8 and GLES owns the input AHB
+    // here (IDLE). The source slot has already applied the capture transform.
+    // An exact nearest blit avoids a second textured draw; retain shader fallback.
+    private void copyPairToNative(Slot slot,int fbo){
+        if(nativeBlit){
+            GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DITHER);
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER,slot.fbo);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER,fbo);
+            GLES30.glBlitFramebuffer(0,0,width,height,0,0,width,height,GLES20.GL_COLOR_BUFFER_BIT,GLES20.GL_NEAREST);
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
+            if(GLES20.glGetError()==GLES20.GL_NO_ERROR){planner.inputCopy(true);return;}
+            nativeBlit=false;
+        }
+        copy(fbo,slot.tex,SuperResolution.IDENTITY);planner.inputCopy(false);
     }
     private void allocateSlot(Slot slot){
         int[] tmp=new int[1];
@@ -149,13 +172,13 @@ final class LsfgInterpolator {
     private void offerInput(int texture,float[] matrix,long id,long stamp){
         if(originals.full())planner.discard("original_fifo_overflow");
         Slot slot=originals.acquire();originals.offer(slot);
-        copy(slot.fbo,texture,matrix);slot.id=id;slot.stamp=stamp;
+        sourceCopied=true;copy(slot.fbo,texture,matrix);slot.id=id;slot.stamp=stamp;
         lastSeenId=id;
     }
     private void startNext(int fps,double period){
         if(phase!=IDLE||pairPending||originals.empty())return;
         pair=originals.take(pair);pairPending=true;
-        startPair(pair.tex,SuperResolution.IDENTITY,pair.id,pair.stamp,fps,period);
+        startPair(pair,fps,period);
     }
     // The pair's real B is never sampled from a Vulkan-owned input AHB.
     private void promotePair(boolean due){
@@ -196,7 +219,8 @@ final class LsfgInterpolator {
             if(!retired)wake.accept(this);
         }catch(RuntimeException|LinkageError failure){error=failure.toString();phase=FAILED;}});
     }
-    private void startPair(int tex,float[] transform,long id,long stamp,int fps,double period){
+    private void startPair(Slot input,int fps,double period){
+        long id=input.id,stamp=input.stamp;
         if(id<=acceptedId)throw new IllegalStateException("LSFG source order");
         dropped=false;remainingMask=0;mask=0;
         if(LsfgPacing.gap(acceptedStamp,stamp)){warm=LsfgPacing.gapWarmPairs();planner.resetCredit();needsPrime=true;}
@@ -208,7 +232,7 @@ final class LsfgInterpolator {
         pairPeriod=pairStartStamp!=Long.MIN_VALUE&&stamp>pairStartStamp&&stamp-pairStartStamp<=100_000_000L?stamp-pairStartStamp:period;
         acceptedId=jobId=id;acceptedStamp=jobStamp=stamp;jobFps=fps;
         current=submitted&1;
-        copy(inputFbos[current],tex,transform);
+        copyPairToNative(input,inputFbos[current]);
         if(warm>0){warm--;submit(0);return;}
         // Smooth input rate drives fractional credit; real PTS still locates each phase.
         mask=planner.mask(planner.sourcePeriod(period),fps);remainingMask=mask;
@@ -259,6 +283,7 @@ final class LsfgInterpolator {
         startNext(fps,period);
     }
     int select(int tex,float[] transform,long id,long stamp,long now,int fps,double period,long previous){
+        sourceCopied=false;
         if(phase==FAILED)throw new IllegalStateException(error);
         if(phase==INIT){
             if(now-started>12_000_000_000L)throw new IllegalStateException("Тайм-аут запуска LSFG");
@@ -290,7 +315,8 @@ final class LsfgInterpolator {
                 &&held.id==pairStartId&&held.stamp==pairStartStamp&&pair.stamp>held.stamp;
             // Fill the look-ahead once, only while the real A is still held.
             // Subsequent jobs start immediately after the previous GLES read.
-            if(ordered&&remainingMask!=0&&needsPrime&&now<primeUntil)return selectHeld(previous);
+            if(ordered&&remainingMask!=0&&LsfgPacing.primeWait(needsPrime,now,primeUntil,
+                phase==READY&&batchStarted&&LsfgPacing.sceneApproved(cutResult),!originals.empty()))return selectHeld(previous);
             int decision=LsfgPacing.nextPhase(mask,remainingMask,phase==READY&&batchStarted&&LsfgPacing.sceneApproved(cutResult),
                 ordered,Math.max(0,now-pairStarted),fps,pairPeriod,!originals.empty());
             if(decision>=0){

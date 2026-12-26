@@ -243,7 +243,12 @@ def cut(a,b):
 assert not cut(dark,dark),"static image must not be a cut"
 assert not cut(dark,mild),"small exposure change is not a cut"
 assert cut(dark,bright),"hard cut"
-assert cut(dark,hud),"abrupt isolated center/HUD risk"
+assert cut(dark,hud),"abrupt spatially supported center/HUD risk"
+point=bytearray(dark)
+for y in (31,32):
+    for x in (31,32):
+        point[(y*sw+x)*4:(y*sw+x)*4+4]=bytes((235,235,235,255))
+assert not cut(dark,point),"isolated center point must not veto an otherwise continuous pair"
 # Alternating high-contrast strips model a large distributed image displacement.
 fast_pan=bytearray(dark)
 for y in range(sh):
@@ -252,3 +257,19 @@ for y in range(sh):
             fast_pan[(y*sw+x)*4:(y*sw+x)*4+4]=bytes((235,235,235,255))
 assert cut(dark,fast_pan),"large distributed change must not expose speculative interpolation"
 print("LSFG scene discontinuity and center risk guards passed")
+# Same-size independent RGBA8 FBOs as LSFG original/native input.
+for bw,bh in ((19,13),(64,37)):
+    pixels=bytes(v for y in range(bh) for x in range(bw) for v in ((x*13+y*3)%256,(x*7+y*17)%256,(x*19+y*11)%256,(x+y*11)%256))
+    src=texture(bw,bh,pixels); dst=texture(bw,bh)
+    pair=(U*2)();g("GenFramebuffers",None,I,C.POINTER(U))(2,pair)
+    for slot,tex in zip(pair,(src,dst)):
+        g("BindFramebuffer",None,U,U)(0x8D40,slot)
+        g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,0x8CE0,0x0DE1,tex,0)
+        assert g("CheckFramebufferStatus",U,U)(0x8D40)==0x8CD5
+    g("Disable",None,U)(0x0C11);g("Disable",None,U)(0x0BD0)
+    g("BindFramebuffer",None,U,U)(0x8CA8,pair[0]);g("BindFramebuffer",None,U,U)(0x8CA9,pair[1])
+    g("BlitFramebuffer",None,I,I,I,I,I,I,I,I,U,U)(0,0,bw,bh,0,0,bw,bh,0x4000,0x2600)
+    g("BindFramebuffer",None,U,U)(0x8D40,0)
+    assert g("GetError",U)()==0 and read(dst,bw,bh)==pixels,"exact RGBA blit preserves orientation and all channels"
+    g("DeleteFramebuffers",None,I,C.POINTER(U))(2,pair)
+print("LSFG same-size RGBA framebuffer copy passed")

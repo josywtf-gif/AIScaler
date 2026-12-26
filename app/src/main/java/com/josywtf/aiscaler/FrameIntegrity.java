@@ -63,8 +63,6 @@ final class FrameIntegrity {
         }catch(RuntimeException|LinkageError e){fail();}
     }
     private void init(){
-        tiles=GameRenderer.link("#version 300 es\nin vec2 aPos;void main(){gl_Position=vec4(aPos,0.,1.);}",TILE_TRACE);
-        tilePos=GLES20.glGetAttribLocation(tiles,"aPos");
         program=GameRenderer.link(V,F);pos=GLES20.glGetAttribLocation(program,"aPos");sampler=GLES20.glGetUniformLocation(program,"image");transform=GLES20.glGetUniformLocation(program,"transform");
         GLES20.glGenTextures(1,tex,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,tex[0]);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
@@ -99,6 +97,9 @@ final class FrameIntegrity {
     private void reduce(int stage,int image,int first,int second,float[] matrix,int kind,float ratio){
         if(!active)return;
         try{
+            // Legacy full-texture reduction is only needed if a caller actually
+            // submits a reduction. LSFG strip/viewport diagnostics do not use it.
+            if(tiles==0){tiles=GameRenderer.link("#version 300 es\nin vec2 aPos;void main(){gl_Position=vec4(aPos,0.,1.);}",TILE_TRACE);tilePos=GLES20.glGetAttribLocation(tiles,"aPos");}
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbo[0]);GLES20.glViewport(0,0,W,H);
             GLES20.glUseProgram(tiles);
             for(int i=0;i<3;i++){

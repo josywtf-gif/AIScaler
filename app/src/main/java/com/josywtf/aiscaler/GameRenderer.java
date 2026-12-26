@@ -169,6 +169,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();
             int qualityLevel=generationPaused?0:config.quality;
             int directTexture=inputTexture(),selected=directTexture,kind=-1;
+            boolean lsfgSourceCopied=false;
             long presentedId=sourceId;float[] selectedMatrix=matrix;
             if(config.mode==0)generationFault=false;
             if(config.mode>0)updateThermal(now);
@@ -192,7 +193,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     }
                     if(lsfg!=null){
                         selected=lsfg.select(directTexture,matrix,sourceId,lastTimestamp,System.nanoTime(),lastTarget,period,lastOriginal);
-                        kind=lsfg.kind();presentedId=lsfg.selectedId();
+                        kind=lsfg.kind();presentedId=lsfg.selectedId();lsfgSourceCopied=lsfg.sourceCopied();
                         if(kind>=0)selectedMatrix=SuperResolution.IDENTITY;
                     }
                 }catch(RuntimeException|LinkageError failure){
@@ -226,7 +227,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     r.left,outH-r.bottom,r.width(),r.height(),"direct="+(!synth&&presentedId==sourceId)+" source_pts_ns="+lastTimestamp+" texture="+selected+" presented_source_id="+presentedId);
             }
             if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
-            finishDraw(now,true);report();
+            // Protect staging writes and every actual source read. An internal
+            // LSFG output on an empty capture tick does not touch staging.
+            finishDraw(now,captureDue||fresh||kind<0||lsfgSourceCopied);report();
         }catch(RuntimeException e){event("render error "+e);valid=false;listener.error("GPU: "+e.getMessage());}finally{
             gpuDiagnostics.endFrame();
             // WHEN_DIRTY consumes one render request, not one request per ready image.
