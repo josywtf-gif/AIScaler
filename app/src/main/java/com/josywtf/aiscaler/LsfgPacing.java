@@ -85,5 +85,8 @@ final class LsfgPacing {
     static boolean canPresent(long jobId,long previous,long jobStamp,long newest,double period,int jobFps,int fps){
         return jobId>previous&&jobFps==fps&&!stale(jobStamp,newest,period);
     }
+    static boolean probeMissed(long elapsed,long jobId,long newestId,int fps,double period){
+        return newestId>jobId&&elapsed>=Math.max(FrameTiming.period(fps),period);
+    }
     static boolean tooLate(long elapsed,int fps,double period){return elapsed>Math.max(FrameTiming.period(fps)*2,period*1.5);}
 }

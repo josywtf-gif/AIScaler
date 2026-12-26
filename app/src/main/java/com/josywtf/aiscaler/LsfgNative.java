@@ -6,6 +6,8 @@ final class LsfgNative {
     static native long create(int width,int height);
     static native void init(long handle,String directory,String digest,int scale);
     static native long fence(long handle);
+    // Consumes and destroys the probe fence on the worker, even on timeout.
+    static native boolean awaitProbe(long handle,long fence);
     static native void releaseGl(long handle,boolean sameContext);
     static native int inputFbo(long handle,int index);
     static native int texture(long handle,int index);
