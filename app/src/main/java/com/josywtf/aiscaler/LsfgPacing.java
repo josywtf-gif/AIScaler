@@ -83,11 +83,14 @@ final class LsfgPacing {
     boolean rateBypass(double sourcePeriod,int fps,boolean fresh){
         if(rateTarget!=fps){resetRate();rateTarget=fps;}
         if(!fresh)return nativeRate;
+        // Physical 59.94/60 Hz and timestamp jitter are native rate, not a
+        // reason to dispatch full motion history every frame. Leave promptly
+        // for real deficits; 55 Hz and all 25–45 Hz sources still interpolate.
         double ratio=sourcePeriod*fps/1_000_000_000.;
         if(nativeRate){
-            if(ratio>1.000001){if(++slowSamples>=3){nativeRate=false;slowSamples=0;fastSamples=0;}}
+            if(ratio>1.015){if(++slowSamples>=3){nativeRate=false;slowSamples=0;fastSamples=0;}}
             else slowSamples=0;
-        }else if(ratio<=1.000001){if(++fastSamples>=8){nativeRate=true;fastSamples=0;slowSamples=0;}}
+        }else if(ratio<=1.005){if(++fastSamples>=8){nativeRate=true;fastSamples=0;slowSamples=0;}}
         else fastSamples=0;
         return nativeRate;
     }

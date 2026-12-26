@@ -194,21 +194,20 @@ public final class GamePlayerActivity extends Activity {
         float requested=0;int modeId=0;
         if(desired>0){
             Display screen=getWindowManager().getDefaultDisplay();Display.Mode current=screen.getMode();
-            Display.Mode highest=current,best=null,even45=null;
+            Display.Mode highest=current,best=null,even=null;
             for(Display.Mode supported:screen.getSupportedModes()){
                 if(supported.getPhysicalWidth()!=current.getPhysicalWidth()||supported.getPhysicalHeight()!=current.getPhysicalHeight())continue;
                 float rate=supported.getRefreshRate();
                 if(rate>highest.getRefreshRate())highest=supported;
                 if(rate>=desired-.5f&&(best==null||rate<best.getRefreshRate()))best=supported;
-                if(desired==45&&FrameTiming.even45Refresh(rate)&&(even45==null||rate<even45.getRefreshRate()))even45=supported;
+                if(FrameTiming.evenRefresh(rate,desired)&&(even==null||rate<even.getRefreshRate()))even=supported;
             }
-            Display.Mode chosen=even45!=null?even45:best==null?highest:best;
+            Display.Mode chosen=even!=null?even:best==null?highest:best;
             requested=chosen.getRefreshRate();modeId=chosen.getModeId();
         }
         WindowManager.LayoutParams lp=getWindow().getAttributes();
         lp.preferredRefreshRate=requested;lp.preferredDisplayModeId=modeId;getWindow().setAttributes(lp);
-        // Match the physical mode request on every surface; 90 FPS may require
-        // a 120 Hz mode on a panel that has no native 90 Hz mode.
+        // Match the physical mode request; prefer 60 Hz, then integer multiples.
         requestedSurfaceRate=desired>0?requested:0;
         if(sessionLog!=null)sessionLog.event("display_request target="+desired+" requested_hz="+requestedSurfaceRate+" mode_id="+modeId);
         applySurfaceRate();

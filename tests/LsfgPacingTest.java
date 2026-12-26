@@ -63,7 +63,12 @@ public final class LsfgPacingTest {
         LsfgPacing decimalNear=new LsfgPacing();
         for(int i=0;i<8;i++)decimalNear.rateBypass(1_000_000_000./60,60,true);
         for(int i=0;i<3;i++)decimalNear.rateBypass(1_000_000_000./59.9,60,true);
-        require(!decimalNear.rateBypass(1_000_000_000./59.9,60,false),"fractional deficit leaves native-rate bypass");
+        require(decimalNear.rateBypass(1_000_000_000./59.9,60,false),"physical 59.9 Hz does not churn native history");
+        LsfgPacing fractionalNative=new LsfgPacing();
+        for(int i=0;i<8;i++)fractionalNative.rateBypass(1_000_000_000./59.94,60,true);
+        require(fractionalNative.rateBypass(1_000_000_000./59.94,60,false),"59.94 Hz enters native-rate bypass");
+        for(int i=0;i<3;i++)fractionalNative.rateBypass(1_000_000_000./58,60,true);
+        require(!fractionalNative.rateBypass(1_000_000_000./58,60,false),"real deficit restores generation");
         long now=1_000_000_000L;
         require(p.accuracy(100)==100,"requested accuracy");
         for(int i=0;i<4;i++)p.feedback(30_000_000L,60,2,33_333_333.,now,false);
