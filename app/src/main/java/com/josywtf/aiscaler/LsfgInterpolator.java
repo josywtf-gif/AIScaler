@@ -34,7 +34,8 @@ final class LsfgInterpolator {
     private android.opengl.EGLContext glContext;
     private volatile boolean retired;
     private volatile String error;
-    private volatile long cost;
+    private volatile long cost,fenceWait;
+    private boolean suspended,preserveOriginal;
     private long started,checkStarted,jobId=-1,jobStamp=Long.MIN_VALUE,acceptedId=-1,acceptedStamp=Long.MIN_VALUE,holdId=-1;
     private int submitted,current,mask,remaining,warm=3,jobFps;
     private boolean dropped, batchStarted;
@@ -44,6 +45,23 @@ final class LsfgInterpolator {
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
     }
     int scale(){return scale;}
+    String state(){switch(phase){case INIT:return "init";case IDLE:return "idle";case CHECK:return "probe";case BUSY:return "busy";case READY:return "ready";default:return "failed";}}
+    // Bypass stops submissions, not ownership. The worker may finish its
+    // in-flight batch; its result must never be shown after direct originals.
+    void suspend(){
+        int state=phase;
+        if(state==READY){
+            if(mask!=0&&(!batchStarted||remaining!=0))planner.discard("bypass");
+            recordCompletion();phase=IDLE;mask=remaining=0;
+        }else if(state==CHECK){phase=IDLE;mask=0;}
+        else if(state==BUSY){dropped=true;}
+        if(suspended)return;
+        suspended=true;preserveOriginal=false;
+        holdId=-1;acceptedId=-1;acceptedStamp=Long.MIN_VALUE;warm=3;planner.resetCredit();
+    }
+    private void recordCompletion(){
+        if(!batchStarted){planner.completed(cost,fenceWait,Math.max(0,cost-fenceWait));batchStarted=true;}
+    }
     int kind(){return selectedKind;} // 0 repeated, 1 original, 2 newly synthesized, -1 direct texture
     long selectedId(){return selectedId;}
     boolean ensure(String directory,String digest){
@@ -102,9 +120,12 @@ final class LsfgInterpolator {
     private void probe(){
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,holdFbo);GLES20.glColorMask(false,false,false,false);
         try{
-            GLES20.glViewport(0,0,width,height);bindProbe(identity,identityA,identityB);
-            GLES20.glUniform2f(identityStep,1f/width,1f/height);
-            GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,queries[0]);try{draw(identityPos,-1);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
+            // No full-resolution equality pass when this pair has no output credit.
+            if(mask!=0){
+                GLES20.glViewport(0,0,width,height);bindProbe(identity,identityA,identityB);
+                GLES20.glUniform2f(identityStep,1f/width,1f/height);
+                GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,queries[0]);try{draw(identityPos,-1);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
+            }
             GLES20.glViewport(0,0,1,1);bindProbe(scene,sceneA,sceneB);
             GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,queries[1]);try{draw(scenePos,-1);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
         }finally{GLES20.glColorMask(true,true,true,true);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
@@ -118,9 +139,9 @@ final class LsfgInterpolator {
     private void submit(int selected){
         long h=handle,fence=LsfgNative.fence(h);
         if(fence==0)throw new IllegalStateException("LSFG input fence");
-        mask=selected;remaining=0;dropped=false;batchStarted=false;started=System.nanoTime();phase=BUSY;submitted++;
+        mask=selected;remaining=0;dropped=false;batchStarted=false;started=System.nanoTime();phase=BUSY;submitted++;planner.submitted(selected);
         GPU.execute(()->{long start=System.nanoTime();try{
-            LsfgNative.generate(h,fence,selected);cost=System.nanoTime()-start;phase=READY;
+            fenceWait=LsfgNative.generate(h,fence,selected);cost=System.nanoTime()-start;phase=READY;
         }catch(RuntimeException|LinkageError failure){error=failure.toString();phase=FAILED;}});
     }
     private void startPair(int tex,float[] transform,long id,long stamp,int fps,double period){
@@ -130,6 +151,9 @@ final class LsfgInterpolator {
         current=submitted&1;
         copy(inputFbos[current],tex,transform);
         if(warm>0||holdId<0){hold(tex,transform,id);warm=Math.max(0,warm-1);submit(0);return;}
+        // This original was already selected during a late/direct fallback.
+        // Advance native history, but never compute phases ending behind playout.
+        if(id<=holdId){submit(0);return;}
         mask=planner.mask(period,fps);
         probe();
     }
@@ -146,12 +170,16 @@ final class LsfgInterpolator {
     }
     private void processProbe(long now,int fps){
         if(retired||phase!=CHECK)return;
-        int changed=query(0),cut=query(1);
+        int changed=mask==0?1:query(0),cut=query(1);
         if(changed>=0&&cut>=0){
-            if(changed==0){holdId=jobId;planner.resetCredit();phase=IDLE;}
+            // After a synthetic phase, the paired original B is still owed.
+            // A cut/identity/no-credit result must not replace B before it is shown.
+            if(preserveOriginal&&(changed==0||cut!=0||mask==0||fps!=jobFps))return;
+            planner.probe(Math.max(0,now-checkStarted));
+            if(changed==0){planner.identity();holdId=jobId;planner.resetCredit();phase=IDLE;}
             else if(cut!=0||mask==0||fps!=jobFps){
                 hold(textures[current],SuperResolution.IDENTITY,jobId);
-                if(cut!=0||fps!=jobFps){warm=2;planner.resetCredit();}
+                if(cut!=0||fps!=jobFps){if(cut!=0)planner.cut();warm=2;planner.resetCredit();}
                 submit(0);
             }else submit(mask);
         }else if(now-checkStarted>Math.max(35_000_000L,FrameTiming.period(fps)*2)){
@@ -159,35 +187,45 @@ final class LsfgInterpolator {
         }
     }
     int select(int tex,float[] transform,long id,long stamp,long now,int fps,double period,long previous){
+        suspended=false;
         int state=phase;
         if(state==FAILED)throw new IllegalStateException(error);
+        if(preserveOriginal){preserveOriginal=false;if(holdId>previous)return holdChoice(previous);}
         if(state==INIT){if(now-started>12_000_000_000L)throw new IllegalStateException("Тайм-аут запуска LSFG");return direct(tex,id);}
         if(state==CHECK){processProbe(now,fps);state=phase;}
         if(state==BUSY){
             long elapsed=now-started;
             if(elapsed>350_000_000L)throw new IllegalStateException("Тайм-аут Vulkan");
-            if((mask!=0&&elapsed>FrameTiming.period(jobFps)*2)||fps!=jobFps||LsfgPacing.stale(jobStamp,stamp,period)){
-                if(!dropped){dropped=true;warm=3;planner.resetCredit();}
+            if(dropped||(mask!=0&&(LsfgPacing.tooLate(elapsed,jobFps,period)||!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps)))){
+                // Keep completed Vulkan history after a late pair. The next
+                // source can recover without three expensive warm-up jobs.
+                dropped=true;
                 if(id>holdId)hold(tex,transform,id);
             }
             return holdId>=0?holdChoice(previous):direct(tex,id);
         }
         if(state==READY){
-            if(mask!=0&&batchStarted&&(fps!=jobFps||LsfgPacing.stale(jobStamp,stamp,period)||jobId<previous)){
-                if(id>holdId)hold(tex,transform,id);warm=3;planner.resetCredit();mask=remaining=0;
+            if(mask!=0&&batchStarted&&!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps)){
+                if(remaining!=0)planner.discard("stale_remaining");
+                if(id>holdId)hold(tex,transform,id);
+                mask=remaining=0;
             }
-            if(mask!=0&&!batchStarted){
-                batchStarted=true;
-                planner.feedback(cost,jobFps,mask,period,now);
-                if(LsfgPacing.overBudget(cost,jobFps)||dropped||fps!=jobFps||LsfgPacing.stale(jobStamp,stamp,period)||jobId<previous){
-                    if(id>holdId)hold(tex,transform,id);
-                    warm=3;planner.resetCredit();mask=0;
-                }else remaining=mask;
+            if(!batchStarted){
+                recordCompletion();
+                if(mask!=0){
+                    boolean invalid=dropped||!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps);
+                    planner.feedback(cost,jobFps,mask,period,now,invalid);
+                    if(invalid){
+                        planner.discard(dropped?"late_or_bypass":fps!=jobFps?"target_change":jobId<=previous?"already_presented":"stale");
+                        if(id>holdId)hold(tex,transform,id);
+                        mask=0;
+                    }else remaining=mask;
+                }
             }
             if(mask==0){phase=IDLE;}
             else if(remaining!=0){
                 int pass=Integer.numberOfTrailingZeros(remaining);remaining&=~(1<<pass);
-                selectedKind=2;selectedId=jobId;return textures[2+pass];
+                planner.presented();selectedKind=2;selectedId=jobId;return textures[2+pass];
             }else{
                 // All selected phases have been displayed. Original B follows them, never precedes them.
                 hold(textures[current],SuperResolution.IDENTITY,jobId);
@@ -199,6 +237,19 @@ final class LsfgInterpolator {
         }
         if(phase==IDLE&&id>acceptedId)startPair(tex,transform,id,stamp,fps,period);
         return holdId>=0?holdChoice(previous):direct(tex,id);
+    }
+    // Call only AFTER the final synthetic phase has been drawn by GLES.
+    // Copy B to the independent hold texture and prepare C immediately.
+    // The following native input fence also orders the GLES read of the
+    // old output AHB. B must be presented before any synthetic phase of C.
+    void afterPresent(int tex,float[] transform,long id,long stamp,int fps,double period){
+        if(retired||phase!=READY||mask==0||remaining!=0||selectedKind!=2)return;
+        hold(textures[current],SuperResolution.IDENTITY,jobId);
+        mask=0;phase=IDLE;
+        if(warm==0&&id>acceptedId&&!LsfgPacing.gap(acceptedStamp,stamp)){
+            preserveOriginal=true;
+            startPair(tex,transform,id,stamp,fps,period);
+        }
     }
     void release(){
         if(retired)return;retired=true;

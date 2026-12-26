@@ -3,17 +3,26 @@ package com.josywtf.aiscaler;
 /** Source-time output credit; bounded work and hysteresis, independent of display stalls. */
 final class LsfgPacing {
     private double credit;
-    private int target,limit=3,slow,good,fastSamples,slowSamples,rateTarget;
+    private int target,slow,misses,fastSamples,slowSamples,rateTarget,requestedScale,effectiveScale;
+    private int jobs,warmJobs,completed,phases,discarded,identical,cuts,scaleChanges,backoffs;
+    private long fenceMax,vulkanMax,jobMax,probeMax;
+    private String lastDrop="none";
     private boolean nativeRate;
     private long blockedUntil,baseline;
     void resetCredit(){credit=0;target=0;}
+    void resetWorkload(){requestedScale=effectiveScale=slow=misses=0;blockedUntil=baseline=0;resetCredit();}
+    int accuracy(int requested){
+        requested=FrameTiming.scale(requested);
+        if(requestedScale!=requested){resetWorkload();requestedScale=effectiveScale=requested;}
+        return effectiveScale;
+    }
     void resetRate(){nativeRate=false;rateTarget=fastSamples=slowSamples=0;baseline=0;}
     int mask(double sourcePeriod,int fps){
         if(target!=fps){target=fps;credit=0;}
         double desired=sourcePeriod*fps/1_000_000_000.;
         if(desired<=1.02||desired>5.){credit=0;return 0;}
         credit+=desired-1.;
-        int count=Math.min(limit,Math.min(3,(int)Math.floor(credit+1e-6)));
+        int count=Math.min(3,(int)Math.floor(credit+1e-6));
         credit=Math.max(0,credit-count);
         if(credit>=1.)credit%=1.; // no burst debt when the workload cap was reached
         return count==0?0:count==1?2:count==2?5:7;
@@ -31,23 +40,50 @@ final class LsfgPacing {
     }
     void baseline(double period){if(period>=5_000_000&&period<=100_000_000)baseline=baseline==0?(long)period:(long)(baseline*.9+period*.1);}
     boolean blocked(long now){return now<blockedUntil;}
-    void feedback(long cost,int fps,int mask,double sourcePeriod,long now){
+    // A source pair has more time than a single output refresh. Slow work is
+    // feedback, not by itself a reason to discard a completed, ordered phase.
+    static long workBudget(int fps,double sourcePeriod){
+        return Math.max(FrameTiming.period(fps),(long)(sourcePeriod*.75));
+    }
+    void feedback(long cost,int fps,int mask,double sourcePeriod,long now,boolean missed){
         if(mask==0)return;
-        long budget=FrameTiming.period(fps);
         boolean regressed=baseline>0&&sourcePeriod>baseline*1.35&&sourcePeriod>baseline*(Integer.bitCount(mask)+1)/1.15;
-        if(cost>budget||regressed){
-            good=0;
-            if(++slow>=2){
-                slow=0;credit=0;
-                if(limit>1)limit--;
-                else{blockedUntil=now+5_000_000_000L;baseline=0;}
+        slow=cost>workBudget(fps,sourcePeriod)||regressed?slow+1:0;
+        misses=missed?misses+1:0;
+        if(slow>=4||misses>=2){
+            slow=misses=0;
+            if(effectiveScale>25){
+                effectiveScale=effectiveScale>75?75:effectiveScale>50?50:25;
+                scaleChanges++;
+            }else if(missed){
+                blockedUntil=now+250_000_000L;backoffs++;
             }
-        }else if(cost<budget*3/4){
-            slow=0;
-            if(++good>=120){limit=Math.min(3,limit+1);good=0;}
-        }else{slow=0;good=0;}
+            baseline=0;
+        }
+    }
+    void submitted(int mask){jobs++;if(mask==0)warmJobs++;}
+    void completed(long total,long fence,long vk){
+        completed++;jobMax=Math.max(jobMax,total);fenceMax=Math.max(fenceMax,fence);vulkanMax=Math.max(vulkanMax,vk);
+    }
+    void probe(long elapsed){probeMax=Math.max(probeMax,elapsed);}
+    void identity(){identical++;}
+    void cut(){cuts++;}
+    void presented(){phases++;}
+    void discard(String why){discarded++;lastDrop=why;}
+    String takeStats(){
+        String s=" lsfg_jobs="+jobs+" lsfg_history_jobs="+warmJobs+" lsfg_completed="+completed+
+            " lsfg_phases="+phases+" lsfg_discarded="+discarded+" lsfg_last_drop="+lastDrop+
+            " lsfg_identity="+identical+" lsfg_scene_cuts="+cuts+" lsfg_scale="+effectiveScale+
+            " lsfg_scale_changes="+scaleChanges+" lsfg_backoffs="+backoffs+
+            " lsfg_job_max_us="+jobMax/1000+" lsfg_fence_max_us="+fenceMax/1000+
+            " lsfg_vk_wall_max_us="+vulkanMax/1000+" lsfg_probe_max_us="+probeMax/1000;
+        jobs=warmJobs=completed=phases=discarded=identical=cuts=scaleChanges=backoffs=0;
+        jobMax=fenceMax=vulkanMax=probeMax=0;lastDrop="none";return s;
     }
     static boolean gap(long previous,long next){return previous!=Long.MIN_VALUE&&(next<=previous||next-previous>100_000_000L);}
     static boolean stale(long job,long newest,double period){return newest>job&&newest-job>Math.max(50_000_000.,period*2.5);}
-    static boolean overBudget(long cost,int fps){return cost>FrameTiming.period(fps);}
+    static boolean canPresent(long jobId,long previous,long jobStamp,long newest,double period,int jobFps,int fps){
+        return jobId>previous&&jobFps==fps&&!stale(jobStamp,newest,period);
+    }
+    static boolean tooLate(long elapsed,int fps,double period){return elapsed>Math.max(FrameTiming.period(fps)*2,period*1.5);}
 }
