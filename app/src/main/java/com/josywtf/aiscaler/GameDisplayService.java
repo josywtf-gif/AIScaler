@@ -96,6 +96,16 @@ public final class GameDisplayService extends IGameDisplay.Stub {
         }
         return size.x+"x"+size.y;
     }
+    @Override public int[] windowFrame(){
+        check();final TaskTransfer.Task task;final int id,w,h;
+        synchronized(this){task=captured;id=displayId;w=configuredWidth;h=configuredHeight;}
+        if(task==null||id<=0)return null;
+        long token=Binder.clearCallingIdentity();
+        try{
+            int[] bounds=TaskTransfer.windowFrame(task,id,w,h);
+            synchronized(this){return captured==task&&displayId==id&&configuredWidth==w&&configuredHeight==h?bounds:null;}
+        }catch(Exception e){return null;}finally{Binder.restoreCallingIdentity(token);}
+    }
     @Override public String cpuTemperature(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.cpu();}finally{Binder.restoreCallingIdentity(token);}}
     @Override public String gpuStats(){check();long token=Binder.clearCallingIdentity();try{return DeviceThermals.gpu();}finally{Binder.restoreCallingIdentity(token);}}
     @Override public String[] temperatures(){

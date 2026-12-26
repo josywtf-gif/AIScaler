@@ -52,8 +52,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final java.util.concurrent.atomic.AtomicInteger callbacks=new java.util.concurrent.atomic.AtomicInteger(),coalesced=new java.util.concurrent.atomic.AtomicInteger();
     private int captureEmpty,captureSlow,drawSlow;private long captureArrival,maxCaptureToRender,maxPulseDelay;
     private final float[] matrix=new float[16],cropTransform=new float[16];
-    private final android.graphics.RectF activeCrop=new android.graphics.RectF(0,0,1,1);private boolean lastStretch;
-    android.graphics.RectF sourceCrop(){return new android.graphics.RectF(activeCrop);}
+    private volatile android.graphics.RectF windowCrop=new android.graphics.RectF(0,0,1,1);private boolean lastStretch;
+    android.graphics.RectF sourceCrop(){return new android.graphics.RectF(windowCrop);}
+    void windowCrop(int[] bounds,int width,int height){
+        windowCrop=bounds==null||bounds.length!=4||width<=0||height<=0?new android.graphics.RectF(0,0,1,1):new android.graphics.RectF(bounds[0]/(float)width,bounds[1]/(float)height,bounds[2]/(float)width,bounds[3]/(float)height);
+        view.requestRender();
+    }
     private volatile SurfaceTexture texture;private Surface surface;
     private final boolean rgbaInput;private final int capturePath;private volatile RgbaCapture rgbaCapture;private RgbaCapture retiredCapture;private long resizeWaitUntil;
     private int sourceTarget(){return rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;}
@@ -164,6 +168,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // Dark game content is not reliable evidence of padding; never zoom based on pixels.
             lastStretch=stretch;
             android.opengl.Matrix.setIdentityM(cropTransform,0);
+            if(stretch){
+                // Android window bounds are top-left; the presentation UV is bottom-left.
+                android.graphics.RectF crop=windowCrop;
+                cropTransform[0]=crop.width();cropTransform[5]=crop.height();
+                cropTransform[12]=crop.left;cropTransform[13]=1f-crop.bottom;
+            }
             long dimensions=windowSize;
             android.graphics.Rect r=fitPresentation(outW,outH,(int)(dimensions>>>32),(int)dimensions,sourceWidth,sourceHeight,stretch);
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();

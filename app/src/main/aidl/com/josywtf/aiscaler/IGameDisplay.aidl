@@ -11,5 +11,6 @@ interface IGameDisplay {
     String cpuTemperature() = 5;
     String gpuStats() = 6;
     String[] temperatures() = 7;
+    int[] windowFrame() = 8;
     void destroy() = 16777114;
 }

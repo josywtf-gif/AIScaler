@@ -96,6 +96,34 @@ final class TaskTransfer {
         }
         return false;
     }
+    static int[] windowFrame(Task task,int display,int width,int height)throws Exception{
+        return windowFrame(command("/system/bin/dumpsys","window","windows"),task,display,width,height);
+    }
+    // Accept only an unambiguous visible base application window on our display.
+    // Unknown/vendor formats and in-game letterboxing deliberately retain the full frame.
+    static int[] windowFrame(String dump,Task task,int display,int width,int height){
+        if(display<=0||width<=0||height<=0||task==null)return null;
+        Pattern header=Pattern.compile("(?m)^\\s*Window #\\d+ Window\\{[^\\r\\n}]*?\\bu(\\d+)\\s+([^\\s}/]+)(?:/[^\\r\\n}]*)?\\}:\\s*$");
+        Matcher windows=header.matcher(dump);
+        List<Integer> starts=new ArrayList<>(),ends=new ArrayList<>(),users=new ArrayList<>();
+        List<String> packages=new ArrayList<>();
+        while(windows.find()){starts.add(windows.start());ends.add(windows.end());users.add(Integer.parseInt(windows.group(1)));packages.add(windows.group(2));}
+        Pattern displayField=Pattern.compile("\\bmDisplayId="+display+"\\b");
+        Pattern baseType=Pattern.compile("\\bty=(?:BASE_APPLICATION|1)\\b");
+        Pattern frame=Pattern.compile("(?:\\bmFrame=|\\bframe=)\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
+        int[] found=null;
+        for(int i=0;i<starts.size();i++){
+            if(users.get(i)!=task.user||!packages.get(i).equals(task.pkg))continue;
+            String block=dump.substring(ends.get(i),i+1<starts.size()?starts.get(i+1):dump.length());
+            if(!displayField.matcher(block).find()||!baseType.matcher(block).find()||!block.contains("mHasSurface=true")||!block.contains("mViewVisibility=0x0"))continue;
+            Matcher f=frame.matcher(block);if(!f.find())continue;
+            int[] b={Integer.parseInt(f.group(1)),Integer.parseInt(f.group(2)),Integer.parseInt(f.group(3)),Integer.parseInt(f.group(4))};
+            if(b[0]<0||b[1]<0||b[2]>width||b[3]>height||b[2]-b[0]<width/2||b[3]-b[1]<height/2)return null;
+            if(found!=null&&!Arrays.equals(found,b))return null;
+            found=b;
+        }
+        return found;
+    }
     static void move(Task task,int from,int to)throws Exception{
         if(!at(task,from))throw new IllegalStateException("Задача изменилась или недоступна");
         command("/system/bin/cmd","activity","display","move-stack",Integer.toString(task.root),Integer.toString(to));
