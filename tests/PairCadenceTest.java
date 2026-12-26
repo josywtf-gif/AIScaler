@@ -340,6 +340,18 @@ public final class PairCadenceTest {
         uniformRuntime();
         variableInput(false,false);variableInput(true,false);
         variableInput(false,true);variableInput(true,true);
+        OriginalCadence.NativeBypass bypass=new OriginalCadence.NativeBypass();
+        for(int i=0;i<3;i++)bypass.observe(1e9/54.,12,60);
+        require(bypass.active(),"54 fps enters native bypass");
+        bypass.observe(1e9/47.,12,60);bypass.observe(1e9/52.,12,60);
+        require(bypass.active(),"isolated jitter does not restart motion");
+        for(int i=0;i<3;i++)bypass.observe(1e9/49.,12,60);
+        require(!bypass.active(),"sustained slowdown restarts motion");
+        for(int i=0;i<12;i++)bypass.observe(1e9/45.,12,60);
+        require(!bypass.active(),"45 fps still uses frame generation");
+        for(int i=0;i<3;i++)bypass.observe(1e9/60.,12,60);
+        bypass.observe(1e9/60.,12,90);
+        require(!bypass.active(),"bypass scoped to 60 fps target");
         require(OriginalCadence.originalsOnly(40*MS,SLOT,12,true),"thermal bypass at 25");
         require(OriginalCadence.originalsOnly(22*MS,SLOT,2,false),"startup bypass at 45");
         require(!OriginalCadence.originalsOnly(40*MS,SLOT,12,false),"25 fps is supported");

@@ -387,6 +387,8 @@ final class LiteInterpolator {
         if(!scheduled&&shownTexture>=0)return hold();
         selectedTarget=timestamp;
         OriginalCadence.selectPlayout(stamps,current,frames,timestamp,slot,lastTime,maxPair,locked,nativeRate,choice);
+        // On entry to native passthrough, do not hold a synthetic frame when a newer original is available.
+        if(nativeRate&&shownGenerated&&choice.time<=lastTime&&stamps[current]>lastTime)choice.original(current,stamps,OriginalCadence.NATIVE_RATE);
         // Keep the last actually presented sample during an underrun; never
         // display an older original after its midpoint has already been shown.
         if(scheduled&&choice.reason!=OriginalCadence.NONE){
@@ -461,7 +463,7 @@ final class LiteInterpolator {
             GLES20.glUniform2f(search.u("uLevelStep"),1f/levelW[level],1f/levelH[level]);
             GLES20.glUniform1f(search.u("uSeeded"),level==3?0f:1f);GLES20.glUniform1f(search.u("uFine"),level==0?1f:0f);draw(search);
         }
-        target(fine,fw,fh,smooth);bind(smooth,"field",0,textures[SCRATCH]);GLES20.glUniform2f(smooth.u("uStep"),1f/fw,1f/fh);draw(smooth);
+        target(fine,fw,fh,smooth);bind(smooth,"field",0,textures[SCRATCH]);GLES20.glUniform2f(smooth.u("uStep"),1f/fw,1f/fh);GLES20.glUniform2f(smooth.u("uMotionPixels"),flowStepX*w,flowStepY*h);draw(smooth);
     }
     boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
         if(simple||nativeRate)return false;

@@ -97,7 +97,7 @@ def stage2_flow(a,b,w,h):
     for level in reversed(range(4)):
         at,ww,hh=a[level];bt,_,_=b[level];gw=(ww+3)//4;gh=(hh+3)//4
         seed=draw(new_fg["SEARCH_ES3"],gw,gh,{"a":at,"b":bt,"seed":at if seed is None else seed},(4/w,4/h),extra={"uLevelStep":(1/ww,1/hh)},floats={"uSeeded":float(level!=3),"uFine":float(level==0)},nearest=True)
-    return draw(new_fg["SMOOTH_ES3"],gw,gh,{"field":seed},(1/gw,1/gh),nearest=True),gw,gh
+    return draw(new_fg["SMOOTH_ES3"],gw,gh,{"field":seed},(1/gw,1/gh),extra={"uMotionPixels":(4.,4.)},nearest=True),gw,gh
 tw,th=128,96
 def stage2_pattern(dx,light):
     return bytes(c for y in range(th) for x in range(tw) for c in (lambda v:(v,v,v,255))(40+((max(0,x-dx)*17+y*23+(max(0,x-dx)//5)*(y//7)*11)%120)+light))
@@ -129,7 +129,20 @@ for first,second,sign in ((m0,m1,1),(m1,m0,-1)):
     accepted=[(data[(y*gw+x)*4]-128)*sign for y in range(2,gh-2) for x in range(3,gw-3)
               if data[(y*gw+x)*4+2]>51]
     assert accepted and sum(v>0 for v in accepted)>=len(accepted)*.6,("stage2 motion direction",sign,accepted)
-print("Stage 2 gradient/Census static, exposure, scene and motion checks passed")
+# Flat dark noise is not valid motion; do not resurrect it in the smoother.
+flat_a=stage2_levels(texture(tw,th,bytes(c for y in range(th) for x in range(tw) for c in (lambda v:(v,v,v,255))(6+(x+y)%3))),tw,th)
+flat_b=stage2_levels(texture(tw,th,bytes(c for y in range(th) for x in range(tw) for c in (lambda v:(v,v,v,255))(18+(x+y+1)%3))),tw,th)
+flat,gw,gh=stage2_flow(flat_a,flat_b,tw,th)
+data=read(flat,gw,gh)
+assert all(abs(data[i]-128)<=1 and abs(data[i+1]-128)<=1 and data[i+2]==0 for i in range(0,len(data),4)),"flat dark noise must have zero flow/confidence"
+field=bytearray(bytes((128,128,255,40))*9)
+field[16]=140
+out=read(draw(new_fg["SMOOTH_ES3"],3,3,{"field":texture(3,3,bytes(field))},(1/3,1/3),extra={"uMotionPixels":(4.,4.)},nearest=True),3,3)
+assert abs(out[16]-128)<=1,"isolated 12px outlier must follow eight coherent neighbours"
+field[18]=0
+out=read(draw(new_fg["SMOOTH_ES3"],3,3,{"field":texture(3,3,bytes(field))},(1/3,1/3),extra={"uMotionPixels":(4.,4.)},nearest=True),3,3)
+assert out[18]==0,"smoothing must not invent confidence"
+print("Stage 2 gradient/Census static, exposure, scene, motion and outlier checks passed")
 # Compile the production compute variant on the same GLES 3.1+ implementation.
 compute_pid=g("CreateProgram",U)()
 compute_shader=shader(0x91B9,(path/"SYNTH_ES31.comp").read_text())
@@ -204,7 +217,7 @@ def mae_now(actual,expected):
 for t in (0.,.25,.499,.5,.75,1.):
     for forward,backward,deadline,cut in ((missing,missing,False,False),(f,bw,True,False),(f,bw,False,True),(bad,bad,False,False),(f,f,False,False)):
         result=actual_synth(at,bt,forward,backward,tw,th,t,deadline,cut)
-        assert rgb_equal(result,aa if t<.5 else bb),"untrusted/cut/deadline motion must choose one original"
+        assert rgb_equal(result,aa if t==0. or ((deadline or cut) and t<.5) else bb),"local unreliable motion uses latest; cut/deadline uses nearest"
     result=actual_synth(at,bt,f,bw,tw,th,t)
     expected=pattern(8*t,round(18*t))
     nearest=aa if t<.5 else bb
@@ -233,7 +246,7 @@ for cw,ch in ((131,97),(1296,600),(1568,720),(1303,601)):
     cta,ctb=texture(cw,ch,left),texture(cw,ch,right)
     for t in (.25,.5):
         result=actual_synth(cta,ctb,missing,missing,cw,ch,t)
-        assert rgb_equal(result,left if t<.5 else right),"new fallback incomplete workgroups"
+        assert rgb_equal(result,right),"local fallback incomplete workgroups or phase reversal"
 print("Gradient/Census synthesis: real fragment/compute, linear FP16, shadows, occlusion, fallback and partial workgroups passed")
 
 # Historical tests exercise the previous LUMA/MOTION/REFINE pipeline and its

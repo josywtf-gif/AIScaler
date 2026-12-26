@@ -189,6 +189,24 @@ final class OriginalCadence {
         return target;
     }
     static boolean nativeRate(double period,long slot){return period<=slot*AIFrameGen.MIN_SYNTH_RATIO;}
+    // Count only fresh producer intervals, never display pulses. Hysteresis prevents
+    // individual missed frames from restarting optical flow near a 60 Hz target.
+    static final class NativeBypass {
+        private boolean active;
+        private int good,bad;
+        void reset(){active=false;good=bad=0;}
+        boolean active(){return active;}
+        void observe(double period,int intervals,int cap){
+            if(cap!=60||intervals<6){reset();return;}
+            if(active){
+                good=0;
+                if(period>1e9/50.){if(++bad>=3)reset();}else bad=0;
+            }else{
+                bad=0;
+                if(period<=1e9/54.){if(++good>=3){active=true;good=0;}}else good=0;
+            }
+        }
+    }
     // Exclude one unplayable gap from an established rate. A second long
     // interval is evidence of a slowdown. Raw pair validation stays independent.
     static double sourcePeriod(long[] samples,int n,long sum){
