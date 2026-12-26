@@ -224,6 +224,7 @@ for field in (ff,rr):
     for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2601)
 result=actual_synth(at,bt,ff,rr,tw,th,.5)
 expected=moving_pattern(4)
+print("Gradient/Census runtime MAE",mae_now(result,expected),"nearest",mae_now(moving_pattern(8),expected),flush=True)
 assert mae_now(result,expected)<mae_now(moving_pattern(8),expected),"gradient/Census runtime pipeline must improve nearest"
 assert result[0::4]==result[1::4]==result[2::4],"gradient runtime introduced tint"
 # Partial workgroups and actual capture sizes: fallback writes every pixel.
