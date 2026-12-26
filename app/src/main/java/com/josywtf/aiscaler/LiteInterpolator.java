@@ -9,7 +9,7 @@ import java.nio.*;
 // Pair-only GPU engine. Four original surfaces, two coarse and two fine flow
 // targets. No history, global brightness switch, readback or full GPU wait.
 final class LiteInterpolator {
-    private static final int N=AIFrameGen.RING,PYRAMID=2*N,CAMERA=3*N,COARSE=CAMERA+1,MID=COARSE+2,FINE=MID+1,SYNTH=FINE+4,IDENTITY=SYNTH+1,TOTAL=IDENTITY+1;
+    private static final int N=AIFrameGen.RING,COARSE=5*N,MID=COARSE+1,THIRD=MID+1,SCRATCH=THIRD+1,FINE=SCRATCH+1,SCENE=FINE+4,SYNTH=SCENE+2,IDENTITY=SYNTH+1,TOTAL=IDENTITY+1;
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String V300="#version 300 es\nin vec2 aPos;in vec2 aUV;out highp vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String COPY="#extension GL_OES_EGL_image_external : require\nprecision highp float;varying vec2 vUV;uniform highp samplerExternalOES image;uniform mat4 uMatrix;void main(){gl_FragColor=vec4(texture2D(image,(uMatrix*vec4(vUV,0.,1.)).xy).rgb,1.);}";
@@ -17,8 +17,8 @@ final class LiteInterpolator {
     private final int[] textures=new int[TOTAL],fbos=new int[TOTAL];
     private final long[] stamps=new long[N],lumaStamps=new long[N];
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private final int w,h,lw,lh,pw,ph,cw,ch,mw,mh,fw,fh,accuracy;private final float flowScale,flowStepX,flowStepY;private final boolean rgbaInput,simple;
-    private Program copy,luma,pyramid,camera,motion,mid,refine,synth,holdCopy,probeProgram;
+    private final int w,h,fw,fh,accuracy;private final int[] levelW=new int[4],levelH=new int[4],gridW=new int[4],gridH=new int[4];private final float flowScale,flowStepX,flowStepY;private final boolean rgbaInput,simple;
+    private Program copy,feature,search,smooth,scene,synth,holdCopy,probeProgram;private boolean halfFloat;
     private boolean computeSynthesis;
     private int preparedHits,preparedMisses,historyCandidates,prepReady,prepPending,budgetFallbacks;
     private float detail=AIFrameGen.PAIR_DETAIL;
@@ -234,7 +234,7 @@ final class LiteInterpolator {
             +" warp_coverage_permille="+(probeMoving==0?-1:(int)(probeWarped*1000L/probeMoving))
             +" fallback_weight_permille="+(probeMoving==0?-1:1000-(int)(probeWeight*1000L/(7L*probeMoving)))
             +" motion_step_proxy_permille="+(probeStepCount==0?-1:Math.round(probeStepError*1000/probeStepCount))
-            +" flow_diag_layout=2 flow_pyramid=16_4_1 flow_camera=local_candidate flow_scale="+flowScale+" motion_accuracy="+accuracy+" luma_size="+lw+"x"+lh+" fine_size="+fw+"x"+fh
+            +" flow_diag_layout=2 flow_pyramid=16_8_4_2 flow_estimator=gradient_census4 flow_scale="+flowScale+" motion_accuracy="+accuracy+" luma_size="+levelW[1]+"x"+levelH[1]+" fine_size="+fw+"x"+fh
             +" warp_both_pixels="+probeReasons[0]+" warp_forward_only_pixels="+probeReasons[1]+" warp_backward_only_pixels="+probeReasons[2]
             +" reject_flow_pixels="+probeReasons[3]+" reject_geometry_pixels="+probeReasons[4]+" reject_photo_pixels="+probeReasons[5]
             +" reject_evidence_pixels="+probeReasons[6]+" reject_visibility_pixels="+probeReasons[7];
@@ -257,22 +257,20 @@ final class LiteInterpolator {
     }
     LiteInterpolator(int width,int height,boolean rgbaInput,boolean simple,int motionScale){
         this.rgbaInput=rgbaInput;this.simple=simple;
-        w=width;h=height;accuracy=FrameTiming.scale(motionScale);
-        lw=FrameTiming.dimension(div(w,AIFrameGen.LUMA_DIVISOR),accuracy);lh=FrameTiming.dimension(div(h,AIFrameGen.LUMA_DIVISOR),accuracy);pw=div(lw,4);ph=div(lh,4);
-        // Match search radius and block footprint in normalized screen space.
-        flowScale=Math.max(1f,Math.min(3f,Math.min(w,h)/720f));flowStepX=flowScale/lw;flowStepY=flowScale/lh;
-        int coarse=Math.max(1,Math.round(AIFrameGen.COARSE_BLOCK*flowScale)),fine=Math.max(1,Math.round(AIFrameGen.FINE_BLOCK*flowScale));
-        mw=FrameTiming.dimension(div(w,coarse),accuracy);mh=FrameTiming.dimension(div(h,coarse),accuracy);
-        cw=FrameTiming.dimension(div(w,coarse*2),accuracy);ch=FrameTiming.dimension(div(h,coarse*2),accuracy);
-        fw=FrameTiming.dimension(div(w,fine),accuracy);fh=FrameTiming.dimension(div(h,fine),accuracy);
+        w=width;h=height;accuracy=Math.max(20,Math.min(100,motionScale));
+        for(int level=0;level<4;level++){int divisor=2<<level;levelW[level]=FrameTiming.dimension(div(w,divisor),accuracy);levelH[level]=FrameTiming.dimension(div(h,divisor),accuracy);gridW[level]=div(levelW[level],4);gridH[level]=div(levelH[level],4);}
+        // Synthesis still uses quarter-resolution displacement units.
+        flowScale=Math.max(1f,Math.min(3f,Math.min(w,h)/720f));flowStepX=flowScale/levelW[1];flowStepY=flowScale/levelH[1];
+        fw=gridW[0];fh=gridH[0];
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         reset();
         try{
             String version=GLES20.glGetString(GLES20.GL_VERSION);
             boolean es3=version!=null&&version.startsWith("OpenGL ES 3");
             if(es3&&!simple){int[] minor=new int[1];GLES30.glGetIntegerv(GLES30.GL_MINOR_VERSION,minor,0);computeSynthesis=minor[0]>=1;}
-            copy=new Program(rgbaInput?(es3?AIFrameGen.RGBA_COPY_ES3:RgbaCapture.sampler2D(COPY)):COPY);if(!simple){luma=new Program(AIFrameGen.motionShader(AIFrameGen.LUMA,es3));pyramid=new Program(AIFrameGen.motionShader(lw==pw*4&&lh==ph*4?AIFrameGen.PYRAMID_FAST:AIFrameGen.PYRAMID,es3));camera=new Program(AIFrameGen.motionShader(AIFrameGen.CAMERA,es3));motion=new Program(AIFrameGen.motionShader(AIFrameGen.MOTION,es3));mid=new Program(AIFrameGen.motionShader(AIFrameGen.MID,es3));
-            refine=new Program(AIFrameGen.motionShader(AIFrameGen.REFINE,es3));}synth=new Program(simple?AIFrameGen.SIMPLE_SYNTH:computeSynthesis?AIFrameGen.computeSynthesis():AIFrameGen.motionShader(AIFrameGen.SYNTH,es3),computeSynthesis);holdCopy=new Program(HOLD_COPY);
+            copy=new Program(rgbaInput?(es3?AIFrameGen.RGBA_COPY_ES3:RgbaCapture.sampler2D(COPY)):COPY);if(!simple){feature=new Program(AIFrameGen.FEATURES_ES3);search=new Program(AIFrameGen.SEARCH_ES3);smooth=new Program(AIFrameGen.SMOOTH_ES3);scene=new Program(AIFrameGen.SCENE_ES3);}
+            String extensions=es3?GLES20.glGetString(GLES20.GL_EXTENSIONS):null;halfFloat=extensions!=null&&extensions.contains("GL_EXT_color_buffer_float");
+            synth=new Program(simple?AIFrameGen.SIMPLE_SYNTH:computeSynthesis?AIFrameGen.computeSynthesis():AIFrameGen.motionShader(AIFrameGen.SYNTH,es3),computeSynthesis);holdCopy=new Program(HOLD_COPY);
             GLES20.glGenTextures(TOTAL,textures,0);GLES20.glGenFramebuffers(TOTAL,fbos,0);
             for(int i=0;i<TOTAL;i++){
                 // Blend uses only the isolated original ring and synthesis target.
@@ -283,18 +281,20 @@ final class LiteInterpolator {
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
                 int tw,th;
-                if(i<N||i>=SYNTH){tw=w;th=h;}else if(i<PYRAMID){tw=lw;th=lh;}else if(i<CAMERA){tw=pw;th=ph;}
-                else if(i==CAMERA){tw=th=1;}else if(i<MID){tw=cw;th=ch;}else if(i==MID){tw=mw;th=mh;}else{tw=fw;th=fh;}
-                if(i>=CAMERA&&i<FINE){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);}
-                // Use ordinary RGBA8 storage for every FG pass on ES3; ES2 uses RGBA.
-                // Keep capture-owned textures out of these framebuffer attachments.
-                // Ring and synthesis allocations can exchange ownership, so both
-                // must have immutable storage for imageStore on GLES 3.1+.
+                if(i<N||i>=SYNTH){tw=w;th=h;}else if(i<COARSE){int level=i/N-1;tw=levelW[level];th=levelH[level];}
+                else if(i< SCRATCH){int level=3-(i-COARSE);tw=gridW[level];th=gridH[level];}
+                else if(i<SCENE){tw=fw;th=fh;}else{tw=th=1;}
+                if(i>=COARSE&&i<SCENE){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);}
+                // Coarse fields use RG16F; final fields retain confidence and the edge guide in RGBA16F.
+                boolean fp16=halfFloat&&i>=COARSE&&i<SCENE,rgOnly=i<SCRATCH;
                 if(computeSynthesis&&(i<N||i==SYNTH))GLES30.glTexStorage2D(GLES20.GL_TEXTURE_2D,1,GLES30.GL_RGBA8,tw,th);
-                else GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,i==IDENTITY?GLES30.GL_R8:es3?GLES30.GL_RGBA8:GLES20.GL_RGBA,tw,th,0,i==IDENTITY?GLES30.GL_RED:GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);
+                else GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,fp16?(rgOnly?GLES30.GL_RG16F:GLES30.GL_RGBA16F):i==IDENTITY?GLES30.GL_R8:es3?GLES30.GL_RGBA8:GLES20.GL_RGBA,tw,th,0,fp16&&rgOnly?GLES30.GL_RG:i==IDENTITY?GLES30.GL_RED:GLES20.GL_RGBA,fp16?GLES30.GL_HALF_FLOAT:GLES20.GL_UNSIGNED_BYTE,null);
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbos[i]);
                 GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,textures[i],0);
                 int status=GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+                if(fp16&&(status!=GLES20.GL_FRAMEBUFFER_COMPLETE||GLES20.glGetError()!=GLES20.GL_NO_ERROR)){
+                    GLES20.glGetError();halfFloat=false;GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D,0,GLES30.GL_RGBA8,tw,th,0,GLES20.GL_RGBA,GLES20.GL_UNSIGNED_BYTE,null);status=GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER);
+                }
                 if(status!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Pair FG framebuffer "+i);
             }
             check("init");
@@ -432,7 +432,7 @@ final class LiteInterpolator {
     long shownBUs(){return shownRawB/1000;}
     int takeDroppedOriginals(){int n=dropped;dropped=0;return n;}
     int takeSkippedSynthesis(){int n=skipped;skipped=0;return n;}
-    String takeSkipReasons(){String s=queueStats()+" fg_storage=isolated_rgba8 synth_backend="+(computeSynthesis?"compute_image_store":"fragment_fbo")+" ring_copies="+ringCopies+" ring_texture_exchanges="+ringExchanges+" hold_texture_exchanges="+holdExchanges+" identity_status="+(simple?"disabled_blend":identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;ringCopies=ringExchanges=holdExchanges=identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" budget_blend="+budgetFallbacks+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_urgent_builds="+urgentBuilds+" flow_urgent_hits="+urgentHits;urgentBuilds=urgentHits=0;s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(stamps[selectedB]-stamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=budgetFallbacks=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
+    String takeSkipReasons(){String s=queueStats()+" fg_storage=isolated_rgba8 flow_fp16="+halfFloat+" flow_estimator=gradient_census4 synth_backend="+(computeSynthesis?"compute_image_store":"fragment_fbo")+" ring_copies="+ringCopies+" ring_texture_exchanges="+ringExchanges+" hold_texture_exchanges="+holdExchanges+" identity_status="+(simple?"disabled_blend":identityFailed?"disabled":identityProgram==null?"unavailable":"async")+" identity_checks="+identityChecks+" identity_matches="+identityMatches+" static_pairs="+staticPairs;ringCopies=ringExchanges=holdExchanges=identityChecks=identityMatches=staticPairs=0;s+=" prepared_hits="+preparedHits+" prepared_misses="+preparedMisses+" budget_blend="+budgetFallbacks+" skip_pair="+skipReasons[OriginalCadence.PAIR_GAP]+" skip_late="+skipReasons[OriginalCadence.TOO_LATE]+" underrun="+skipReasons[OriginalCadence.UNDERRUN]+" skip_ring="+skipReasons[OriginalCadence.RING_OVERRUN]+" native_slots="+skipReasons[OriginalCadence.NATIVE_RATE];s+=" flow_urgent_builds="+urgentBuilds+" flow_urgent_hits="+urgentHits;urgentBuilds=urgentHits=0;s+=" flow_precomputed="+precomputed+" eager_flows="+eagerFlows+" flow_builds="+flowBuilds+" flow_hits="+flowHits+" synth_passes="+synthBuilds+" synth_hits="+synthHits+" luma_passes="+lumaBuilds+" monotonic_holds="+holds+" endpoint_synth="+nearEndpoints+" midpoint_synth="+midpoints+" rejected_gap_max_us="+rejectGapMax/1000+" phase_error_max_us="+phaseErrorMax/1000+" ring_frames="+frames+" flow_on_demand="+flowLate+" precompute_no_pair="+precomputeNoPair+" precompute_cached="+precomputeCached+" duplicate_holds="+duplicateHolds+" prep_too_few="+prepTooFew+" prep_original="+prepOriginal+" prep_past="+prepPast+" prep_gap="+prepReasons[OriginalCadence.PAIR_GAP]+" prep_underrun="+prepReasons[OriginalCadence.UNDERRUN]+" prep_ring="+prepReasons[OriginalCadence.RING_OVERRUN]+" prep_native="+prepReasons[OriginalCadence.NATIVE_RATE]+" selected_target_us="+selectedTarget/1000+" selected_a_us="+(frames>0?stamps[selectedA]/1000:0)+" selected_b_us="+(frames>0?stamps[selectedB]/1000:0)+" selected_raw_pair_gap_us="+(frames>0?(stamps[selectedB]-stamps[selectedA])/1000:0)+" phase_min_permille="+(phaseMin==Long.MAX_VALUE?0:phaseMin)+" phase_max_permille="+phaseMax;preparedHits=preparedMisses=budgetFallbacks=0;prepTooFew=prepOriginal=prepPast=0;java.util.Arrays.fill(prepReasons,0);phaseMin=Long.MAX_VALUE;phaseMax=0;flowLate=precomputeNoPair=precomputeCached=duplicateHolds=0;java.util.Arrays.fill(skipReasons,0);eagerFlows=precomputed=flowBuilds=flowHits=synthBuilds=synthHits=lumaBuilds=holds=nearEndpoints=midpoints=0;rejectGapMax=phaseErrorMax=0;return s;}
     void traceSelected(FrameIntegrity trace,long submission,float phase){
         if(!heldSelection&&shownGenerated)trace.synthesis(shownRawA,shownRawB,shownTexture,textures[selectedA],textures[selectedB]);
         if(!heldSelection)trace.selected(shownTexture,SuperResolution.IDENTITY,shownGenerated,shownRawA,shownRawB,phase,submission);
@@ -440,24 +440,27 @@ final class LiteInterpolator {
     void presented(float phase){if(heldSelection)return;lastGap=pairGap();lastA=stamps[selectedA];lastB=stamps[selectedB];lastPhase=phase;lastTime=Math.max(lastTime,selectedTime);}
     private void ensureLuma(int i){
         if(lumaStamps[i]==stamps[i])return;
-        lumaBuilds++;target(N+i,lw,lh,luma);bind(luma,"image",0,textures[i]);GLES20.glUniform2f(luma.u("uStep"),100f/(accuracy*w),100f/(accuracy*h));draw(luma);target(PYRAMID+i,pw,ph,pyramid);bind(pyramid,"image",0,textures[N+i]);GLES20.glUniform2f(pyramid.u("uStep"),1f/lw,1f/lh);draw(pyramid);lumaStamps[i]=stamps[i];
-    }
-    private void flow(int a,int b,int raw,int fine,int previous,float ratio,boolean urgent){
-        target(CAMERA,1,1,camera);bind(camera,"a",0,textures[PYRAMID+a]);bind(camera,"b",1,textures[PYRAMID+b]);GLES20.glUniform2f(camera.u("uStep"),flowStepX,flowStepY);draw(camera);
-        target(raw,cw,ch,motion);bind(motion,"a",0,textures[PYRAMID+a]);bind(motion,"b",1,textures[PYRAMID+b]);bind(motion,"camera",2,textures[CAMERA]);GLES20.glUniform2f(motion.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(motion.u("uPatch"),1f/pw,1f/ph);draw(motion);
-        target(MID,mw,mh,mid);bind(mid,"a",0,textures[N+a]);bind(mid,"b",1,textures[N+b]);bind(mid,"seed",2,textures[raw]);bind(mid,"camera",3,textures[CAMERA]);GLES20.glUniform1f(mid.u("uUrgent"),urgent?1f:0f);GLES20.glUniform2f(mid.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(mid.u("uPatch"),2*flowStepX,2*flowStepY);draw(mid);
-        target(fine,fw,fh,refine);bind(refine,"a",0,textures[a]);bind(refine,"b",1,textures[b]);bind(refine,"seed",2,textures[MID]);
-        bind(refine,"scene",3,textures[CAMERA]);
-        bind(refine,"previousBack",4,textures[ratio==0?MID:previous+1]);
-        bind(refine,"previousForward",5,textures[ratio==0?MID:previous]);
-        GLES20.glUniform1f(refine.u("uHistory"),ratio);
-        GLES20.glUniform1f(refine.u("uDetail"),detail);
-        GLES20.glUniform2f(refine.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(refine.u("uPixel"),flowScale/w,flowScale/h);GLES20.glUniform2f(refine.u("uSeedStep"),1f/mw,1f/mh);draw(refine);
-        for(int unit=4;unit<=5;unit++){
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0);
+        lumaBuilds++;
+        for(int level=0;level<4;level++){
+            int dst=(level+1)*N+i,src=level*N+i;
+            target(dst,levelW[level],levelH[level],feature);bind(feature,"image",0,textures[src]);
+            GLES20.glUniform2f(feature.u("uStep"),1f/levelW[level],1f/levelH[level]);
+            GLES20.glUniform1f(feature.u("uSource"),level==0?1f:0f);draw(feature);
         }
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        lumaStamps[i]=stamps[i];
+    }
+    private void flow(int a,int b,int fine,int sceneSlot){
+        for(int level=3;level>=0;level--){
+            int dst=level==0?SCRATCH:COARSE+3-level;
+            int base=(level+1)*N;
+            target(dst,gridW[level],gridH[level],search);
+            bind(search,"a",0,textures[base+a]);bind(search,"b",1,textures[base+b]);
+            bind(search,"seed",2,textures[level==3?base+a:COARSE+2-level]);bind(search,"scene",3,textures[sceneSlot]);GLES20.glUniform1f(search.u("uSceneValid"),1f);
+            GLES20.glUniform2f(search.u("uStep"),flowStepX,flowStepY);
+            GLES20.glUniform2f(search.u("uLevelStep"),1f/levelW[level],1f/levelH[level]);
+            GLES20.glUniform1f(search.u("uSeeded"),level==3?0f:1f);GLES20.glUniform1f(search.u("uFine"),level==0?1f:0f);draw(search);
+        }
+        target(fine,fw,fh,smooth);bind(smooth,"field",0,textures[SCRATCH]);GLES20.glUniform2f(smooth.u("uStep"),1f/fw,1f/fh);draw(smooth);
     }
     boolean prepareNext(long target,long slot,long maxPair,boolean locked,boolean nativeRate){
         if(simple||nativeRate)return false;
@@ -504,9 +507,10 @@ final class LiteInterpolator {
         flowBuilds++;if(urgent)urgentBuilds++;
         try{
             ensureLuma(a);ensureLuma(b);
-            flow(a,b,COARSE,FINE+2*i,FINE+2*previous,ratio,urgent);
+            target(SCENE+i,1,1,scene);bind(scene,"a",0,textures[4*N+a]);bind(scene,"b",1,textures[4*N+b]);draw(scene);
+            flow(a,b,FINE+2*i,SCENE+i);
             if(trace!=null)trace.flow(stamps[a],stamps[b],textures[COARSE],textures[MID],textures[FINE+2*i],textures[FINE+2*previous+1],ratio);
-            flow(b,a,COARSE+1,FINE+2*i+1,FINE+2*previous,-ratio,urgent);
+            flow(b,a,FINE+2*i+1,SCENE+i);
             check("flow");
             cacheA[i]=stamps[a];cacheB[i]=stamps[b];cacheUrgent[i]=urgent;useFlow(i);
         }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
@@ -520,7 +524,7 @@ final class LiteInterpolator {
             if(!simple&&!fallback&&(flowA!=stamps[selectedA]||flowB!=stamps[selectedB]))throw new IllegalStateException("FG flow does not belong to selected pair");
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)||synthFallback!=fallback){
                 try{
-                    synthBuilds++;if(computeSynthesis)computeTarget();else target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);if(!simple){bind(synth,"forwardFlow",2,textures[FINE+2*flowSlot]);bind(synth,"backwardFlow",3,textures[FINE+2*flowSlot+1]);}
+                    synthBuilds++;if(computeSynthesis)computeTarget();else target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);if(!simple){bind(synth,"forwardFlow",2,textures[FINE+2*flowSlot]);bind(synth,"backwardFlow",3,textures[FINE+2*flowSlot+1]);bind(synth,"scene",4,textures[SCENE+flowSlot]);GLES20.glUniform1f(synth.u("uSceneValid"),fallback?0f:1f);GLES20.glUniform1f(synth.u("uOcclusion"),1f);}
                     GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));if(!simple){GLES20.glUniform1f(synth.u("uFallback"),fallback?1f:0f);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);}if(computeSynthesis)dispatchSynthesis();else draw(synth);check("synthesis");
                     synthA=stamps[selectedA];synthB=stamps[selectedB];synthPhase=phase;synthFallback=fallback;
                 }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
@@ -539,7 +543,7 @@ final class LiteInterpolator {
     }
     private void computeTarget(){
         drawTargetTexture=textures[SYNTH];
-        for(int unit=0;unit<4;unit++){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0);}
+        for(int unit=0;unit<5;unit++){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0);}
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
         GLES20.glUseProgram(synth.id);
@@ -561,7 +565,7 @@ final class LiteInterpolator {
     }
     private void target(int i,int w,int h,Program p){
         drawTargetTexture=textures[i];
-        for(int unit=0;unit<4;unit++){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0);}
+        for(int unit=0;unit<5;unit++){GLES20.glActiveTexture(GLES20.GL_TEXTURE0+unit);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,0);}
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,fbos[i]);GLES20.glViewport(0,0,w,h);
         // Packed motion fields are numeric data, not colors. Never dither their bytes.
         GLES20.glDisable(GLES20.GL_DITHER);GLES20.glDisable(GLES20.GL_BLEND);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_STENCIL_TEST);GLES20.glDisable(GLES20.GL_CULL_FACE);GLES20.glColorMask(true,true,true,true);GLES20.glUseProgram(p.id);
@@ -573,14 +577,14 @@ final class LiteInterpolator {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);
         quad.position(0);GLES20.glEnableVertexAttribArray(p.pos);GLES20.glVertexAttribPointer(p.pos,2,GLES20.GL_FLOAT,false,16,quad);
         if(p.uv>=0){quad.position(2);GLES20.glEnableVertexAttribArray(p.uv);GLES20.glVertexAttribPointer(p.uv,2,GLES20.GL_FLOAT,false,16,quad);}
-        int query=diagnostics==null?0:diagnostics.beginPass(p==copy||p==holdCopy?0:p==luma?1:p==pyramid?7:p==camera?8:p==mid?9:p==motion?2:p==refine?3:p==synth?4:p==probeProgram?6:5);
+        int query=diagnostics==null?0:diagnostics.beginPass(p==copy||p==holdCopy?0:p==feature?1:p==scene?8:p==search?2:p==smooth?3:p==synth?4:p==probeProgram?6:5);
         try{GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}finally{if(query!=0)diagnostics.endPass();GLES20.glDisableVertexAttribArray(p.pos);if(p.uv>=0)GLES20.glDisableVertexAttribArray(p.uv);}
     }
     private static void check(String stage){int e=GLES20.glGetError();if(e!=GLES20.GL_NO_ERROR)throw new IllegalStateException("Pair FG "+stage+" GL "+e);}
     void release(){
         releaseProbe();
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
-        for(Program p:new Program[]{copy,luma,pyramid,camera,motion,mid,refine,synth,holdCopy,identityProgram})if(p!=null)p.delete();
+        for(Program p:new Program[]{copy,feature,search,smooth,scene,synth,holdCopy,identityProgram})if(p!=null)p.delete();
         GLES20.glDeleteTextures(TOTAL,textures,0);GLES20.glDeleteFramebuffers(TOTAL,fbos,0);reset();
     }
 }

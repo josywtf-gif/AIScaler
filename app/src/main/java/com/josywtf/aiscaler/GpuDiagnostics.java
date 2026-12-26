@@ -46,6 +46,7 @@ final class GpuDiagnostics {
             if(ns>lastPresent)lastPresent=ns;
         }
     }
+    boolean sampling(){return enabled&&sampled;}
     int beginPass(int stage){if(!enabled||!sampled)return 0;if(queries.size()>=64){queryDropped++;return 0;}int id=GpuNative.beginTimer();if(id!=0)queries.addLast(new Query(id,stage,submission));return id;}
     void endPass(){GpuNative.endTimer();}
     void noteOutput(int kind){outputKind=kind;}

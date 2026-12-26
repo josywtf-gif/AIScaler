@@ -6,7 +6,7 @@ final class FrameTiming {
     static int target(int value){return Math.max(45,Math.min(120,value));}
     static int limiter(int value){return Math.max(30,Math.min(120,value));}
     static int scale(int value){return Math.max(25,Math.min(100,value));}
-    static int dimension(int nativeSize,int percent){return Math.max(1,Math.round(nativeSize*scale(percent)/100f));}
+    static int dimension(int nativeSize,int percent){return Math.max(1,Math.round(nativeSize*Math.max(20,Math.min(100,percent))/100f));}
     static int cap(int mode,int displayHz,int limit){
         int cap=Math.max(1,displayHz);
         if(mode>0)cap=Math.min(cap,target(mode));

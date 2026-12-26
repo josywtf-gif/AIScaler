@@ -82,6 +82,53 @@ path=pathlib.Path(sys.argv[1])
 names=("LUMA","PYRAMID","PYRAMID_FAST","CAMERA","MOTION","MID","REFINE","SYNTH","SIMPLE_SYNTH")
 legacy={name:program((path/(name+".frag")).read_text()) for name in names}
 programs={name:program((path/(name+"_ES3.frag")).read_text()) if name!="SIMPLE_SYNTH" else legacy[name] for name in names}
+# Production stage-2 descriptor, bounded four-level search, smoothing and scene shaders.
+new_fg={name:program((path/(name+".frag")).read_text()) for name in ("FEATURES_ES3","SEARCH_ES3","SMOOTH_ES3","SCENE_ES3")}
+def stage2_levels(src,w,h):
+    levels=[]
+    for level in range(4):
+        ww=max(1,(w+(2<<level)-1)//(2<<level));hh=max(1,(h+(2<<level)-1)//(2<<level))
+        src=draw(new_fg["FEATURES_ES3"],ww,hh,{"image":src},(1/ww,1/hh),floats={"uSource":float(level==0)})
+        levels.append((src,ww,hh))
+    return levels
+def stage2_flow(a,b,w,h):
+    seed=None
+    for level in reversed(range(4)):
+        at,ww,hh=a[level];bt,_,_=b[level];gw=(ww+3)//4;gh=(hh+3)//4
+        seed=draw(new_fg["SEARCH_ES3"],gw,gh,{"a":at,"b":bt,"seed":at if seed is None else seed},(4/w,4/h),extra={"uLevelStep":(1/ww,1/hh)},floats={"uSeeded":float(level!=3),"uFine":float(level==0)},nearest=True)
+    return draw(new_fg["SMOOTH_ES3"],gw,gh,{"field":seed},(1/gw,1/gh),nearest=True),gw,gh
+tw,th=128,96
+def stage2_pattern(dx,light):
+    return bytes(c for y in range(th) for x in range(tw) for c in (lambda v:(v,v,v,255))(40+((max(0,x-dx)*17+y*23+(max(0,x-dx)//5)*(y//7)*11)%120)+light))
+p0=stage2_levels(texture(tw,th,stage2_pattern(0,0)),tw,th)
+p1=stage2_levels(texture(tw,th,stage2_pattern(0,32)),tw,th)
+same,gw,gh=stage2_flow(p0,p0,tw,th)
+pixels=read(same,gw,gh)
+assert all(abs(pixels[i]-128)<=1 and abs(pixels[i+1]-128)<=1 for i in range(0,len(pixels),4)),"stage2 static motion"
+# Uniform additive light must not create coherent motion across the field.
+light,gw,gh=stage2_flow(p0,p1,tw,th)
+pixels=read(light,gw,gh)
+inside_pixels=[(y*gw+x)*4 for y in range(2,gh-2) for x in range(2,gw-2)]
+assert sum(abs(pixels[i]-128)<=2 and abs(pixels[i+1]-128)<=2 for i in inside_pixels)>=len(inside_pixels)*.75,"stage2 exposure motion"
+black=stage2_levels(texture(tw,th,bytes((0,0,0,255))*tw*th),tw,th)
+white=stage2_levels(texture(tw,th,bytes((255,255,255,255))*tw*th),tw,th)
+for p,q,expected in ((p0,p0,0),(black,white,255)):
+    cut=read(draw(new_fg["SCENE_ES3"],1,1,{"a":p[3][0],"b":q[3][0]},(1.,1.)),1,1)[0]
+    assert cut==expected,"stage2 scene cut"
+# A textured nonperiodic horizontal translation must produce positive forward
+# and negative backward motion in the interior, not just a successful shader compile.
+def moving_pattern(dx):
+    return bytes(c for y in range(th) for x in range(tw)
+                 for c in (lambda v:(v,v,v,255))(round(120+28*math.sin((x-dx)*.21+y*.17)+32*math.cos((x-dx)*.13-y*.31)+22*math.sin((x-dx)*.41-y*.07))))
+m0=stage2_levels(texture(tw,th,moving_pattern(0)),tw,th)
+m1=stage2_levels(texture(tw,th,moving_pattern(8)),tw,th)
+for first,second,sign in ((m0,m1,1),(m1,m0,-1)):
+    motion,gw,gh=stage2_flow(first,second,tw,th)
+    data=read(motion,gw,gh)
+    accepted=[(data[(y*gw+x)*4]-128)*sign for y in range(2,gh-2) for x in range(3,gw-3)
+              if data[(y*gw+x)*4+2]>51]
+    assert accepted and sum(v>0 for v in accepted)>=len(accepted)*.6,("stage2 motion direction",sign,accepted)
+print("Stage 2 gradient/Census static, exposure, scene and motion checks passed")
 # Compile the production compute variant on the same GLES 3.1+ implementation.
 compute_pid=g("CreateProgram",U)()
 compute_shader=shader(0x91B9,(path/"SYNTH_ES31.comp").read_text())
