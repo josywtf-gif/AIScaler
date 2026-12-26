@@ -52,8 +52,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final java.util.concurrent.atomic.AtomicInteger callbacks=new java.util.concurrent.atomic.AtomicInteger(),coalesced=new java.util.concurrent.atomic.AtomicInteger();
     private int captureEmpty,captureSlow,drawSlow;private long captureArrival,maxCaptureToRender,maxPulseDelay;
     private final float[] matrix=new float[16],cropTransform=new float[16];
-    private final android.graphics.RectF activeCrop=new android.graphics.RectF(0,0,1,1);private boolean lastStretch;
-    android.graphics.RectF sourceCrop(){return new android.graphics.RectF(activeCrop);}
+    private boolean lastStretch;
+    static android.graphics.RectF sourceCrop(int width,int height){float inset=UpscaleGeometry.stretchInset(width,height);return new android.graphics.RectF(inset,0,1f-inset,1);}
     private volatile SurfaceTexture texture;private Surface surface;
     private final boolean rgbaInput;private final int capturePath;private volatile RgbaCapture rgbaCapture;private RgbaCapture retiredCapture;private long resizeWaitUntil;
     private int sourceTarget(){return rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;}
@@ -160,10 +160,11 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             }
             integrity.begin(tracing&&rgbaInput,now,fresh,sourceWidth,sourceHeight,frameLog);
             boolean stretch=config.stretch;
-            // Geometry comes from the producer transform and the output viewport.
-            // Dark game content is not reliable evidence of padding; never zoom based on pixels.
+            // Stretch the central 16:9 region horizontally, only in final presentation.
+            // Do not infer bars from dark pixels or change capture/LSFG geometry.
             lastStretch=stretch;
             android.opengl.Matrix.setIdentityM(cropTransform,0);
+            if(stretch){float inset=UpscaleGeometry.stretchInset(sourceWidth,sourceHeight);cropTransform[0]=1f-2f*inset;cropTransform[12]=inset;}
             long dimensions=windowSize;
             android.graphics.Rect r=fitPresentation(outW,outH,(int)(dimensions>>>32),(int)dimensions,sourceWidth,sourceHeight,stretch);
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();

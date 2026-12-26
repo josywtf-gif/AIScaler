@@ -17,6 +17,11 @@ final class UpscaleGeometry {
         return new int[]{w,h};
     }
     private static int alignLong(int longer,int shorter){return Math.max(shorter,Math.min(2560,((longer+8)/16)*16));}
+    // Center 16:9 on wider landscape sources; never crop portrait or narrower sources.
+    static float stretchInset(int width,int height){
+        if(width<=0||height<=0||(long)width*9<=(long)height*16)return 0f;
+        return (float)((1.0-(16.0*height)/(9.0*width))*0.5);
+    }
     static int[] orient(int width,int height,boolean landscape){
         int longer=Math.max(width,height),shorter=Math.min(width,height);
         return landscape?new int[]{longer,shorter}:new int[]{shorter,longer};
