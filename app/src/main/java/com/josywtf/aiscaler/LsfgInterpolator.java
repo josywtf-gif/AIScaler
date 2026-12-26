@@ -9,7 +9,7 @@ import java.util.concurrent.Executors;
 
 /** GLES owns import/copy/queries; one worker owns all Vulkan operations.
  * AHB input/output ownership crosses APIs only behind completion fences.
- * One active pair and one latest-original mailbox. No generated-image copy or PTS queue.
+ * One active pair and a bounded FIFO of real originals. No generated-image copy.
  * Vulkan output AHBs stay exclusively readable by GLES until the last selected phase is drawn.
  */
 final class LsfgInterpolator {
@@ -37,7 +37,8 @@ final class LsfgInterpolator {
     private volatile boolean retired;
     private volatile String error;
     private volatile long cost,fenceWait,jobFinished;
-    private long pairStarted,pairStartStamp=Long.MIN_VALUE;
+    private long pairStarted,pairStartStamp=Long.MIN_VALUE,primeUntil;
+    private boolean needsPrime=true;
     private double pairPeriod;
     private boolean suspended,rateDirect;
     private long started,checkStarted,jobId=-1,jobStamp=Long.MIN_VALUE,acceptedId=-1,acceptedStamp=Long.MIN_VALUE,pairStartId=-1,lastSeenId=-1,rateId=-1;
@@ -50,8 +51,9 @@ final class LsfgInterpolator {
     }
     // Only real images require independent GLES storage. Rotate these roles instead
     // of blitting an original again at presentation time.
-    private Slot held=new Slot(),pair=new Slot(),latest=new Slot();
-    private boolean pairPending,latestPending,originalDue;
+    private Slot held=new Slot(),pair=new Slot();
+    private final LsfgPacing.OriginalQueue<Slot> originals=new LsfgPacing.OriginalQueue<>();
+    private boolean pairPending,originalDue;
     LsfgInterpolator(int w,int h,int scale,LsfgPacing planner,Consumer<LsfgInterpolator> wake){
         width=w;height=h;this.scale=scale;this.planner=planner;this.wake=wake;
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
@@ -62,7 +64,7 @@ final class LsfgInterpolator {
     void suspend(){
         if(suspended)return;
         suspended=true;
-        latestPending=pairPending=originalDue=false;
+        originals.clear();pairPending=originalDue=false;needsPrime=true;primeUntil=0;
         if(phase==READY){recordCompletion();phase=IDLE;mask=0;}
         else if(phase==BUSY)dropped=true;
         held.id=-1;held.stamp=Long.MIN_VALUE;acceptedId=-1;acceptedStamp=Long.MIN_VALUE;
@@ -95,7 +97,10 @@ final class LsfgInterpolator {
             if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("LSFG probe FBO");
             GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER,0);
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
-            allocateSlot(held);allocateSlot(pair);allocateSlot(latest);
+            allocateSlot(held);allocateSlot(pair);
+            for(int i=0;i<LsfgPacing.ORIGINAL_QUEUE_CAPACITY;i++){
+                Slot slot=new Slot();originals.recycle(slot);allocateSlot(slot);
+            }
             handle=LsfgNative.create(width,height);
             if(handle==0)throw new IllegalStateException("LSFG AHB allocation");
             for(int i=0;i<textures.length;i++)textures[i]=LsfgNative.texture(handle,i);
@@ -142,14 +147,14 @@ final class LsfgInterpolator {
         if(slot.tex!=0)GLES20.glDeleteTextures(1,new int[]{slot.tex},0);
     }
     private void offerInput(int texture,float[] matrix,long id,long stamp){
-        if(latestPending)planner.discard("mailbox_replaced");
-        copy(latest.fbo,texture,matrix);latest.id=id;latest.stamp=stamp;
-        latestPending=true;lastSeenId=id;
+        if(originals.full())planner.discard("original_fifo_overflow");
+        Slot slot=originals.acquire();originals.offer(slot);
+        copy(slot.fbo,texture,matrix);slot.id=id;slot.stamp=stamp;
+        lastSeenId=id;
     }
     private void startNext(int fps,double period){
-        if(phase!=IDLE||pairPending||!latestPending)return;
-        Slot spare=pair;pair=latest;latest=spare;
-        latestPending=false;pairPending=true;
+        if(phase!=IDLE||pairPending||originals.empty())return;
+        pair=originals.take(pair);pairPending=true;
         startPair(pair.tex,SuperResolution.IDENTITY,pair.id,pair.stamp,fps,period);
     }
     // The pair's real B is never sampled from a Vulkan-owned input AHB.
@@ -194,12 +199,12 @@ final class LsfgInterpolator {
     private void startPair(int tex,float[] transform,long id,long stamp,int fps,double period){
         if(id<=acceptedId)throw new IllegalStateException("LSFG source order");
         dropped=false;remainingMask=0;mask=0;
-        if(LsfgPacing.gap(acceptedStamp,stamp)){warm=3;planner.resetCredit();}
+        if(LsfgPacing.gap(acceptedStamp,stamp)){warm=3;planner.resetCredit();needsPrime=true;}
         else if(acceptedId>=0&&id!=acceptedId+1){
-            // Never interpolate across a real captured frame replaced in the mailbox.
+            // Never interpolate across a real captured frame lost to FIFO overflow.
             warm=Math.max(warm,2);planner.resetCredit();
         }
-        pairStartId=acceptedId;pairStartStamp=acceptedStamp;pairStarted=System.nanoTime();
+        pairStartId=acceptedId;pairStartStamp=acceptedStamp;pairStarted=System.nanoTime();primeUntil=0;
         pairPeriod=pairStartStamp!=Long.MIN_VALUE&&stamp>pairStartStamp&&stamp-pairStartStamp<=100_000_000L?stamp-pairStartStamp:period;
         acceptedId=jobId=id;acceptedStamp=jobStamp=stamp;jobFps=fps;
         current=submitted&1;
@@ -208,6 +213,7 @@ final class LsfgInterpolator {
         // Smooth input rate drives fractional credit; real PTS still locates each phase.
         mask=planner.mask(planner.sourcePeriod(period),fps);remainingMask=mask;
         if(mask==0){submit(0);return;}
+        if(needsPrime)primeUntil=pairStarted+LsfgPacing.initialLead(fps,planner.sourcePeriod(period));
         // The same EGL fence covers the input copy and the scene query.
         // Generate speculatively; never expose output before the guard approves it.
         probe();submit(mask);
@@ -232,7 +238,7 @@ final class LsfgInterpolator {
         if(retired||suspended)return;
         if(phase==FAILED)throw new IllegalStateException(error);
         if(outputTarget!=fps){
-            outputTarget=fps;
+            outputTarget=fps;needsPrime=true;primeUntil=0;
             if(pairPending){dropped=true;remainingMask=0;}
             planner.resetCredit();
         }
@@ -266,9 +272,12 @@ final class LsfgInterpolator {
         }
         suspended=false;
         service(fps,period);
+        // After a native-rate/thermal bypass, do not enqueue frames that are
+        // being displayed directly while the retired Vulkan job still owns its buffers.
+        if(held.id<0&&!pairPending&&phase==BUSY){originals.clear();return direct(tex,id,stamp);}
         if(id>lastSeenId)offerInput(tex,transform,id,stamp);
         startNext(fps,period);
-        planner.queueDepth(latestPending?1:0,(pairPending?1+Integer.bitCount(remainingMask):0)+(originalDue?1:0),
+        planner.queueDepth(originals.size(),(pairPending?1+Integer.bitCount(remainingMask):0)+(originalDue?1:0),
             pairPending?Math.max(0,now-pairStarted):0);
         // After the last synthetic phase, the next real B has priority, even
         // if the next native pair is already complete.
@@ -276,10 +285,13 @@ final class LsfgInterpolator {
         if(pairPending){
             boolean ordered=!dropped&&jobFps==fps&&LsfgPacing.followsOriginal(pairStartId,previous)
                 &&held.id==pairStartId&&held.stamp==pairStartStamp&&pair.stamp>held.stamp;
+            // Fill the look-ahead once, only while the real A is still held.
+            // Subsequent jobs start immediately after the previous GLES read.
+            if(ordered&&remainingMask!=0&&needsPrime&&now<primeUntil)return selectHeld(previous);
             int decision=LsfgPacing.nextPhase(mask,remainingMask,phase==READY&&batchStarted&&LsfgPacing.sceneApproved(cutResult),
-                ordered,Math.max(0,now-pairStarted),fps,pairPeriod,latestPending);
+                ordered,Math.max(0,now-pairStarted),fps,pairPeriod,!originals.empty());
             if(decision>=0){
-                remainingMask&=~(1<<decision);
+                needsPrime=false;primeUntil=0;remainingMask&=~(1<<decision);
                 selectedKind=2;selectedId=jobId;selectedStamp=LsfgPacing.phaseStamp(pairStartStamp,jobStamp,mask,decision);
                 planner.presented();return textures[2+decision];
             }
@@ -296,12 +308,9 @@ final class LsfgInterpolator {
                 return selectHeld(previous);
             }
         }
-        // A late worker must not block real gameplay. Show the newest available
-        // original when no earlier pair/phase is pending, then rewarm history.
-        if(!pairPending&&latestPending){
-            Slot spare=held;held=latest;latest=spare;latestPending=false;
-            warm=3;planner.resetCredit();planner.discard("worker_busy_original");
-        }
+        // A busy worker retains queued originals in order. Never jump ahead
+        // of the Vulkan history merely because its previous job is still retiring.
+        // The bounded FIFO and existing worker timeout limit genuine overload.
         return held.id<0?direct(tex,id,stamp):selectHeld(previous);
     }
     // Called strictly AFTER SGSR has issued the selected texture read.
@@ -325,7 +334,8 @@ final class LsfgInterpolator {
             finally{GPU.execute(()->{boolean safe=false;try{safe=LsfgNative.retire(h,f);}finally{relinquish(this,safe);}});}
         }else relinquish(this,true);
         if(!sameContext)return;
-        deleteSlot(held);deleteSlot(pair);deleteSlot(latest);
+        deleteSlot(held);deleteSlot(pair);originals.clear();
+        Slot slot;while((slot=originals.pollFree())!=null)deleteSlot(slot);
         if(copy!=0)GLES20.glDeleteProgram(copy);if(scene!=0)GLES20.glDeleteProgram(scene);
         if(queries[0]!=0)GLES30.glDeleteQueries(1,queries,0);
         if(probeFbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{probeFbo},0);

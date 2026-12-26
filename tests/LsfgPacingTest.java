@@ -140,6 +140,30 @@ public final class LsfgPacingTest {
                 }
             }
         }
+        // The three pending originals survive short worker bursts without
+        // replacing an earlier original. Only genuine overflow drops the oldest.
+        LsfgPacing.OriginalQueue<Integer> fifo=new LsfgPacing.OriginalQueue<>();
+        for(int i=1;i<=3;i++)fifo.recycle(i);
+        fifo.offer(fifo.acquire());fifo.offer(fifo.acquire());
+        require(fifo.size()==2&&!fifo.full(),"two pending originals fit");
+        require(fifo.take(4)==1,"oldest original first");
+        fifo.offer(fifo.acquire());fifo.offer(fifo.acquire());
+        require(fifo.full()&&fifo.size()==3,"bounded FIFO fills");
+        require(fifo.acquire()==2,"only full FIFO recycles oldest pending slot");
+        fifo.offer(2);
+        require(fifo.take(1)==3&&fifo.take(3)==4&&fifo.take(4)==2,"FIFO order after overflow");
+        fifo.clear();require(fifo.empty()&&!fifo.full(),"suspend drains queue");
+        for(int target:new int[]{60,90,120}){
+            long lead=LsfgPacing.initialLead(target,1_000_000_000./30);
+            require(lead>=33_333_333L+FrameTiming.period(target)&&lead<=67_000_000L,"initial look-ahead covers logged bursts");
+            int m=target==60?2:target==90?5:7;
+            require(LsfgPacing.nextPhase(m,m,true,true,lead,target,1_000_000_000./30,true)==Integer.numberOfTrailingZeros(m),"primed phase not stale");
+        }
+        // Once primed, a regular 30 Hz pair receives a full source interval
+        // between successive synthetic reads, covering the observed 33.2 ms burst.
+        long interval=2*FrameTiming.period(60);
+        for(long cost:new long[]{10_000_000L,24_700_000L,33_216_000L})
+            require(cost<interval&&LsfgPacing.nextPhase(2,2,true,true,interval,60,interval,true)==1,"primed 30 -> 60 phase ready");
         p.submitted(2);p.completed(20_000_000L,3_000_000L,17_000_000L);p.presented();
         String stats=p.takeStats();
         require(stats.contains("lsfg_phases=1")&&stats.contains("lsfg_fence_max_us=3000")&&stats.contains("lsfg_vk_wall_max_us=17000"),"separate timing");
