@@ -116,11 +116,11 @@ final class Ui {
         TextView state=text(c,"",12,MUTED);l.addView(state);
         observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов. LSFG работает при наличии ресурса GPU.":"Загрузите Lossless.dll в настройках приложения."),LosslessFile.STATUS_KEY);
         space(l,12);
-        options(l,"Адаптивная генерация",FrameGeneration.TARGET_KEY,60,new int[]{60,90,120},new String[]{"60 FPS","90 FPS","120 FPS"});
+        options(l,"Адаптивная генерация",FrameGeneration.TARGET_KEY,60,new int[]{45,60,90,120},new String[]{"45 FPS","60 FPS","90 FPS","120 FPS"});
         space(l,12);
         options(l,"Точность генерации",FrameGeneration.MOTION_SCALE_KEY,FrameGeneration.DEFAULT_MOTION_SCALE,new int[]{25,50,75,100},new String[]{"25%","50%","75%","100%"});
         l.addView(text(c,"Точность работы генерации: чем меньше, тем быстрее и менее точно. 75% — рекомендуемый режим; применяется при следующем запуске игры.",12,MUTED));
-        l.addView(text(c,"Целевой FPS ограничен доступной частотой экрана. Количество фаз LSFG адаптируется к частоте игры.",12,MUTED));
+        l.addView(text(c,"Целевой FPS ограничен доступной частотой экрана. Количество фаз LSFG адаптируется к частоте игры. Для 45 FPS предпочтительны 45 или 90 Гц.",12,MUTED));
     }
     static void captureSettings(LinearLayout l){
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});

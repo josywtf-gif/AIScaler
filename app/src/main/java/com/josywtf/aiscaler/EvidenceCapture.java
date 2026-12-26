@@ -26,6 +26,9 @@ final class EvidenceCapture {
         }
         interval=Math.max(interval,minimumInterval);
         if(session==null||failed||fbo[0]==0)return;
+        // Avoid touching GL state when no diagnostic readback is pending.
+        boolean pending=false;for(long fence:fences)if(fence!=0){pending=true;break;}
+        if(!pending)return;
         try{
             for(int i=0;i<SLOTS;i++){
                 if(fences[i]==0)continue;
@@ -110,7 +113,7 @@ final class EvidenceCapture {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
             GLES20.glClearColor(0,0,0,1);
             long cost=System.nanoTime()-started;maxCpuNs=Math.max(maxCpuNs,cost);
-            if(cost>2_000_000L){interval=Math.min(2_000_000_000L,interval*2);next=started+interval;}
+            if(cost>2_000_000L){interval=EvidenceCodec.backoff(interval);next=started+interval;}
         }
     }
     private void texture(int id,int sw,int sh,int stage){
