@@ -19,11 +19,12 @@ final class EvidenceCapture {
     private int requested,submitted,completed,budgetDrops,busyDrops,readDrops;
     private long maxCpuNs;
 
-    void begin(SessionLog log){
+    void begin(SessionLog log,long minimumInterval){
         if(log!=session){
             release();session=log;failed=false;next=0;interval=EvidenceCodec.INTERVAL;
             requested=submitted=completed=budgetDrops=busyDrops=readDrops=0;maxCpuNs=0;
         }
+        interval=Math.max(interval,minimumInterval);
         if(session==null||failed||fbo[0]==0)return;
         try{
             for(int i=0;i<SLOTS;i++){

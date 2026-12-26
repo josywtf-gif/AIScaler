@@ -51,19 +51,22 @@ final class LsfgPacing {
     void feedback(long cost,int fps,int mask,double sourcePeriod,long now,boolean missed){
         if(mask==0)return;
         boolean regressed=baseline>0&&sourcePeriod>baseline*1.35&&sourcePeriod>baseline*(Integer.bitCount(mask)+1)/1.15;
-        // Isolated fast samples must not erase recurring deadline misses.
+        // Scale-dependent native pipelines cannot be swapped safely in gameplay.
+        // Observe overload but do not reset history, downgrade or disable FG.
         slow=cost>workBudget(fps,sourcePeriod)||regressed?slow+1:Math.max(0,slow-1);
-        misses=missed?misses+2:Math.max(0,misses-1);
-        if(slow>=4||misses>=4){
-            slow=misses=0;
-            if(effectiveScale>25){
-                effectiveScale=effectiveScale>75?75:effectiveScale>50?50:25;
-                scaleChanges++;
-            }
-            // At the minimum accuracy, keep processing rather than deliberately
-            // suspending generation for 250 ms. Thermal and fault guards remain.
-            baseline=0;
-        }
+        misses=missed?misses+1:Math.max(0,misses-1);
+    }
+    static long phaseStamp(long a,long b,int mask,int pass){
+        if(b<=a||pass<0||pass>2||(mask&(1<<pass))==0)throw new IllegalArgumentException("Invalid LSFG phase");
+        // Native resource uniforms: midpoint, thirds (mask 5), or quarters (mask 7).
+        return a+(b-a)*(mask==5?(pass==0?1:2):pass+1)/(mask==5?3:4);
+    }
+    static long playoutDelay(double sourcePeriod,int fps){
+        long tick=FrameTiming.period(fps);
+        return Math.max(tick*2,Math.min(90_000_000L,(long)sourcePeriod+tick));
+    }
+    static long playoutDeadline(long now,long delay,int fps){
+        return now-delay+FrameTiming.period(fps)/2;
     }
     void submitted(int mask){jobs++;if(mask==0)warmJobs++;}
     void completed(long total,long fence,long vk){
