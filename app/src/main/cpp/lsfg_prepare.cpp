@@ -346,6 +346,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_josywtf_aiscaler_LsfgNative_init(JNIE
 extern "C" JNIEXPORT jlong JNICALL Java_com_josywtf_aiscaler_LsfgNative_fence(JNIEnv* e,jclass,jlong p){
     try{return reinterpret_cast<jlong>(session(p)->fence());}catch(const std::exception& x){fail(e,x.what());return 0;}
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_com_josywtf_aiscaler_LsfgNative_awaitProbe(JNIEnv*,jclass,jlong p,jlong fence){
+    return p&&session(p)->waitFence(reinterpret_cast<EGLSyncKHR>(fence))?JNI_TRUE:JNI_FALSE;
+}
 extern "C" JNIEXPORT void JNICALL Java_com_josywtf_aiscaler_LsfgNative_releaseGl(JNIEnv*,jclass,jlong p,jboolean sameContext){if(p)reinterpret_cast<Session*>(p)->releaseGl(sameContext==JNI_TRUE);}
 extern "C" JNIEXPORT jint JNICALL Java_com_josywtf_aiscaler_LsfgNative_inputFbo(JNIEnv* e,jclass,jlong p,jint i){
     try{if(i<0||i>1)throw std::runtime_error("Bad input index");return session(p)->images.at(i).fbo;}catch(const std::exception& x){fail(e,x.what());return 0;}

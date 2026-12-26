@@ -26,7 +26,7 @@ public final class LsfgPacingTest {
         for(int i=0;i<2;i++)p.feedback(40_000_000L,60,2,33_333_333.,now,true);
         require(p.accuracy(100)==25,"accuracy floor");
         for(int i=0;i<2;i++)p.feedback(40_000_000L,60,2,33_333_333.,now,true);
-        require(p.blocked(now)&&!p.blocked(now+250_000_000L),"short backoff only after misses at floor");
+        require(!p.blocked(now)&&p.accuracy(100)==25,"keep generating at accuracy floor");
         require(p.accuracy(75)==75&&!p.blocked(now),"explicit setting resets workload state");
         require(p.accuracy(75)==75,"unchanged setting preserves scale");
         LsfgPacing min=new LsfgPacing();min.accuracy(25);
@@ -37,8 +37,17 @@ public final class LsfgPacingTest {
         require(LsfgPacing.gap(1_000,150_000_000)&&LsfgPacing.stale(1_000,120_000_000,33_333_333.),"scene history gap/stale batch");
         require(LsfgPacing.workBudget(60,33_333_333.)>18_000_000L,"pair budget not refresh budget");
         require(!LsfgPacing.tooLate(20_000_000L,60,33_333_333.),"one missed refresh does not discard batch");
+        for(int source:new int[]{25,30,45}){
+            double period=1_000_000_000./source;
+            require(!LsfgPacing.probeMissed((long)period-1,10,11,60,period),"do not abandon a pending pair before the source deadline");
+            require(!LsfgPacing.probeMissed((long)Math.ceil(period)+1,10,10,60,period),"no newer original");
+            require(LsfgPacing.probeMissed((long)Math.ceil(period)+1,10,11,60,period),"advance real original after probe deadline");
+        }
         require(LsfgPacing.canPresent(11,10,now,now+33_000_000L,33_333_333.,60,60),"late but ordered phase");
         require(!LsfgPacing.canPresent(11,11,now,now,33_333_333.,60,60),"never interpolate after original B");
+        require(LsfgPacing.followsOriginal(10,10)&&!LsfgPacing.followsOriginal(10,11)&&!LsfgPacing.followsOriginal(10,9),"phase must follow its actual A");
+        LsfgPacing stable=new LsfgPacing();for(int i=0;i<200;i++)require(stable.mask(i%2==0?33_100_000.:33_570_000.,60)==2,"one midpoint for jittering 30 FPS");
+        LsfgPacing recurring=new LsfgPacing();recurring.accuracy(100);for(int i=0;i<4;i++){recurring.feedback(35_000_000L,60,2,33_333_333.,now,true);if(i<3)recurring.feedback(10_000_000L,60,2,33_333_333.,now,false);}require(recurring.accuracy(100)<100,"recurring misses must reduce workload");
         require(!LsfgPacing.canPresent(11,10,now,now+100_000_000L,33_333_333.,60,60),"stale phase");
         require(!LsfgPacing.canPresent(11,10,now,now,33_333_333.,60,90),"target changed");
         p.submitted(2);p.completed(20_000_000L,3_000_000L,17_000_000L);p.presented();

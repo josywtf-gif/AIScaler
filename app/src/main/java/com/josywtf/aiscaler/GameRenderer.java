@@ -92,20 +92,18 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     void pauseGeneration(){event("pause");stopLsfg();if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);generationPaused=true;limiterClock.reset();}
     private void stopLsfg(){if(lsfg!=null){lsfg.release();lsfg=null;}lsfgPacing.resetCredit();}
-    private boolean generationFault,probeQueued;
+    private boolean generationFault;
     private String lsfgBypass="off";
     private void scheduleProbe(LsfgInterpolator owner){
-        if(probeQueued||!owner.canPollProbe())return;
-        probeQueued=true;
+        if(!owner.canPollProbe())return;
         final EGLContext context=EGL14.eglGetCurrentContext();
-        view.postDelayed(()->view.queueEvent(()->{
-            probeQueued=false;
+        owner.requestProbeWake(()->view.queueEvent(()->{
             if(!valid||resizing||generationPaused||settings.mode==0||lsfg!=owner||
                 !context.equals(EGL14.eglGetCurrentContext())||context.equals(EGL14.EGL_NO_CONTEXT)||
                 EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
-            try{if(owner.pollProbe(FrameGeneration.cap(settings.mode,displayCap,settings.limiter)))scheduleProbe(owner);}
+            try{owner.pollProbe(FrameGeneration.cap(settings.mode,displayCap,settings.limiter));}
             catch(RuntimeException|LinkageError failure){event("lsfg_probe_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());view.requestRender();}
-        }),1);
+        }));
     }
     private void updateThermal(long now){
         if(now>=thermalPoll){thermalPoll=now+2_000_000_000L;android.os.PowerManager pm=view.getContext().getSystemService(android.os.PowerManager.class);thermal.observeTemperature(pm==null?0:pm.getCurrentThermalStatus(),SystemClock.elapsedRealtime());}
@@ -179,9 +177,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             long presentedId=sourceId;float[] selectedMatrix=matrix;
             if(config.mode==0)generationFault=false;
             if(config.mode>0)updateThermal(now);
-            boolean nativeRate=config.mode>0&&lsfgPacing.rateBypass(period,lastTarget,fresh);
             lsfgBypass=config.mode==0?"off":generationPaused?"paused":generationFault?"fault":!es3||!rgbaInput?"unsupported":
-                thermal.bypass()?"thermal":nativeRate?"native_rate":lsfgPacing.blocked(now)?"short_backoff":"none";
+                thermal.bypass()?"thermal":"none";
             boolean useLsfg="none".equals(lsfgBypass);
             if(!useLsfg){
                 if(config.mode==0||generationPaused||generationFault||!es3||!rgbaInput){
@@ -221,17 +218,21 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 if(!synth&&presentedId==sourceId)integrity.selected(selected,selectedMatrix,false,lastTimestamp,lastTimestamp,0,submissionId);
             }
             present(selected,rgbaInput,selectedMatrix,qualityLevel,grade,saturation,r);
+            // Submit the next pair immediately after the final output read,
+            // ahead of log/evidence GPU work; no change to AHB fence ownership.
+            if(useLsfg&&lsfg!=null){
+                try{
+                    if(synth)lsfg.afterPresent(directTexture,matrix,sourceId,lastTimestamp,lastTarget,period);
+                    lsfg.pollProbe(lastTarget);scheduleProbe(lsfg);
+                }catch(RuntimeException|LinkageError failure){
+                    event("lsfg_after_present_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());
+                }
+            }
             if(frameLog!=null)frameLog.frame("kind="+(synth?"lsfg":original?"direct":"repeat")+" submission_id="+submissionId+" monotonic_ns="+System.nanoTime()+" source_id="+sourceId+" source_pts_ns="+lastTimestamp+" texture="+selected+" presented_source_id="+presentedId+" fresh="+fresh+" capture_age_us="+(System.nanoTime()-captureArrival)/1000);
             if(tracing&&fresh&&evidence.due(System.nanoTime())){
                 // External OES cannot be attached as a read FBO; the final viewport is still valid evidence.
                 evidence.capture(submissionId,System.nanoTime(),sourceWidth,sourceHeight,rgbaInput?directTexture:0,0,0,0,0,0,0,
                     r.left,outH-r.bottom,r.width(),r.height(),"direct="+(!synth&&presentedId==sourceId)+" source_pts_ns="+lastTimestamp+" texture="+selected+" presented_source_id="+presentedId);
-            }
-            if(synth&&lsfg!=null){
-                try{lsfg.afterPresent(directTexture,matrix,sourceId,lastTimestamp,lastTarget,period);scheduleProbe(lsfg);}
-                catch(RuntimeException|LinkageError failure){
-                    event("lsfg_after_present_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());
-                }
             }
             if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
             finishDraw(now,true);report();

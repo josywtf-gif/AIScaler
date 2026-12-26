@@ -27,14 +27,18 @@ final class LsfgInterpolator {
     private final int width,height,scale;
     private final int[] textures=new int[5],inputFbos=new int[2],queries=new int[2],result=new int[1];
     private long handle;
-    private int copy,copyPos,copyUv,copyImage,copyMatrix,identity,identityPos,identityA,identityB,identityStep,scene,scenePos,sceneA,sceneB;
-    private int holdTex,holdFbo;
+    private int copy,copyPos,copyUv,copyImage,copyMatrix,scene,scenePos,sceneA,sceneB;
+    private int holdTex,holdFbo,probeFbo,probeBuffer;
     private volatile int phase=INIT;
-    private int probePolls;
+    private int cutResult;
+    private boolean probeWakeRequested;
     private android.opengl.EGLContext glContext;
     private volatile boolean retired;
     private volatile String error;
-    private volatile long cost,fenceWait;
+    private volatile long cost,fenceWait,jobFinished;
+    private long pairStarted,pairStartId=-1;
+    private double pairPeriod;
+    private boolean missedSlot;
     private boolean suspended,preserveOriginal;
     private long started,checkStarted,jobId=-1,jobStamp=Long.MIN_VALUE,acceptedId=-1,acceptedStamp=Long.MIN_VALUE,holdId=-1;
     private int submitted,current,mask,remaining,warm=3,jobFps;
@@ -71,7 +75,6 @@ final class LsfgInterpolator {
         try{
             if(directory==null||digest.length()!=64)throw new IllegalStateException("Загрузите Lossless.dll");
             copy=GameRenderer.link(V,COPY);copyPos=attr(copy,"aPos");copyUv=attr(copy,"aUV");copyImage=u(copy,"image");copyMatrix=u(copy,"uMatrix");
-            identity=GameRenderer.link(V,FrameIdentity.FRAGMENT);identityPos=attr(identity,"aPos");identityA=u(identity,"a");identityB=u(identity,"b");identityStep=u(identity,"uStep");
             scene=GameRenderer.link(V,LsfgScene.FRAGMENT);scenePos=attr(scene,"aPos");sceneA=u(scene,"a");sceneB=u(scene,"b");
             GLES30.glGenQueries(2,queries,0);
             int[] tmp=new int[1];GLES20.glGenTextures(1,tmp,0);holdTex=tmp[0];
@@ -85,6 +88,15 @@ final class LsfgInterpolator {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,holdFbo);
             GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,holdTex,0);
             if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("LSFG hold FBO");
+            // The probe never reads or writes the held presentation image.
+            GLES20.glGenRenderbuffers(1,tmp,0);probeBuffer=tmp[0];
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER,probeBuffer);
+            GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER,GLES30.GL_R8,1,1);
+            GLES20.glGenFramebuffers(1,tmp,0);probeFbo=tmp[0];
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,probeFbo);
+            GLES20.glFramebufferRenderbuffer(GLES20.GL_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_RENDERBUFFER,probeBuffer);
+            if(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)!=GLES20.GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("LSFG probe FBO");
+            GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER,0);
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
             handle=LsfgNative.create(width,height);
             if(handle==0)throw new IllegalStateException("LSFG AHB allocation");
@@ -118,18 +130,14 @@ final class LsfgInterpolator {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1);GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textures[current]);GLES20.glUniform1i(b,1);
     }
     private void probe(){
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,holdFbo);GLES20.glColorMask(false,false,false,false);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,probeFbo);GLES20.glColorMask(false,false,false,false);
         try{
-            // No full-resolution equality pass when this pair has no output credit.
-            if(mask!=0){
-                GLES20.glViewport(0,0,width,height);bindProbe(identity,identityA,identityB);
-                GLES20.glUniform2f(identityStep,1f/width,1f/height);
-                GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,queries[0]);try{draw(identityPos,-1);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
-            }
+            // Always generate the credited phases, including identical source images.
+            // Only a scene discontinuity is a reason to suppress interpolation.
             GLES20.glViewport(0,0,1,1);bindProbe(scene,sceneA,sceneB);
             GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,queries[1]);try{draw(scenePos,-1);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
         }finally{GLES20.glColorMask(true,true,true,true);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
-        GLES20.glFlush();checkStarted=System.nanoTime();probePolls=0;phase=CHECK;
+        checkStarted=System.nanoTime();cutResult=-1;probeWakeRequested=false;phase=CHECK;
     }
     private int query(int i){
         GLES30.glGetQueryObjectuiv(queries[i],GLES30.GL_QUERY_RESULT_AVAILABLE,result,0);
@@ -141,12 +149,13 @@ final class LsfgInterpolator {
         if(fence==0)throw new IllegalStateException("LSFG input fence");
         mask=selected;remaining=0;dropped=false;batchStarted=false;started=System.nanoTime();phase=BUSY;submitted++;planner.submitted(selected);
         GPU.execute(()->{long start=System.nanoTime();try{
-            fenceWait=LsfgNative.generate(h,fence,selected);cost=System.nanoTime()-start;phase=READY;
+            fenceWait=LsfgNative.generate(h,fence,selected);jobFinished=System.nanoTime();cost=jobFinished-start;phase=READY;
         }catch(RuntimeException|LinkageError failure){error=failure.toString();phase=FAILED;}});
     }
     private void startPair(int tex,float[] transform,long id,long stamp,int fps,double period){
         if(id<=acceptedId)return;
         if(LsfgPacing.gap(acceptedStamp,stamp)){warm=3;planner.resetCredit();}
+        pairStartId=acceptedId;pairStarted=System.nanoTime();pairPeriod=period;missedSlot=false;
         acceptedId=jobId=id;acceptedStamp=jobStamp=stamp;jobFps=fps;
         current=submitted&1;
         copy(inputFbos[current],tex,transform);
@@ -161,40 +170,65 @@ final class LsfgInterpolator {
         selectedId=holdId;selectedKind=holdId>previous?1:0;return holdTex;
     }
     private int direct(int tex,long id){selectedKind=-1;selectedId=id;return tex;}
-    boolean canPollProbe(){return !retired&&phase==CHECK&&probePolls<3;}
-    boolean pollProbe(int fps){
-        if(!canPollProbe())return false;
-        probePolls++;
-        processProbe(System.nanoTime(),fps);
-        return canPollProbe();
+    boolean canPollProbe(){return !retired&&phase==CHECK;}
+    // Wait for the GLES probe on the existing worker. Notify the GL event queue
+    // directly, without a UI timer or repeated speculative query polling.
+    void requestProbeWake(Runnable wake){
+        if(!canPollProbe()||probeWakeRequested)return;
+        long h=handle,fence=LsfgNative.fence(h);
+        if(fence==0)throw new IllegalStateException("LSFG probe fence");
+        probeWakeRequested=true;
+        GPU.execute(()->{
+            boolean signaled=LsfgNative.awaitProbe(h,fence);
+            if(signaled&&!retired)wake.run();
+        });
     }
+    void pollProbe(int fps){if(canPollProbe())processProbe(System.nanoTime(),fps);}
     private void processProbe(long now,int fps){
         if(retired||phase!=CHECK)return;
-        int changed=mask==0?1:query(0),cut=query(1);
-        if(changed>=0&&cut>=0){
+        if(cutResult<0)cutResult=query(1);
+        int cut=cutResult;
+        if(cut>=0){
             // After a synthetic phase, the paired original B is still owed.
-            // A cut/identity/no-credit result must not replace B before it is shown.
-            if(preserveOriginal&&(changed==0||cut!=0||mask==0||fps!=jobFps))return;
+            // A cut/no-credit result must not replace B before it is shown.
+            if(preserveOriginal&&(cut!=0||mask==0||fps!=jobFps))return;
             planner.probe(Math.max(0,now-checkStarted));
-            if(changed==0){planner.identity();holdId=jobId;planner.resetCredit();phase=IDLE;}
-            else if(cut!=0||mask==0||fps!=jobFps){
-                hold(textures[current],SuperResolution.IDENTITY,jobId);
+            if(cut!=0||mask==0||fps!=jobFps||jobId<=holdId){
+                if(mask!=0&&cut==0&&fps==jobFps&&jobId<=holdId)planner.feedback(Math.max(0,now-pairStarted),jobFps,mask,pairPeriod,now,true);
+                if(jobId>holdId)hold(textures[current],SuperResolution.IDENTITY,jobId);
                 if(cut!=0||fps!=jobFps){if(cut!=0)planner.cut();warm=2;planner.resetCredit();}
                 submit(0);
             }else submit(mask);
-        }else if(now-checkStarted>Math.max(35_000_000L,FrameTiming.period(fps)*2)){
+        }else if(now-checkStarted>250_000_000L){
             throw new IllegalStateException("Тайм-аут проверки пары LSFG");
         }
     }
     int select(int tex,float[] transform,long id,long stamp,long now,int fps,double period,long previous){
         suspended=false;
+        if(phase==FAILED)throw new IllegalStateException(error);
+        if(preserveOriginal){
+            // A ready pair may launch before showing B. Cut/no-credit
+            // still defer until B has been drawn (processProbe protects it).
+            if(phase==CHECK)processProbe(now,fps);
+            preserveOriginal=false;
+            if(holdId>previous)return holdChoice(previous);
+        }
         int state=phase;
-        if(state==FAILED)throw new IllegalStateException(error);
-        if(preserveOriginal){preserveOriginal=false;if(holdId>previous)return holdChoice(previous);}
         if(state==INIT){if(now-started>12_000_000_000L)throw new IllegalStateException("Тайм-аут запуска LSFG");return direct(tex,id);}
-        if(state==CHECK){processProbe(now,fps);state=phase;}
+        if(state==CHECK){
+            processProbe(now,fps);state=phase;
+            if(state==CHECK&&mask!=0&&holdId<=previous&&now-pairStarted>=FrameTiming.period(fps))missedSlot=true;
+            if(state==CHECK&&LsfgPacing.probeMissed(now-checkStarted,jobId,id,fps,period)){
+                // Keep the newest real original moving if the probe misses a
+                // source deadline; the obsolete pair will only advance history.
+                if(mask!=0&&holdId<jobId)planner.discard("probe_late");
+                if(id>holdId)hold(tex,transform,id);
+                return holdChoice(previous);
+            }
+        }
         if(state==BUSY){
             long elapsed=now-started;
+            if(mask!=0&&holdId<=previous&&now-pairStarted>=FrameTiming.period(fps))missedSlot=true;
             if(elapsed>350_000_000L)throw new IllegalStateException("Тайм-аут Vulkan");
             if(dropped||(mask!=0&&(LsfgPacing.tooLate(elapsed,jobFps,period)||!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps)))){
                 // Keep completed Vulkan history after a late pair. The next
@@ -205,7 +239,7 @@ final class LsfgInterpolator {
             return holdId>=0?holdChoice(previous):direct(tex,id);
         }
         if(state==READY){
-            if(mask!=0&&batchStarted&&!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps)){
+            if(mask!=0&&batchStarted&&(!LsfgPacing.followsOriginal(pairStartId,previous)||!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps))){
                 if(remaining!=0)planner.discard("stale_remaining");
                 if(id>holdId)hold(tex,transform,id);
                 mask=remaining=0;
@@ -213,10 +247,10 @@ final class LsfgInterpolator {
             if(!batchStarted){
                 recordCompletion();
                 if(mask!=0){
-                    boolean invalid=dropped||!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps);
-                    planner.feedback(cost,jobFps,mask,period,now,invalid);
+                    boolean invalid=dropped||!LsfgPacing.followsOriginal(pairStartId,previous)||!LsfgPacing.canPresent(jobId,previous,jobStamp,stamp,period,jobFps,fps);
+                    planner.feedback(Math.max(cost,jobFinished-pairStarted),jobFps,mask,pairPeriod,now,invalid||missedSlot);
                     if(invalid){
-                        planner.discard(dropped?"late_or_bypass":fps!=jobFps?"target_change":jobId<=previous?"already_presented":"stale");
+                        planner.discard(dropped?"late_or_bypass":fps!=jobFps?"target_change":jobId<=previous?"already_presented":!LsfgPacing.followsOriginal(pairStartId,previous)?"pair_order":"stale");
                         if(id>holdId)hold(tex,transform,id);
                         mask=0;
                     }else remaining=mask;
@@ -262,8 +296,10 @@ final class LsfgInterpolator {
             finally{GPU.execute(()->{boolean safe=false;try{safe=LsfgNative.retire(h,f);}finally{relinquish(this,safe);}});}
         }else relinquish(this,true);
         if(!sameContext)return;
-        if(copy!=0)GLES20.glDeleteProgram(copy);if(identity!=0)GLES20.glDeleteProgram(identity);if(scene!=0)GLES20.glDeleteProgram(scene);
+        if(copy!=0)GLES20.glDeleteProgram(copy);if(scene!=0)GLES20.glDeleteProgram(scene);
         if(queries[0]!=0)GLES30.glDeleteQueries(2,queries,0);
+        if(probeFbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{probeFbo},0);
+        if(probeBuffer!=0)GLES20.glDeleteRenderbuffers(1,new int[]{probeBuffer},0);
         if(holdFbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{holdFbo},0);
         if(holdTex!=0)GLES20.glDeleteTextures(1,new int[]{holdTex},0);
     }
