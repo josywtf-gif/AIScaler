@@ -125,7 +125,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "LSFG 3.1: умеренно сокращён стартовый запас задержки, усилена защита от сильных изменений изображения, реже выполняются глубокие GPU-снимки. SGSR1 и нативные шейдеры не изменены. Реальные плавность, отзывчивость и нагрев требуют проверки на устройстве."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Сохранён алгоритм LSFG 3.1, точность, pacing и SGSR1 из 0.9.118. Кеширование неизменных uniform-параметров финального рендера, более редкие глубокие GPU-снимки и диагностические fences. Реальный нагрев требует сравнения на устройстве."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"
