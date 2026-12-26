@@ -172,6 +172,27 @@ if version and version.startswith(b"OpenGL ES 3"):
         result=U();g("GetQueryObjectuiv",None,U,U,C.POINTER(U))(q.value,0x8866,C.byref(result))
         g("ColorMask",None,C.c_ubyte,C.c_ubyte,C.c_ubyte,C.c_ubyte)(1,1,1,1)
         assert bool(result.value)==bool(expected),"identity occlusion query"
+    # Exact tiled probe: odd edges, each position within a 2x2 block,
+    # one-code-value changes and ignored alpha, using the production shader.
+    tiled=program((path/"TILED_IDENTITY.frag").read_text())
+    tw,th=9,7
+    pixels=bytes((17,83,121,255))*(tw*th)
+    variants=[(pixels,0)]
+    for x,y in ((0,0),(1,0),(0,1),(1,1),(8,6),(8,3),(3,6)):
+        v=bytearray(pixels);v[4*(y*tw+x)+2]^=1;variants.append((v,1))
+    v=bytearray(pixels);v[3]^=1;variants.append((v,0))
+    for variant,expected in variants:
+        inputs={"a":texture(tw,th,pixels),"b":texture(tw,th,variant)}
+        w,h=(tw+1)//2,(th+1)//2
+        mask=read(draw(tiled,w,h,inputs,(0,0),clear=True),w,h)
+        assert sum(mask[i]!=0 for i in range(0,len(mask),4))==expected,"exact tiled RGB comparison"
+        g("ColorMask",None,C.c_ubyte,C.c_ubyte,C.c_ubyte,C.c_ubyte)(0,0,0,0)
+        g("BeginQuery",None,U,U)(0x8C2F,q.value)
+        draw(tiled,w,h,inputs,(0,0))
+        g("EndQuery",None,U)(0x8C2F)
+        result=U();g("GetQueryObjectuiv",None,U,U,C.POINTER(U))(q.value,0x8866,C.byref(result))
+        g("ColorMask",None,C.c_ubyte,C.c_ubyte,C.c_ubyte,C.c_ubyte)(1,1,1,1)
+        assert bool(result.value)==bool(expected),"tiled identity occlusion query"
     g("DeleteQueries",None,I,C.POINTER(U))(1,C.byref(q))
     assert g("GetError",U)()==0
 # Verify packed brightness is lossless at the original 512x256 grid.

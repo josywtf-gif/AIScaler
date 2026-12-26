@@ -8,6 +8,7 @@ public final class FrameShaderDump {
         java.nio.file.Files.writeString(dir.resolve("OUTPUT.frag"),AIQuality.OUTPUT.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("OUTPUT_BYPASS.frag"),AIQuality.OUTPUT_BYPASS.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
         java.nio.file.Files.writeString(dir.resolve("IDENTITY.frag"),FrameIdentity.FRAGMENT);
+        java.nio.file.Files.writeString(dir.resolve("TILED_IDENTITY.frag"),FrameIdentity.TILED_FRAGMENT);
         java.nio.file.Files.writeString(dir.resolve("LSFG_SCENE.frag"),LsfgScene.FRAGMENT);
         java.nio.file.Files.writeString(dir.resolve("PACKED_CROP.frag"),ContentCropPolicy.PACKED_FRAGMENT.replace("#extension GL_OES_EGL_image_external : require\n","").replace("samplerExternalOES","sampler2D"));
     }
