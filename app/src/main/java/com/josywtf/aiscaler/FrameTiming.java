@@ -1,6 +1,6 @@
 package com.josywtf.aiscaler;
 
-/** Monotonic render pacing; only the GL thread waits, never the main/capture threads. */
+/** Monotonic pacing driven by the display callback, never by a sleeping GL thread. */
 final class FrameTiming {
     private static final long SECOND=1_000_000_000L;
     static int target(int value){return Math.max(45,Math.min(120,value));}
@@ -20,22 +20,15 @@ final class FrameTiming {
         return anchor+(Math.max(0,now-anchor)/step+1)*step;
     }
     static final class Pacer {
-        private volatile int rate;
-        private volatile long deadline;
-        boolean due(long vsync,int fps){return rate!=fps||deadline==0||vsync+500_000L>=deadline;}
-        void reset(){deadline=0;rate=0;}
-        void await(int fps,long vsync){
-            if(fps<=0){reset();return;}
+        private int rate;
+        private long deadline;
+        synchronized boolean claim(long vsync,int fps){
+            if(fps<=0){reset();return false;}
             if(rate!=fps){deadline=0;rate=fps;}
-            long due=deadline,now=System.nanoTime();
-            // The kernel parks the GL thread; spurious/early wake-ups sleep again.
-            while(due>now){
-                long remaining=due-now;
-                try{Thread.sleep(remaining/1_000_000L,(int)(remaining%1_000_000L));}
-                catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}
-                now=System.nanoTime();
-            }
-            deadline=nextDeadline(due,System.nanoTime(),vsync,fps);
+            if(deadline!=0&&vsync+500_000L<deadline)return false;
+            deadline=nextDeadline(deadline,vsync,vsync,fps);
+            return true;
         }
+        synchronized void reset(){deadline=0;rate=0;}
     }
 }
