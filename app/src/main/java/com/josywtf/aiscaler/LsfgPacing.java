@@ -3,6 +3,28 @@ package com.josywtf.aiscaler;
 /** Source-time output credit; bounded work and hysteresis, independent of display stalls. */
 final class LsfgPacing {
     static final int MAX_PHASES=4;
+    static final int ORIGINAL_QUEUE_CAPACITY=3;
+    // Preallocated slots: drop the oldest pending original only on actual overflow.
+    // The active pair and held original never belong to this queue.
+    static final class OriginalQueue<T> {
+        private final java.util.ArrayDeque<T> ready=new java.util.ArrayDeque<>(ORIGINAL_QUEUE_CAPACITY);
+        private final java.util.ArrayDeque<T> free=new java.util.ArrayDeque<>(ORIGINAL_QUEUE_CAPACITY);
+        void recycle(T slot){free.addLast(slot);}
+        int size(){return ready.size();}
+        boolean empty(){return ready.isEmpty();}
+        boolean full(){return free.isEmpty();}
+        T acquire(){return full()?ready.removeFirst():free.removeFirst();}
+        void offer(T slot){ready.addLast(slot);}
+        T take(T spare){T next=ready.removeFirst();recycle(spare);return next;}
+        void clear(){while(!ready.isEmpty())recycle(ready.removeFirst());}
+        T pollFree(){return free.pollFirst();}
+    }
+    // Establish a small look-ahead once, after history warm-up. Do not add a
+    // fresh delay to every pair: subsequent output remains one phase per tick.
+    static long initialLead(int fps,double period){
+        long tick=FrameTiming.period(fps);
+        return Math.min(67_000_000L,Math.max(2*tick,(long)Math.ceil(period)+tick));
+    }
     private double credit;
     private int target,slow,misses,fastSamples,slowSamples,rateTarget,requestedScale,effectiveScale;
     private int jobs,warmJobs,completed,phases,readyPhases,discarded,identical,cuts,scaleChanges,backoffs,inputMax,outputMax,capacityLimited;
