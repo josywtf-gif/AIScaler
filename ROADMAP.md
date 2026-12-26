@@ -2,6 +2,10 @@
 
 Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno devices and compatible Qualcomm proprietary and Mesa Turnip game drivers. This is a compatibility target, not a claim that every device/driver has been tested. Turnip is a Vulkan driver; AIScaler currently presents through Android GLES/EGL. Test the game driver separately from the AIScaler GLES renderer.
 
+## P0 — 0.9.108 LSFG actual cadence
+- [ ] Hardware A/B 540p / 600p / 720p, system/Turnip game driver, 25–45 input to 60: require nonzero actual presented_synth during motion, useful_fps close to target, stable EGL present intervals, no temporal reversal, no return of colored/shadow artifacts.
+- [ ] Compare lsfg_jobs/completed/phases/discarded, lsfg_bypass/state, fence wait, Vulkan wall-time, effective accuracy and battery/CPU/GPU temperature with diagnostics off/on. Verify overload does not repeatedly recreate context at a fixed scale; verify thermal bypass, pause/resume and explicit scale changes. CI is not hardware validation.
+
 ## LSFG transition — 0.9.107
 
 - [x] Remove custom GLES generator; retain SGSR1, capture and limiter. Import DLL, prewarm GPU cache, connect cached Vulkan pipelines and AHB output.

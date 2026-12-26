@@ -13,6 +13,7 @@
 #include <core/shadermodule.hpp>
 #include <pe-parse/parse.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -323,10 +324,13 @@ struct Session {
         destroySync(display,sync);
         return status==EGL_CONDITION_SATISFIED_KHR;
     }
-    void generate(EGLSyncKHR sync,int mask){
+    jlong generate(EGLSyncKHR sync,int mask){
+        const auto start=std::chrono::steady_clock::now();
         if(!waitFence(sync))throw std::runtime_error("EGL input fence timed out");
+        const auto waited=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
         if(mask<0||mask>7||context<0)throw std::runtime_error("Invalid LSFG submission");
         LSFG_3_1::presentSelectedContext(context,uint32_t(mask));
+        return static_cast<jlong>(waited);
     }
 };
 Session* session(jlong p){if(!p)throw std::runtime_error("LSFG context closed");return reinterpret_cast<Session*>(p);}
@@ -349,8 +353,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_josywtf_aiscaler_LsfgNative_inputFbo(
 extern "C" JNIEXPORT jint JNICALL Java_com_josywtf_aiscaler_LsfgNative_texture(JNIEnv* e,jclass,jlong p,jint i){
     try{return session(p)->images.at(i).texture;}catch(const std::exception& x){fail(e,x.what());return 0;}
 }
-extern "C" JNIEXPORT void JNICALL Java_com_josywtf_aiscaler_LsfgNative_generate(JNIEnv* e,jclass,jlong p,jlong fence,jint mask){
-    try{session(p)->generate(reinterpret_cast<EGLSyncKHR>(fence),mask);}catch(const std::exception& x){fail(e,x.what());}catch(...){fail(e,"LSFG generation failed");}
+extern "C" JNIEXPORT jlong JNICALL Java_com_josywtf_aiscaler_LsfgNative_generate(JNIEnv* e,jclass,jlong p,jlong fence,jint mask){
+    try{return session(p)->generate(reinterpret_cast<EGLSyncKHR>(fence),mask);}catch(const std::exception& x){fail(e,x.what());}catch(...){fail(e,"LSFG generation failed");}return 0;
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_com_josywtf_aiscaler_LsfgNative_retire(JNIEnv*,jclass,jlong p,jlong fence){
     // If retirement is unconfirmed, quarantine the single session rather than reuse live buffers.
