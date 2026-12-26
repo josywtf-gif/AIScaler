@@ -54,3 +54,6 @@ if "VkPhysicalDeviceFeatures enabledFeatures{};" not in s:
     s=s.replace(old2,old2+",\n        .pEnabledFeatures = &enabledFeatures",1)
     p.write_text(s)
 PY
+
+# Apply audited AIScaler runtime integration to the pinned MIT dependency.
+python3 scripts/patch-lsfg-runtime.py "$root"

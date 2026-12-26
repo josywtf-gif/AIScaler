@@ -114,10 +114,9 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);
         switchSetting(l,"Генерация кадров (LSFG)","frameMode");
         TextView state=text(c,"",12,MUTED);l.addView(state);
-        observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов. Игровой движок подключается на следующем этапе.":"Загрузите Lossless.dll в настройках приложения."),LosslessFile.STATUS_KEY);
+        observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов. LSFG работает при наличии ресурса GPU.":"Загрузите Lossless.dll в настройках приложения."),LosslessFile.STATUS_KEY);
         space(l,12);
-        options(l,"Целевой FPS",FrameGeneration.TARGET_KEY,60,new int[]{45,60,90,120},new String[]{"45","60","90","120"});
-        space(l,8);slider(l,"Точное значение FPS",FrameGeneration.TARGET_KEY,60,45,120," FPS");
+        slider(l,"Целевой FPS",FrameGeneration.TARGET_KEY,60,45,120," FPS");
         space(l,12);
         options(l,"Точность генерации",FrameGeneration.MOTION_SCALE_KEY,100,new int[]{25,50,75,100},new String[]{"25%","50%","75%","100%"});
         l.addView(text(c,"Точность работы генерации: чем меньше, тем быстрее и менее точно",12,MUTED));

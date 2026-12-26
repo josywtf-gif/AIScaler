@@ -2,9 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
-## Unreleased — LSFG stage 1
-- Removed the custom GLES generator and its playout tests. Preserved original-frame capture and presentation, independent limiter and SGSR 1.
-- Added private DLL import, validation, asynchronous DXBC translation, GPU/driver/subgroup-keyed Vulkan prewarm cache and Russian LSFG controls. Actual runtime generation is intentionally not connected yet. Device validation remains required.
+## 0.9.107 — возврат LSFG (Vulkan)
+- Удалён самописный GLES-генератор. Импорт пользовательского Lossless.dll, асинхронная валидация, DXBC→SPIR-V и кэш Vulkan с привязкой к GPU/драйверу.
+- В игре загружаются кэшированные шейдеры, используется один переиспользуемый командный буфер с fence. GLSurfaceView не ждёт завершения Vulkan на CPU. Пропущенный результат не переиспользует ещё занятый AHB. Выход генератора — непосредственно в неизменённый SGSR1; копии входа и удерживаемого кадра только на GPU.
+- Цель 45–120 FPS одним ползунком, точность 25/50/75/100%, независимый лимитер. Адаптивное количество фаз, отключение потока при статике, смене сцены, избыточной нагрузке и сильном нагреве, выход оригиналов при сбое. Реальные FPS, HUD, артефакты и температура требуют проверки на устройстве.
+- GPLv3 для проекта; лицензии зависимостей сохранены.
 
 ## 0.9.106
 - Gradient/Census: адаптивный порог в тёмных зонах, нулевая уверенность без локальной текстуры; подавление одиночных выбросов 3×3 в пикселях захвата.

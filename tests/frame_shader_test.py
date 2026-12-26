@@ -257,3 +257,21 @@ if version and version.startswith(b"OpenGL ES 3"):
     assert read(copied,w,h)==b"".join(original[y*w*4:(y+1)*w*4] for y in reversed(range(h))),"GPU capture copy changed RGB or orientation"
     g("DeleteFramebuffers",None,I,C.POINTER(U))(1,C.byref(dest))
     print("1303x600 GPU capture blit passed")
+
+# The exact production cut/HUD guard is independent of proprietary LSFG modules.
+scene=program((path/"LSFG_SCENE.frag").read_text())
+sw,sh=64,64
+dark=bytes((15,15,15,255))*sw*sh
+bright=bytes((235,235,235,255))*sw*sh
+mild=bytes((35,35,35,255))*sw*sh
+hud=bytearray(dark)
+for y in range(29,35):
+    for x in range(29,35):
+        hud[(y*sw+x)*4:(y*sw+x)*4+4]=bytes((235,235,235,255))
+def cut(a,b):
+    return read(draw(scene,1,1,{"a":texture(sw,sh,a),"b":texture(sw,sh,b)},(0,0),clear=True),1,1)[0]!=0
+assert not cut(dark,dark),"static image must not be a cut"
+assert not cut(dark,mild),"small exposure change is not a cut"
+assert cut(dark,bright),"hard cut"
+assert cut(dark,hud),"abrupt isolated center/HUD risk"
+print("LSFG scene discontinuity and center risk guards passed")

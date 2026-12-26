@@ -12,7 +12,7 @@ import java.util.concurrent.ExecutorService;
 // Import only the user's DLL, in app-private storage. It is never executed or packaged.
 final class LosslessFile {
     static final String STATUS_KEY="lsfgStatus";
-    private static final String ACTIVE="lsfgActiveDir",ERROR="lsfgError",MIGRATED="lsfgStage1Migrated";
+    private static final String ACTIVE="lsfgActiveDir",DIGEST="lsfgDigest",ERROR="lsfgError",MIGRATED="lsfgStage1Migrated";
     private static final int EMPTY=0,PREPARING=1,READY=2,FAILED=3;
     private static final long MAX=64L*1024*1024;
     private static final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -35,6 +35,8 @@ final class LosslessFile {
         String name=Ui.prefs(c).getString(ACTIVE,"");
         return name.matches("lsfg-[a-zA-Z0-9_-]+")?new File(c.getFilesDir(),name):null;
     }
+    static String cachePath(Context c){File dir=active(c);return dir==null?null:dir.getAbsolutePath();}
+    static String digest(SharedPreferences p){return p.getString(DIGEST,"");}
     static synchronized void initialize(Context c){
         Context app=c.getApplicationContext();SharedPreferences p=Ui.prefs(app);
         if(!p.getBoolean(MIGRATED,false)){
@@ -68,8 +70,8 @@ final class LosslessFile {
                 String error=LsfgNative.prepare(dll.getAbsolutePath(),dir.getAbsolutePath(),digest);
                 if(error!=null)throw new IOException(error);
                 // Only expose the new directory after validation, translation and every pipeline succeeds.
-                if(!p.edit().putString(ACTIVE,dir.getName()).commit()){
-                    SharedPreferences.Editor restore=p.edit();if(old!=null)restore.putString(ACTIVE,old.getName());else restore.remove(ACTIVE);restore.apply();
+                if(!p.edit().putString(ACTIVE,dir.getName()).putString(DIGEST,digest).commit()){
+                    SharedPreferences.Editor restore=p.edit().remove(DIGEST);if(old!=null)restore.putString(ACTIVE,old.getName());else restore.remove(ACTIVE);restore.apply();
                     throw new IOException("Не удалось сохранить состояние LSFG");
                 }
                 progress=100;working=false;

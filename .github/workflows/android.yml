@@ -47,13 +47,17 @@ jobs:
           test -x "$SDKMANAGER"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" 'ndk;28.2.13676358' 'cmake;3.22.1'
       - name: Fetch pinned LSFG sources
-        run: bash -n scripts/fetch-lsfg.sh && bash scripts/fetch-lsfg.sh
+        run: bash -n scripts/fetch-lsfg.sh && python3 -m py_compile scripts/patch-lsfg-runtime.py && bash scripts/fetch-lsfg.sh
       - name: Prepare Java test classes
         run: mkdir -p /tmp/fg-test
       - name: Test render timing and motion resolution
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/FrameTiming.java tests/FrameTimingTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.FrameTimingTest
+      - name: Test LSFG fractional pacing and fallback
+        run: |
+          javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/FrameTiming.java app/src/main/java/com/josywtf/aiscaler/LsfgPacing.java tests/LsfgPacingTest.java
+          java -cp /tmp/fg-test com.josywtf.aiscaler.LsfgPacingTest
       - name: Test thermal guard
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/FrameTiming.java app/src/main/java/com/josywtf/aiscaler/ThermalGuard.java tests/ThermalGuardTest.java
@@ -78,14 +82,14 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/FrameIdentity.java app/src/main/java/com/josywtf/aiscaler/FrameStrip.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/FrameIdentityTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.FrameIdentityTest
-      - name: Test retained quality and capture shaders on software GLES
+      - name: Test SGSR, capture and LSFG scene guards on software GLES
         env:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl1 libgles2 libgl1-mesa-dri
-          javac -cp /tmp/fg-test -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/PostProcess.java app/src/main/java/com/josywtf/aiscaler/AIQuality.java tests/FrameShaderDump.java
+          javac -cp /tmp/fg-test -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/PostProcess.java app/src/main/java/com/josywtf/aiscaler/AIQuality.java app/src/main/java/com/josywtf/aiscaler/LsfgScene.java tests/FrameShaderDump.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.FrameShaderDump /tmp/fg-shaders
           python3 tests/frame_shader_test.py /tmp/fg-shaders
       - name: Test spatial quality policy
@@ -121,7 +125,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Уменьшены блочные артефакты и мерцания теней: адаптивный Census, нулевая уверенность однородных зон, подавление одиночных выбросов 3×3 и плавный вес проекции. При локально ненадёжном движении используется свежий оригинал. Автобайпас при 54 FPS и выше с гистерезисом возврата ниже 50 FPS (цель 60 FPS). SGSR 1 и захват сохранены. Реальная плавность и температура требуют проверки на Adreno/Turnip."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Возвращена генерация кадров LSFG 3.1 (Vulkan) с импортом пользовательского Lossless.dll в настройках, предварительной компиляцией и кэшем GPU. Целевой FPS 45–120 одним ползунком, точность 25–100%, независимый лимитер. Выход AHardwareBuffer направляется в неизменённый SGSR 1 без CPU-копирования LSFG. Добавлены пропуск статичных кадров, защита резких смен сцены, ограничение нагрузки и тепловой сквозной режим. При неподдерживаемом драйвере или тайм-ауте используются оригинальные кадры. Проверки CI не заменяют тестирование с DLL на Adreno/Mali и Turnip."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"

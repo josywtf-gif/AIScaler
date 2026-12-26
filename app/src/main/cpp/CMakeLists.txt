@@ -18,4 +18,4 @@ add_subdirectory("${LSFG_ROOT}/thirdparty/pe-parse/pe-parser-library" "${CMAKE_B
 add_subdirectory("${LSFG_ROOT}/framegen" "${CMAKE_BINARY_DIR}/framegen" EXCLUDE_FROM_ALL)
 add_library(aiscaler_lsfg SHARED lsfg_prepare.cpp lsfg_translate.cpp)
 target_include_directories(aiscaler_lsfg PRIVATE "${LSFG_ROOT}/include")
-target_link_libraries(aiscaler_lsfg PRIVATE lsfg-vk-framegen dxbc pe-parse volk android log)
+target_link_libraries(aiscaler_lsfg PRIVATE lsfg-vk-framegen dxbc pe-parse volk android log EGL GLESv2)
