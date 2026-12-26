@@ -2,6 +2,16 @@
 
 Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno devices and compatible Qualcomm proprietary and Mesa Turnip game drivers. This is a compatibility target, not a claim that every device/driver has been tested. Turnip is a Vulkan driver; AIScaler currently presents through Android GLES/EGL. Test the game driver separately from the AIScaler GLES renderer.
 
+## P0 — 0.9.111 buffered LSFG
+- [ ] Hardware: compare diagnostics off/deep on 540p/600p/720p at selected rates, verify PTS monotonicity, EGL present and useful FPS, input/output queue drops, latency and thermals. Test scene cuts, pause/resume and Turnip artifacts; static native rate must not force unnecessary phases.
+- [ ] Further capture isolation and seamless native scale adaptation require separate Vulkan/capture design; current scale is fixed for the session.
+
+## P0 — 0.9.110 continuous LSFG
+- [ ] Hardware: static → moving → static, 25–45 input to selected 60/90/120 where supported; no identity bypass, no reversed phase, stable actual presents and reduced repeated slots. Validate heat, scene cuts and Adreno/Turnip separately.
+
+## P0 — 0.9.109 LSFG probe deadlines
+- [ ] Hardware A/B 540p / 600p / 720p on Adreno with system/Turnip, moving 25–45 input to 60: check probe p99/max, discarded probe_late, actual useful/present cadence, thermals and artifacts, both diagnostics off/on. Source PTS gaps are tracked separately; static duplicates are not fake synthesized motion. CI does not prove hardware smoothness.
+
 ## P0 — 0.9.108 LSFG actual cadence
 - [ ] Hardware A/B 540p / 600p / 720p, system/Turnip game driver, 25–45 input to 60: require nonzero actual presented_synth during motion, useful_fps close to target, stable EGL present intervals, no temporal reversal, no return of colored/shadow artifacts.
 - [ ] Compare lsfg_jobs/completed/phases/discarded, lsfg_bypass/state, fence wait, Vulkan wall-time, effective accuracy and battery/CPU/GPU temperature with diagnostics off/on. Verify overload does not repeatedly recreate context at a fixed scale; verify thermal bypass, pause/resume and explicit scale changes. CI is not hardware validation.

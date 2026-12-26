@@ -14,6 +14,12 @@ public final class FrameTimingTest {
         long due=start;int count=0;long period=FrameTiming.period(60);
         for(int i=0;i<60;i++){long v=start+i*period;if(v+500_000L>=due){count++;due=FrameTiming.nextDeadline(due,v,0,45);}}
         check(count==45||count==46,"45fps on 60Hz: "+count);
+        FrameTiming.Pacer pacer=new FrameTiming.Pacer();
+        int claimed=0;
+        for(int i=0;i<120;i++){long v=start+i*p;if(pacer.claim(v,45))claimed++;check(!pacer.claim(v,45),"one request per vsync");}
+        check(claimed==90,"45 on 60 without render-thread sleeps: "+claimed);
+        pacer.reset();check(pacer.claim(start,60)&&pacer.claim(start+p,60),"each 60Hz tick");
+        check(pacer.claim(start+5*p,60)&&!pacer.claim(start+5*p,60),"skip missed slots, never burst");
         System.out.println("Frame timing, limiter and motion resolution policy passed");
     }
 }
