@@ -21,19 +21,18 @@ final class LsfgInterpolator {
         if(owner!=null)return false;owner=s;return true;
     }
     private static synchronized void relinquish(LsfgInterpolator s,boolean safe){if(owner==s){if(safe)owner=null;else quarantined=true;}}
-    private static final int INIT=0,IDLE=1,CHECK=2,BUSY=3,READY=4,FAILED=-1;
+    private static final int INIT=0,IDLE=1,BUSY=3,READY=4,FAILED=-1;
     private static final String V="attribute vec2 aPos;attribute vec2 aUV;varying highp vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     private static final String COPY="precision mediump float;varying highp vec2 vUV;uniform sampler2D image;uniform highp mat4 uMatrix;void main(){gl_FragColor=texture2D(image,(uMatrix*vec4(vUV,0.,1.)).xy);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final LsfgPacing planner;
     private final int width,height,scale;
-    private final int[] textures=new int[5],inputFbos=new int[2],queries=new int[1],result=new int[1];
+    private final int[] textures=new int[2+LsfgPacing.MAX_PHASES],inputFbos=new int[2],queries=new int[1],result=new int[1];
     private long handle;
     private int copy,copyPos,copyUv,copyImage,copyMatrix,scene,scenePos,sceneA,sceneB;
     private int probeFbo,probeBuffer;
     private volatile int phase=INIT;
     private int cutResult;
-    private boolean probeWakeRequested;
     private android.opengl.EGLContext glContext;
     private volatile boolean retired;
     private volatile String error;
@@ -58,14 +57,13 @@ final class LsfgInterpolator {
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
     }
     int scale(){return scale;}
-    String state(){if(rateDirect)return "native_rate";switch(phase){case INIT:return "init";case IDLE:return "idle";case CHECK:return "probe";case BUSY:return "busy";case READY:return "ready";default:return "failed";}}
+    String state(){if(rateDirect)return "native_rate";switch(phase){case INIT:return "init";case IDLE:return "idle";case BUSY:return "busy";case READY:return "ready";default:return "failed";}}
     // Thermal/pause bypass must never publish an in-flight batch on resume.
     void suspend(){
         if(suspended)return;
         suspended=true;
         latestPending=pairPending=originalDue=false;
         if(phase==READY){recordCompletion();phase=IDLE;mask=0;}
-        else if(phase==CHECK){phase=IDLE;mask=0;}
         else if(phase==BUSY)dropped=true;
         held.id=-1;held.stamp=Long.MIN_VALUE;acceptedId=-1;acceptedStamp=Long.MIN_VALUE;
         lastSeenId=-1;remainingMask=0;warm=3;planner.resetCredit();
@@ -100,7 +98,7 @@ final class LsfgInterpolator {
             allocateSlot(held);allocateSlot(pair);allocateSlot(latest);
             handle=LsfgNative.create(width,height);
             if(handle==0)throw new IllegalStateException("LSFG AHB allocation");
-            for(int i=0;i<5;i++)textures[i]=LsfgNative.texture(handle,i);
+            for(int i=0;i<textures.length;i++)textures[i]=LsfgNative.texture(handle,i);
             for(int i=0;i<2;i++)inputFbos[i]=LsfgNative.inputFbo(handle,i);
             long h=handle;started=System.nanoTime();phase=INIT;
             GPU.execute(()->{try{if(!retired){LsfgNative.init(h,directory,digest,FrameTiming.flowDivisor(width,height,scale));phase=IDLE;if(!retired)wake.accept(this);}}catch(RuntimeException|LinkageError failure){error=failure.toString();phase=FAILED;}});
@@ -177,7 +175,7 @@ final class LsfgInterpolator {
             GLES20.glViewport(0,0,1,1);bindProbe(scene,sceneA,sceneB);
             GLES30.glBeginQuery(GLES30.GL_ANY_SAMPLES_PASSED,queries[0]);try{draw(scenePos,-1);}finally{GLES30.glEndQuery(GLES30.GL_ANY_SAMPLES_PASSED);}
         }finally{GLES20.glColorMask(true,true,true,true);GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);}
-        checkStarted=System.nanoTime();cutResult=-1;probeWakeRequested=false;phase=CHECK;
+        checkStarted=System.nanoTime();cutResult=-1;
     }
     private int query(int i){
         GLES30.glGetQueryObjectuiv(queries[i],GLES30.GL_QUERY_RESULT_AVAILABLE,result,0);
@@ -208,33 +206,25 @@ final class LsfgInterpolator {
         copy(inputFbos[current],tex,transform);
         if(warm>0){warm--;submit(0);return;}
         // Smooth input rate drives fractional credit; real PTS still locates each phase.
-        mask=planner.mask(period,fps);remainingMask=mask;
+        mask=planner.mask(planner.sourcePeriod(period),fps);remainingMask=mask;
         if(mask==0){submit(0);return;}
-        probe();
+        // The same EGL fence covers the input copy and the scene query.
+        // Generate speculatively; never expose output before the guard approves it.
+        probe();submit(mask);
     }
-    boolean canPollProbe(){return !retired&&phase==CHECK;}
-    // A worker waits for the probe, while GLES remains free to present.
-    void requestProbeWake(Runnable wake){
-        if(!canPollProbe()||probeWakeRequested)return;
-        long h=handle,fence=LsfgNative.fence(h);
-        if(fence==0)throw new IllegalStateException("LSFG probe fence");
-        probeWakeRequested=true;
-        GPU.execute(()->{
-            boolean signaled=LsfgNative.awaitProbe(h,fence);
-            if(signaled&&!retired)wake.run();
-        });
-    }
-    void pollProbe(int fps){if(canPollProbe())processProbe(System.nanoTime(),fps);}
-    private void processProbe(long now,int fps){
-        if(retired||phase!=CHECK)return;
-        if(cutResult<0)cutResult=query(0);
-        if(cutResult>=0){
-            planner.probe(Math.max(0,now-checkStarted));
-            if(cutResult!=0||fps!=jobFps||dropped){
-                if(cutResult!=0){planner.cut();warm=2;}
-                planner.resetCredit();submit(0);
-            }else submit(mask);
-        }else if(now-checkStarted>250_000_000L)throw new IllegalStateException("Тайм-аут проверки пары LSFG");
+    private void pollScene(long now){
+        if(mask==0||cutResult>=0)return;
+        int result=query(0);
+        if(result<0){
+            // Native completion implies the producer EGL fence has signaled.
+            // If the driver still cannot report the query, fail closed, not stalled.
+            if(phase!=READY)return;
+            planner.discard("scene_probe_unavailable");result=1;
+        }else if(!LsfgPacing.sceneApproved(result))planner.cut();
+        cutResult=result;planner.probe(Math.max(0,now-checkStarted));
+        if(!LsfgPacing.sceneApproved(result)){
+            dropped=true;remainingMask=0;warm=Math.max(warm,2);planner.resetCredit();
+        }
     }
     // Native completion releases foreign ownership. Keep the output AHBs in READY
     // until their final GLES read has been issued; never recycle on a worker callback.
@@ -246,11 +236,11 @@ final class LsfgInterpolator {
             if(pairPending){dropped=true;remainingMask=0;}
             planner.resetCredit();
         }
-        if(phase==CHECK)processProbe(System.nanoTime(),fps);
+        if(phase==BUSY||phase==READY)pollScene(System.nanoTime());
         if(phase==READY){
             if(!batchStarted){
                 recordCompletion();
-                if(pairPending&&!dropped&&jobFps==fps&&mask!=0&&pairStartStamp!=Long.MIN_VALUE){
+                if(pairPending&&!dropped&&jobFps==fps&&mask!=0&&LsfgPacing.sceneApproved(cutResult)&&pairStartStamp!=Long.MIN_VALUE){
                     planner.feedback(Math.max(cost,jobFinished-pairStarted),fps,mask,pairPeriod,System.nanoTime(),false);
                     for(int i=0;i<Integer.bitCount(mask);i++)planner.readyPhase();
                 }
@@ -269,7 +259,8 @@ final class LsfgInterpolator {
         // Source already meeting the selected refresh needs no interpolation.
         // This is a rate decision, not an image-identity/inactivity shortcut.
         boolean freshRate=id!=rateId;rateId=id;
-        rateDirect=planner.rateBypass(period,fps,freshRate);
+        if(freshRate)planner.observeSource(stamp);
+        rateDirect=planner.rateBypass(planner.sourcePeriod(period),fps,freshRate);
         if(rateDirect){
             suspend();return direct(tex,id,stamp);
         }
@@ -285,7 +276,7 @@ final class LsfgInterpolator {
         if(pairPending){
             boolean ordered=!dropped&&jobFps==fps&&LsfgPacing.followsOriginal(pairStartId,previous)
                 &&held.id==pairStartId&&held.stamp==pairStartStamp&&pair.stamp>held.stamp;
-            int decision=LsfgPacing.nextPhase(mask,remainingMask,phase==READY&&batchStarted,
+            int decision=LsfgPacing.nextPhase(mask,remainingMask,phase==READY&&batchStarted&&LsfgPacing.sceneApproved(cutResult),
                 ordered,Math.max(0,now-pairStarted),fps,pairPeriod,latestPending);
             if(decision>=0){
                 remainingMask&=~(1<<decision);
@@ -293,13 +284,13 @@ final class LsfgInterpolator {
                 planner.presented();return textures[2+decision];
             }
             if(decision==LsfgPacing.SKIP){
-                // Only the expired phase is lost. Remaining thirds/quarters
+                // Only the expired phase is lost. Remaining native phases
                 // retain their original native uniforms and chronological order.
                 remainingMask&=remainingMask-1;planner.discard("phase_slot_missed");
                 return selectHeld(previous);
             }
             if(decision==LsfgPacing.ORIGINAL){
-                if(mask!=0&&(phase!=READY||remainingMask!=0))planner.discard("phase_deadline_or_order");
+                if(!dropped&&mask!=0&&(phase!=READY||remainingMask!=0))planner.discard("phase_deadline_or_order");
                 dropped=true;remainingMask=0;promotePair(false);
                 service(fps,period);
                 return selectHeld(previous);

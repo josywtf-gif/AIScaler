@@ -2,15 +2,49 @@ package com.josywtf.aiscaler;
 public final class LsfgPacingTest {
     private static void require(boolean b,String msg){if(!b)throw new AssertionError(msg);}
     public static void main(String[] args){
-        for(int source:new int[]{25,27,30,31,36,39,45}){
+        for(double source:new double[]{24,24.01,25,25.55,27.18,29.99,30,30.01,33.21,36,39,44.99,45,45.55,55,59.9,59.99,60.01,89.9,89.99,119.9,119.99}){
             for(int target:new int[]{45,60,73,90,120}){
-                if(source>=target||target>source*4)continue;
-                LsfgPacing pacing=new LsfgPacing();int generated=0,n=1200;
-                for(int i=0;i<n;i++){int mask=pacing.mask(1_000_000_000./source,target);require(mask==0||mask==2||mask==5||mask==7,"phase masks");generated+=Integer.bitCount(mask);}
+                if(source>=target||target>source*(LsfgPacing.MAX_PHASES+1))continue;
+                LsfgPacing pacing=new LsfgPacing();int generated=0,n=12000;
+                for(int i=0;i<n;i++){int mask=pacing.mask(1_000_000_000./source,target);require(mask==0||mask==2||mask==5||mask==7||mask==15,"phase masks");generated+=Integer.bitCount(mask);}
                 double actual=source*(1.+generated/(double)n);
-                require(Math.abs(actual-target)<.2,"fractional target: "+source+" -> "+target+" actual "+actual);
+                require(Math.abs(actual-target)<.02,"fractional target: "+source+" -> "+target+" actual "+actual);
             }
         }
+        // Impossible multipliers saturate safely rather than turning generation off.
+        LsfgPacing limited=new LsfgPacing();
+        require(limited.mask(1_000_000_000./20,120)==15,"bounded native capacity");
+        require(limited.takeStats().contains("lsfg_capacity_limited=1"),"capacity limit is diagnostic, not hidden");
+        // Captured 30 Hz with isolated coalesced callbacks: no extra third/quarter
+        // phases from the renderer's temporarily inflated moving average.
+        LsfgPacing measured=new LsfgPacing();
+        long stamp=1_000_000_000L;measured.observeSource(stamp);
+        for(int i=0;i<14;i++){stamp+=i%7==0?50_000_000L:i%7==1?16_666_667L:33_333_333L;measured.observeSource(stamp);}
+        for(int i=0;i<70;i++){
+            stamp+=i%7==0?50_000_000L:i%7==1?16_666_667L:33_333_333L;
+            measured.observeSource(stamp);
+            require(measured.mask(measured.sourcePeriod(38_000_000.),60)==2,"isolated callback jitter must preserve midpoint");
+        }
+        for(int i=0;i<14;i++){stamp+=40_000_000L;measured.observeSource(stamp);}
+        int measuredPhases=0;for(int i=0;i<100;i++)measuredPhases+=Integer.bitCount(measured.mask(measured.sourcePeriod(33_333_333.),60));
+        require(measuredPhases==140,"measured cadence adapts to 25 FPS");
+        stamp+=350_000_000L;measured.observeSource(stamp);
+        require(measured.sourcePeriod(33_333_333.)==33_333_333.,"long gap clears cadence history");
+        // Quantized capture timestamps, including decimal rates and all UI targets.
+        for(double source:new double[]{24,25,25.55,27.18,29.99,30,30.01,33.21,36,39,45,45.55,55,59.9,59.99,60.01,89.9,89.99,119.9,119.99}){
+            for(int target:new int[]{60,90,120}){
+                if(source>=target||target>source*(LsfgPacing.MAX_PHASES+1))continue;
+                LsfgPacing quantized=new LsfgPacing();
+                long start=1_000_000_000L;quantized.observeSource(start);
+                int generated=0,n=12000;
+                for(int i=1;i<=n+14;i++){
+                    quantized.observeSource(start+(long)Math.floor(i*120./source)*FrameTiming.period(120));
+                    if(i>14)generated+=Integer.bitCount(quantized.mask(quantized.sourcePeriod(33_333_333.),target));
+                }
+                require(Math.abs(source*(1.+generated/(double)n)-target)<.04,"quantized source cadence "+source+" -> "+target);
+            }
+        }
+        require(!LsfgPacing.sceneApproved(-1)&&!LsfgPacing.sceneApproved(1)&&LsfgPacing.sceneApproved(0),"speculative output requires completed clear scene query");
         LsfgPacing p=new LsfgPacing();
         for(int i=0;i<8;i++)p.rateBypass(1_000_000_000./60,60,true);
         require(p.rateBypass(1_000_000_000./60,60,false),"stable native-rate bypass");
@@ -21,6 +55,10 @@ public final class LsfgPacingTest {
         for(int i=0;i<8;i++)near.rateBypass(1_000_000_000./60,60,true);
         for(int i=0;i<2;i++)require(near.rateBypass(1_000_000_000./55,60,true),"near-rate exit hysteresis");
         require(!near.rateBypass(1_000_000_000./55,60,true),"55 FPS is not the 60 FPS target");
+        LsfgPacing decimalNear=new LsfgPacing();
+        for(int i=0;i<8;i++)decimalNear.rateBypass(1_000_000_000./60,60,true);
+        for(int i=0;i<3;i++)decimalNear.rateBypass(1_000_000_000./59.9,60,true);
+        require(!decimalNear.rateBypass(1_000_000_000./59.9,60,false),"fractional deficit leaves native-rate bypass");
         long now=1_000_000_000L;
         require(p.accuracy(100)==100,"requested accuracy");
         for(int i=0;i<4;i++)p.feedback(30_000_000L,60,2,33_333_333.,now,false);
@@ -45,7 +83,9 @@ public final class LsfgPacingTest {
         require(LsfgPacing.canPresent(11,10,now,now+33_000_000L,33_333_333.,60,60),"late but ordered phase");
         require(!LsfgPacing.canPresent(11,11,now,now,33_333_333.,60,60),"never interpolate after original B");
         require(LsfgPacing.followsOriginal(10,10)&&!LsfgPacing.followsOriginal(10,11)&&!LsfgPacing.followsOriginal(10,9),"phase must follow its actual A");
-        LsfgPacing stable=new LsfgPacing();for(int i=0;i<200;i++)require(stable.mask(i%2==0?33_100_000.:33_570_000.,60)==2,"one midpoint for jittering 30 FPS");
+        LsfgPacing stable=new LsfgPacing();int stablePhases=0;
+        for(int i=0;i<200;i++)stablePhases+=Integer.bitCount(stable.mask(i%2==0?33_100_000.:33_570_000.,60));
+        require(Math.abs(stablePhases-200)<=1,"fractional credit preserves average of jittering 30 FPS");
         LsfgPacing recurring=new LsfgPacing();recurring.accuracy(100);for(int i=0;i<4;i++){recurring.feedback(35_000_000L,60,2,33_333_333.,now,true);if(i<3)recurring.feedback(10_000_000L,60,2,33_333_333.,now,false);}require(recurring.accuracy(100)==100&&!recurring.blocked(now),"recurring misses must not reset scale or suspend");
         require(!LsfgPacing.canPresent(11,10,now,now+100_000_000L,33_333_333.,60,60),"stale phase");
         require(!LsfgPacing.canPresent(11,10,now,now,33_333_333.,60,90),"target changed");
@@ -53,6 +93,12 @@ public final class LsfgPacingTest {
         require(LsfgPacing.phaseStamp(a,b,2,1)==a+18_000_000L,"midpoint timestamp");
         require(LsfgPacing.phaseStamp(a,b,5,0)==a+12_000_000L&&LsfgPacing.phaseStamp(a,b,5,2)==a+24_000_000L,"thirds timestamps");
         require(LsfgPacing.phaseStamp(a,b,7,0)<LsfgPacing.phaseStamp(a,b,7,1)&&LsfgPacing.phaseStamp(a,b,7,1)<LsfgPacing.phaseStamp(a,b,7,2),"quarter phase ordering");
+        for(int pass=0;pass<4;pass++)
+            require(LsfgPacing.phaseStamp(a,b,15,pass)==a+(b-a)*(pass+1)/5,"native fifths timestamp "+pass);
+        long highTick=FrameTiming.period(120);
+        require(LsfgPacing.nextPhase(15,15,false,true,highTick,120,5*highTick,false)==LsfgPacing.SKIP,"missed first fifth retains three later phases");
+        require(LsfgPacing.nextPhase(15,14,true,true,2*highTick,120,5*highTick,false)==1,"second fifth is presented next");
+        require(LsfgPacing.nextPhase(15,8,true,true,4*highTick,120,5*highTick,false)==3,"fourth native phase is available");
         long tick=FrameTiming.period(60);
         require(LsfgPacing.nextPhase(2,2,false,true,0,60,2*tick,false)==LsfgPacing.WAIT,"new pair may run asynchronously");
         require(LsfgPacing.nextPhase(2,2,false,true,tick,60,2*tick,false)==LsfgPacing.ORIGINAL,"missed slot shows B without waiting");
