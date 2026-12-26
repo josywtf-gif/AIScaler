@@ -44,7 +44,8 @@ final class LsfgInterpolator {
     private long started,checkStarted,jobId=-1,jobStamp=Long.MIN_VALUE,acceptedId=-1,acceptedStamp=Long.MIN_VALUE,pairStartId=-1,lastSeenId=-1,rateId=-1;
     private int submitted,current,mask,remainingMask,warm=3,jobFps,outputTarget;
     private boolean dropped,batchStarted,sourceCopied,copyUniformsSet;
-    private boolean nativeBlit=true;
+    private boolean nativeBlit=true,sourceBlit=true;
+    private int sourceReadFbo,sourceReadTex;
     private final float[] lastCopyMatrix=new float[16];
     private int selectedKind;private long selectedId,selectedStamp=Long.MIN_VALUE;
     private final Consumer<LsfgInterpolator> wake;
@@ -150,6 +151,38 @@ final class LsfgInterpolator {
         }
         copy(fbo,slot.tex,SuperResolution.IDENTITY);planner.inputCopy(false);
     }
+    // Only the synchronous GPU-only capture path supplies renderer-owned,
+    // same-size RGBA8 staging textures. Keep transformed/compatibility paths
+    // on the existing shader. The staging fence still covers this read.
+    private void copySourceToSlot(Slot slot,int texture,float[] transform,boolean exactSource){
+        if(sourceBlit&&LsfgPacing.exactSourceCopy(exactSource,transform)){
+            if(sourceReadFbo==0){
+                int[] id=new int[1];GLES20.glGenFramebuffers(1,id,0);sourceReadFbo=id[0];
+            }
+            if(sourceReadFbo!=0){
+                GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER,sourceReadFbo);
+                boolean complete=true;
+                if(sourceReadTex!=texture){
+                    GLES30.glFramebufferTexture2D(GLES30.GL_READ_FRAMEBUFFER,GLES20.GL_COLOR_ATTACHMENT0,GLES20.GL_TEXTURE_2D,texture,0);
+                    complete=GLES30.glCheckFramebufferStatus(GLES30.GL_READ_FRAMEBUFFER)==GLES20.GL_FRAMEBUFFER_COMPLETE;
+                    if(complete)sourceReadTex=texture;
+                }
+                if(complete){
+                    GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DITHER);
+                    GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER,slot.fbo);
+                    GLES30.glBlitFramebuffer(0,0,width,height,0,0,width,height,GLES20.GL_COLOR_BUFFER_BIT,GLES20.GL_NEAREST);
+                }
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);
+                int error=GLES20.glGetError();
+                if(complete&&error==GLES20.GL_NO_ERROR){planner.sourceCopy(true);return;}
+            }
+            // Driver-specific FBO/blit failure: disable this fast path for
+            // this context, never change the selected frame or its ownership.
+            sourceBlit=false;
+            if(sourceReadFbo!=0){GLES20.glDeleteFramebuffers(1,new int[]{sourceReadFbo},0);sourceReadFbo=sourceReadTex=0;}
+        }
+        copy(slot.fbo,texture,transform);planner.sourceCopy(false);
+    }
     private void allocateSlot(Slot slot){
         int[] tmp=new int[1];
         GLES20.glGenTextures(1,tmp,0);slot.tex=tmp[0];
@@ -169,10 +202,10 @@ final class LsfgInterpolator {
         if(slot.fbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{slot.fbo},0);
         if(slot.tex!=0)GLES20.glDeleteTextures(1,new int[]{slot.tex},0);
     }
-    private void offerInput(int texture,float[] matrix,long id,long stamp){
+    private void offerInput(int texture,float[] matrix,long id,long stamp,boolean exactSource){
         if(originals.full())planner.discard("original_fifo_overflow");
         Slot slot=originals.acquire();originals.offer(slot);
-        sourceCopied=true;copy(slot.fbo,texture,matrix);slot.id=id;slot.stamp=stamp;
+        sourceCopied=true;copySourceToSlot(slot,texture,matrix,exactSource);slot.id=id;slot.stamp=stamp;
         lastSeenId=id;
     }
     private void startNext(int fps,double period){
@@ -282,7 +315,7 @@ final class LsfgInterpolator {
         }
         startNext(fps,period);
     }
-    int select(int tex,float[] transform,long id,long stamp,long now,int fps,double period,long previous){
+    int select(int tex,float[] transform,long id,long stamp,long now,int fps,double period,long previous,boolean exactSource){
         sourceCopied=false;
         if(phase==FAILED)throw new IllegalStateException(error);
         if(phase==INIT){
@@ -303,7 +336,7 @@ final class LsfgInterpolator {
         // After a native-rate/thermal bypass, do not enqueue frames that are
         // being displayed directly while the retired Vulkan job still owns its buffers.
         if(held.id<0&&!pairPending&&phase==BUSY){originals.clear();return direct(tex,id,stamp);}
-        if(id>lastSeenId)offerInput(tex,transform,id,stamp);
+        if(id>lastSeenId)offerInput(tex,transform,id,stamp,exactSource);
         startNext(fps,period);
         planner.queueDepth(originals.size(),(pairPending?1+Integer.bitCount(remainingMask):0)+(originalDue?1:0),
             pairPending?Math.max(0,now-pairStarted):0);
@@ -363,6 +396,7 @@ final class LsfgInterpolator {
             finally{GPU.execute(()->{boolean safe=false;try{safe=LsfgNative.retire(h,f);}finally{relinquish(this,safe);}});}
         }else relinquish(this,true);
         if(!sameContext)return;
+        if(sourceReadFbo!=0)GLES20.glDeleteFramebuffers(1,new int[]{sourceReadFbo},0);
         deleteSlot(held);deleteSlot(pair);originals.clear();
         Slot slot;while((slot=originals.pollFree())!=null)deleteSlot(slot);
         if(copy!=0)GLES20.glDeleteProgram(copy);if(scene!=0)GLES20.glDeleteProgram(scene);

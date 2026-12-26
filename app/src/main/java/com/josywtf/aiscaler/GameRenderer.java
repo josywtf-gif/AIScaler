@@ -192,7 +192,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         else lsfgBypass="retiring";
                     }
                     if(lsfg!=null){
-                        selected=lsfg.select(directTexture,matrix,sourceId,lastTimestamp,System.nanoTime(),lastTarget,period,lastOriginal);
+                        selected=lsfg.select(directTexture,matrix,sourceId,lastTimestamp,System.nanoTime(),lastTarget,period,lastOriginal,
+                            rgbaCapture!=null&&rgbaCapture.gpuOnly()&&rgbaCapture.synchronous());
                         kind=lsfg.kind();presentedId=lsfg.selectedId();lsfgSourceCopied=lsfg.sourceCopied();
                         if(kind>=0)selectedMatrix=SuperResolution.IDENTITY;
                     }

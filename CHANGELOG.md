@@ -2,6 +2,11 @@
 
 Changes are recorded by app version; GitHub Releases provide the signed APK and build number. A listed change does not certify device compatibility. See [Roadmap](ROADMAP.md) and [Releases](https://github.com/josywtf-gif/AIScaler/releases).
 
+## 0.9.123 — оптимизация копирования оригиналов LSFG
+- Для синхронного GPU-only захвата с единичной матрицей staging RGBA8 копируется в независимый оригинал LSFG точным blit 1:1 вместо полноразмерного шейдерного прохода. При несовместимом FBO/GL-ошибке остаётся прежний шейдер; CPU/shared/cropped пути не изменены.
+- Сохранены очереди, временные метки, staging/Vulkan fences, защита сцены, точность, SGSR1 и цель 60 FPS. Добавлены отдельные счётчики lsfg_source_blits/lsfg_source_shader_copies.
+- Лог 0.9.122: после 10 с средний полезный FPS 59.7, пики входного интервала до 149.9 мс и LSFG job до 34.4 мс. Физические разрывы захвата не маскируются; эффект на нагрев требует аппаратного A/B теста.
+
 ## 0.9.122 — восстановление плавности и уменьшение лишних GL-вызовов
 - После разрыва захвата готовая проверенная фаза может выйти раньше, если уже есть следующий оригинал в FIFO; обычное расписание и предел ожидания сохранены.
 - Не обновляется staging fence на тиках, где выводится внутренний кадр LSFG и нет захвата или чтения staging. Защита всех реальных чтений/записей, Vulkan/AHB fences и retirement сохранены.

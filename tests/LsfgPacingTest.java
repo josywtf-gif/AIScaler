@@ -186,6 +186,16 @@ public final class LsfgPacingTest {
             long lead=LsfgPacing.initialLead(target,40_000_000.);
             require(lead>=40_000_000L+FrameTiming.period(target)&&lead<=70_000_000L,"25 FPS recovery reserve");
         }
+        float[] identity={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        require(LsfgPacing.exactSourceCopy(true,identity),"renderer-owned identity RGBA can blit");
+        require(!LsfgPacing.exactSourceCopy(false,identity),"compatibility capture uses shader");
+        identity[5]=-1;require(!LsfgPacing.exactSourceCopy(true,identity),"flipped source uses shader");
+        identity[5]=1;identity[12]=.01f;require(!LsfgPacing.exactSourceCopy(true,identity),"cropped source uses shader");
+        identity[12]=0;identity[0]=Float.NaN;require(!LsfgPacing.exactSourceCopy(true,identity),"invalid transform uses shader");
+        require(!LsfgPacing.exactSourceCopy(true,new float[0]),"invalid matrix uses shader");
+        p.sourceCopy(true);p.sourceCopy(false);
+        require(p.takeStats().contains("lsfg_source_blits=1 lsfg_source_shader_copies=1"),"separate source copy counters");
+        require(p.takeStats().contains("lsfg_source_blits=0 lsfg_source_shader_copies=0"),"source counters reset");
         p.submitted(2);p.completed(20_000_000L,3_000_000L,17_000_000L);p.presented();
         String stats=p.takeStats();
         require(stats.contains("lsfg_phases=1")&&stats.contains("lsfg_fence_max_us=3000")&&stats.contains("lsfg_vk_wall_max_us=17000"),"separate timing");
