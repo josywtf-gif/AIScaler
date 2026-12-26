@@ -87,7 +87,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private void event(String message){SessionLog v=log;if(v!=null)v.event(message);}
     boolean needsPulse(long frameTime){
         ImageQuality.Settings config=settings;
-        if(config.mode<=0||!displayClock.claim(frameTime,FrameGeneration.cap(config.mode,displayCap)))return false;
+        if(config.mode<=0||!displayClock.claim(frameTime,FrameGeneration.cap(config.mode,displayCap),displayCap))return false;
         pulseTime=frameTime;return true;
     }
     void pauseGeneration(){event("pause");stopLsfg();if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);generationPaused=true;displayClock.reset();}

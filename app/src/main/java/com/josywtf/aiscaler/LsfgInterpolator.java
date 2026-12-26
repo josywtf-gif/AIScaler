@@ -243,8 +243,10 @@ final class LsfgInterpolator {
             if(pairPending){dropped=true;remainingMask=0;}
             planner.resetCredit();
         }
-        if(phase==BUSY||phase==READY)pollScene(System.nanoTime());
+        // No driver query polling while Vulkan is busy. Its completed input
+        // fence covers the scene draw; the guard still runs before publication.
         if(phase==READY){
+            pollScene(System.nanoTime());
             if(!batchStarted){
                 recordCompletion();
                 if(pairPending&&!dropped&&jobFps==fps&&mask!=0&&LsfgPacing.sceneApproved(cutResult)&&pairStartStamp!=Long.MIN_VALUE){
