@@ -4,8 +4,10 @@ package com.josywtf.aiscaler;
 final class FrameTiming {
     private static final long SECOND=1_000_000_000L;
     static int target(int value){return Math.max(45,Math.min(120,value));}
-    // Migrate old free-form targets to the nearest supported adaptive target.
-    static int adaptiveTarget(int value){return value<75?60:value<105?90:120;}
+    // 45 is an explicit new option; preserve migration of other old free-form values.
+    static int adaptiveTarget(int value){return value==45?45:value<75?60:value<105?90:120;}
+    // Prefer a native 45 Hz or 90 Hz mode for evenly spaced 45 FPS output.
+    static boolean even45Refresh(float hz){return Math.abs(hz-45f)<.5f||Math.abs(hz-90f)<.5f;}
     // LSFG 3.1 has seven mip levels (0..6); the smallest must never be zero.
     static float flowDivisor(int width,int height,int percent){
         return Math.min(200f/scale(percent),Math.min(width,height)/64f);

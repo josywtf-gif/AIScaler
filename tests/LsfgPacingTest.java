@@ -32,7 +32,7 @@ public final class LsfgPacingTest {
         require(measured.sourcePeriod(33_333_333.)==33_333_333.,"long gap clears cadence history");
         // Quantized capture timestamps, including decimal rates and all UI targets.
         for(double source:new double[]{24,25,25.55,27.18,29.99,30,30.01,33.21,36,39,45,45.55,55,59.9,59.99,60.01,89.9,89.99,119.9,119.99}){
-            for(int target:new int[]{60,90,120}){
+            for(int target:new int[]{45,60,90,120}){
                 if(source>=target||target>source*(LsfgPacing.MAX_PHASES+1))continue;
                 LsfgPacing quantized=new LsfgPacing();
                 long start=1_000_000_000L;quantized.observeSource(start);
@@ -51,6 +51,11 @@ public final class LsfgPacingTest {
         for(int i=0;i<2;i++)require(p.rateBypass(1_000_000_000./45,60,true),"exit hysteresis");
         require(!p.rateBypass(1_000_000_000./45,60,true),"leave native-rate bypass");
         require(!p.rateBypass(1_000_000_000./60,90,false),"target change clears bypass");
+        LsfgPacing rate45=new LsfgPacing();
+        for(int i=0;i<8;i++)rate45.rateBypass(1_000_000_000./45,45,true);
+        require(rate45.rateBypass(1_000_000_000./45,45,false),"45 native bypass");
+        for(int i=0;i<3;i++)rate45.rateBypass(1_000_000_000./33.21,45,true);
+        require(!rate45.rateBypass(1_000_000_000./33.21,45,false),"fractional source below 45 resumes generation");
         LsfgPacing near=new LsfgPacing();
         for(int i=0;i<8;i++)near.rateBypass(1_000_000_000./60,60,true);
         for(int i=0;i<2;i++)require(near.rateBypass(1_000_000_000./55,60,true),"near-rate exit hysteresis");

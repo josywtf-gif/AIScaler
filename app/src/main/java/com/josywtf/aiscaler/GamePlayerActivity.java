@@ -194,14 +194,15 @@ public final class GamePlayerActivity extends Activity {
         float requested=0;int modeId=0;
         if(desired>0){
             Display screen=getWindowManager().getDefaultDisplay();Display.Mode current=screen.getMode();
-            Display.Mode highest=current,best=null;
+            Display.Mode highest=current,best=null,even45=null;
             for(Display.Mode supported:screen.getSupportedModes()){
                 if(supported.getPhysicalWidth()!=current.getPhysicalWidth()||supported.getPhysicalHeight()!=current.getPhysicalHeight())continue;
                 float rate=supported.getRefreshRate();
                 if(rate>highest.getRefreshRate())highest=supported;
                 if(rate>=desired-.5f&&(best==null||rate<best.getRefreshRate()))best=supported;
+                if(desired==45&&FrameTiming.even45Refresh(rate)&&(even45==null||rate<even45.getRefreshRate()))even45=supported;
             }
-            Display.Mode chosen=best==null?highest:best;
+            Display.Mode chosen=even45!=null?even45:best==null?highest:best;
             requested=chosen.getRefreshRate();modeId=chosen.getModeId();
         }
         WindowManager.LayoutParams lp=getWindow().getAttributes();

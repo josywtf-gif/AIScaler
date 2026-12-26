@@ -13,6 +13,9 @@ public final class EvidenceCodecTest {
         check(!EvidenceCodec.due(10,20,EvidenceCodec.INTERVAL,false));
         check(!EvidenceCodec.due(10,20,EvidenceCodec.INTERVAL*2,true));
         check(EvidenceCodec.due(20,20,EvidenceCodec.INTERVAL*2,false));
+        check(EvidenceCodec.backoff(EvidenceCodec.INTERVAL)==500_000_000L);
+        check(EvidenceCodec.backoff(1_500_000_000L)==2_000_000_000L);
+        check(EvidenceCodec.backoff(8_000_000_000L)==8_000_000_000L);
         byte[] raw=new byte[96*54*6*4];new java.util.Random(1).nextBytes(raw);
         String payload=EvidenceCodec.encode(raw);
         byte[] restored;try(InflaterInputStream z=new InflaterInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(payload)))){restored=z.readAllBytes();}
