@@ -15,7 +15,7 @@ final class ImageQuality {
         Settings(SharedPreferences p){
             java.util.Map<String,?> values=p.getAll();
             mode=FrameGeneration.mode(p);
-            motionScale=FrameTiming.scale(integer(values,FrameGeneration.MOTION_SCALE_KEY,100));
+            motionScale=FrameTiming.scale(integer(values,FrameGeneration.MOTION_SCALE_KEY,FrameGeneration.DEFAULT_MOTION_SCALE));
             quality=Boolean.FALSE.equals(values.get(QUALITY_ENABLED))?0:clamp(integer(values,"qualityLevel",MIN),MIN,MAX);
             grade=PostProcess.normalize(integer(values,PostProcess.KEY,0));
             int sat=integer(values,"sat",105);

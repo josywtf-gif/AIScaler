@@ -23,7 +23,7 @@ final class LsfgPacing {
     // fresh delay to every pair: subsequent output remains one phase per tick.
     static long initialLead(int fps,double period){
         long tick=FrameTiming.period(fps);
-        return Math.min(67_000_000L,Math.max(2*tick,(long)Math.ceil(period)+tick));
+        return Math.min(80_000_000L,Math.max(3*tick,(long)Math.ceil(period)+2*tick));
     }
     private double credit;
     private int target,slow,misses,fastSamples,slowSamples,rateTarget,requestedScale,effectiveScale;
@@ -55,6 +55,10 @@ final class LsfgPacing {
         return sourceCount<3?fallback:sourceTotal/(double)sourceCount;
     }
     static boolean sceneApproved(int result){return result==0;}
+    // Two fresh history submissions after a timestamp discontinuity; the cut
+    // batch itself already advances native history, so one further warm pair suffices.
+    static int gapWarmPairs(){return 2;}
+    static int cutWarmPairs(){return 1;}
     void resetCredit(){credit=0;target=0;}
     void resetWorkload(){requestedScale=effectiveScale=slow=misses=0;blockedUntil=baseline=0;sourceCount=sourceIndex=0;sourceTotal=0;sourceStamp=Long.MIN_VALUE;resetCredit();}
     int accuracy(int requested){

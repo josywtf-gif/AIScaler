@@ -155,7 +155,7 @@ public final class LsfgPacingTest {
         fifo.clear();require(fifo.empty()&&!fifo.full(),"suspend drains queue");
         for(int target:new int[]{60,90,120}){
             long lead=LsfgPacing.initialLead(target,1_000_000_000./30);
-            require(lead>=33_333_333L+FrameTiming.period(target)&&lead<=67_000_000L,"initial look-ahead covers logged bursts");
+            require(lead>=33_333_333L+2*FrameTiming.period(target)&&lead<=80_000_000L,"initial look-ahead covers logged bursts plus one display tick");
             int m=target==60?2:target==90?5:7;
             require(LsfgPacing.nextPhase(m,m,true,true,lead,target,1_000_000_000./30,true)==Integer.numberOfTrailingZeros(m),"primed phase not stale");
         }
@@ -164,6 +164,11 @@ public final class LsfgPacingTest {
         long interval=2*FrameTiming.period(60);
         for(long cost:new long[]{10_000_000L,24_700_000L,33_216_000L})
             require(cost<interval&&LsfgPacing.nextPhase(2,2,true,true,interval,60,interval,true)==1,"primed 30 -> 60 phase ready");
+        require(LsfgPacing.gapWarmPairs()==2&&LsfgPacing.cutWarmPairs()==1,"bounded warm history recovery");
+        for(int target:new int[]{60,90,120}){
+            long lead=LsfgPacing.initialLead(target,40_000_000.);
+            require(lead>=40_000_000L+2*FrameTiming.period(target)&&lead<=80_000_000L,"25 FPS recovery reserve");
+        }
         p.submitted(2);p.completed(20_000_000L,3_000_000L,17_000_000L);p.presented();
         String stats=p.takeStats();
         require(stats.contains("lsfg_phases=1")&&stats.contains("lsfg_fence_max_us=3000")&&stats.contains("lsfg_vk_wall_max_us=17000"),"separate timing");

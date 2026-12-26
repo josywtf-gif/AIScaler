@@ -23,6 +23,14 @@ public final class AIScalerApp extends Application {
                 .remove(FrameGeneration.LIMIT_KEY).remove(FrameGeneration.LIMIT_ENABLED_KEY).apply();
         // Full-screen is the new default; user may switch it off after this one-time migration.
         if(!prefs.getBoolean("fullscreenDefaultV75",false))prefs.edit().putBoolean("stretch",true).putBoolean("fullscreenDefaultV75",true).apply();
+        // Move the previous maximum default to the balanced thermal preset once.
+        // Explicit lower settings remain unchanged; 100% can be selected again.
+        if(!prefs.getBoolean("lsfgBalancedDefaultV117",false)){
+            android.content.SharedPreferences.Editor edit=prefs.edit().putBoolean("lsfgBalancedDefaultV117",true);
+            if(prefs.getInt(FrameGeneration.MOTION_SCALE_KEY,100)==100)
+                edit.putInt(FrameGeneration.MOTION_SCALE_KEY,FrameGeneration.DEFAULT_MOTION_SCALE);
+            edit.apply();
+        }
         LosslessFile.initialize(this);
         Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{

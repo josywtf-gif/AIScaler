@@ -4,6 +4,7 @@ import android.content.SharedPreferences;
 final class FrameGeneration {
     static final String TARGET_KEY="frameTarget", MOTION_SCALE_KEY="frameMotionScale",
         LIMIT_ENABLED_KEY="fpsLimiterEnabled", LIMIT_KEY="fpsLimiter";
+    static final int DEFAULT_MOTION_SCALE=75;
     static int mode(SharedPreferences p){return configured(p)?FrameTiming.adaptiveTarget(p.getInt(TARGET_KEY,60)):0;}
     static boolean configured(SharedPreferences p){return LosslessFile.ready(p)&&normalize(p.getInt("frameMode",0))!=0;}
     // Preserve the on/off state of the removed legacy modes.
