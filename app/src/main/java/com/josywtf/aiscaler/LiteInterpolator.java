@@ -526,7 +526,7 @@ final class LiteInterpolator {
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)||synthFallback!=fallback){
                 try{
                     synthBuilds++;if(computeSynthesis)computeTarget();else target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);if(!simple){bind(synth,"forwardFlow",2,textures[FINE+2*flowSlot]);bind(synth,"backwardFlow",3,textures[FINE+2*flowSlot+1]);bind(synth,"scene",4,textures[SCENE+flowSlot]);GLES20.glUniform1f(synth.u("uSceneValid"),fallback?0f:1f);}
-                    GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));if(!simple){GLES20.glUniform1f(synth.u("uFallback"),fallback?1f:0f);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);}if(computeSynthesis)dispatchSynthesis();else draw(synth);check("synthesis");
+                    GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));if(!simple){GLES20.glUniform1f(synth.u("uFallback"),fallback?1f:0f);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uOutputSize"),w,h);}if(computeSynthesis)dispatchSynthesis();else draw(synth);check("synthesis");
                     synthA=stamps[selectedA];synthB=stamps[selectedB];synthPhase=phase;synthFallback=fallback;
                 }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
             }else synthHits++;

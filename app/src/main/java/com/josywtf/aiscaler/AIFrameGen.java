@@ -225,14 +225,15 @@ final class AIFrameGen {
     // reciprocal geometry checked at its matched endpoint. Untrusted motion uses
     // a single nearest original, never a temporal overlay of unrelated surfaces.
     static final String SYNTH=
-        "precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow,scene;uniform vec2 uStep;uniform float uPhase,uFallback,uSceneValid;"+
+        "precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow,scene;uniform vec2 uStep,uOutputSize;uniform float uPhase,uFallback,uSceneValid;"+
         "vec2 decode(vec3 m){return (m.rg*255.-128.)*.25;}"+
         "float inside(vec2 p){return step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);}"+
         "float consistent(vec2 d,vec2 rev){float scale=max(length(d),length(rev));return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
         "float bounded(vec2 d){return 1.-smoothstep(24.,29.,max(abs(d.x),abs(d.y)));}"+
         "float trusted(vec3 m,vec2 p,vec2 match){return m.b*bounded(decode(m))*inside(p)*inside(match);}"+
         "float meta(float reason,float confidence,float weight){return (reason*32.+floor(clamp(confidence,0.,1.)*3.+.5)*8.+floor(clamp(weight,0.,1.)*7.+.5))/255.;}"+
-        "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
+        // Snap interpolated raster UV to the same pixel center as compute.
+        "void main(){vec2 z=(floor(vUV*uOutputSize)+.5)/uOutputSize;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
         "if(uFallback>.5||(uSceneValid>.5&&texture2D(scene,vec2(.5)).r>.5)){gl_FragColor=vec4(t<.5?texture2D(a,z).rgb:texture2D(b,z).rgb,meta(3.,0.,0.));return;}"+
         "vec3 f=texture2D(forwardFlow,z).rgb,g=texture2D(backwardFlow,z).rgb;vec2 df=decode(f),dg=decode(g);"+

@@ -64,6 +64,7 @@ def draw(pid,w,h,inputs,step,phase=None,pixel=None,extra=None,nearest=False,matr
     for i,(name,tid) in enumerate(inputs.items()):
         g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,tid);g("Uniform1i",None,I,I)(loc(name),i)
     g("Uniform2f",None,I,F,F)(loc("uStep"),*step)
+    g("Uniform2f",None,I,F,F)(loc("uOutputSize"),w,h)
     if pixel:g("Uniform2f",None,I,F,F)(loc("uPixel"),*pixel)
     for key,value in (extra or {}).items():g("Uniform2f",None,I,F,F)(loc(key),*value)
     if phase is not None:g("Uniform1f",None,I,F)(loc("uPhase"),phase)
@@ -153,6 +154,7 @@ def compute_synth(out,w,h,inputs,step,phase,field,fallback=False,scene_valid=Fal
     for i,(name,tid) in enumerate(inputs.items()):
         g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,tid);g("Uniform1i",None,I,I)(loc(name),i)
     g("Uniform2f",None,I,F,F)(loc("uStep"),*step)
+    g("Uniform2f",None,I,F,F)(loc("uOutputSize"),w,h)
     g("Uniform2f",None,I,F,F)(loc("uFieldSize"),*field)
     g("Uniform1f",None,I,F)(loc("uPhase"),phase)
     g("Uniform1f",None,I,F)(loc("uFallback"),float(fallback))
@@ -184,7 +186,9 @@ def actual_synth(a,b,f,bw,w,h,t,fallback=False,cut=False):
     frag=read(draw(programs["SYNTH"],w,h,inputs,step,t,floats={"uFallback":float(fallback),"uSceneValid":float(cut)}),w,h)
     out=compute_texture(w,h);compute_synth(out,w,h,inputs,step,t,(4,4),fallback,cut)
     actual=read(out,w,h)
-    assert rgb_equal(frag,actual,2),"new compute/fragment RGB disagreement"
+    if not rgb_equal(frag,actual,2):
+        mismatches=[(i//4%w,i//4//w,frag[i],actual[i],frag[i//4*4+3],actual[i//4*4+3]) for i in range(len(frag)) if i%4==0 and abs(frag[i]-actual[i])>2]
+        raise AssertionError(("new compute/fragment RGB disagreement",w,h,t,len(mismatches),mismatches[:12]))
     return frag
 def pattern(dx,light):
     return bytes(c for y in range(th) for x in range(tw)
