@@ -3,6 +3,7 @@ package com.josywtf.aiscaler;
 import android.opengl.GLES20;
 import android.opengl.GLES11Ext;
 import java.nio.*;
+import java.util.Arrays;
 
 /** Final presentation only: one draw, no intermediate render targets. */
 final class SuperResolution {
@@ -18,6 +19,11 @@ final class SuperResolution {
     }
     private static final class Program {
         final int id,pos,uv,image,matrix,crop,step,quality,sat,post;
+        // Uniform values belong to this private GL program and survive glUseProgram.
+        // Cache by value, not array identity (the producer reuses its matrices).
+        final float[] lastMatrix=new float[16],lastCrop=new float[16];
+        boolean uniformsSet;
+        float lastPx,lastPy,lastQuality,lastSat,lastPost;
         Program(String f){id=GameRenderer.link(VERTEX,f);pos=GLES20.glGetAttribLocation(id,"aPos");uv=GLES20.glGetAttribLocation(id,"aUV");
             image=u("image");matrix=u("uMatrix");crop=u("uCrop");step=u("uStep");quality=u("uQuality");sat=u("uSat");post=u("uPost");}
         private int u(String name){return GLES20.glGetUniformLocation(id,name);}
@@ -32,8 +38,16 @@ final class SuperResolution {
         int target=rgba?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
         float px=1f/Math.max(1,Math.round(sw*Math.abs(matrix[0]))),py=1f/Math.max(1,Math.round(sh*Math.abs(matrix[5])));
         GLES20.glUseProgram(p.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
-        GLES20.glUniform1i(p.image,0);GLES20.glUniformMatrix4fv(p.matrix,1,false,matrix,0);GLES20.glUniformMatrix4fv(p.crop,1,false,crop,0);
-        GLES20.glUniform2f(p.step,px,py);GLES20.glUniform1f(p.quality,AIQuality.strength(level));GLES20.glUniform1f(p.sat,sat);GLES20.glUniform1f(p.post,grade);
+        boolean first=!p.uniformsSet;
+        if(first)GLES20.glUniform1i(p.image,0);
+        if(first||!Arrays.equals(p.lastMatrix,matrix)){GLES20.glUniformMatrix4fv(p.matrix,1,false,matrix,0);System.arraycopy(matrix,0,p.lastMatrix,0,16);}
+        if(first||!Arrays.equals(p.lastCrop,crop)){GLES20.glUniformMatrix4fv(p.crop,1,false,crop,0);System.arraycopy(crop,0,p.lastCrop,0,16);}
+        if(first||p.lastPx!=px||p.lastPy!=py){GLES20.glUniform2f(p.step,px,py);p.lastPx=px;p.lastPy=py;}
+        float strength=AIQuality.strength(level);
+        if(first||p.lastQuality!=strength){GLES20.glUniform1f(p.quality,strength);p.lastQuality=strength;}
+        if(first||p.lastSat!=sat){GLES20.glUniform1f(p.sat,sat);p.lastSat=sat;}
+        if(first||p.lastPost!=grade){GLES20.glUniform1f(p.post,grade);p.lastPost=grade;}
+        p.uniformsSet=true;
         quad.position(0);GLES20.glEnableVertexAttribArray(p.pos);GLES20.glVertexAttribPointer(p.pos,2,GLES20.GL_FLOAT,false,16,quad);
         if(p.uv>=0){quad.position(2);GLES20.glEnableVertexAttribArray(p.uv);GLES20.glVertexAttribPointer(p.uv,2,GLES20.GL_FLOAT,false,16,quad);}
         int query=diagnostics.beginPass(5);

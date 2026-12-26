@@ -23,7 +23,7 @@ final class LsfgPacing {
     // fresh delay to every pair: subsequent output remains one phase per tick.
     static long initialLead(int fps,double period){
         long tick=FrameTiming.period(fps);
-        return Math.min(80_000_000L,Math.max(3*tick,(long)Math.ceil(period)+2*tick));
+        return Math.min(70_000_000L,Math.max(2*tick+tick/2,(long)Math.ceil(period)+tick+tick/2));
     }
     private double credit;
     private int target,slow,misses,fastSamples,slowSamples,rateTarget,requestedScale,effectiveScale;

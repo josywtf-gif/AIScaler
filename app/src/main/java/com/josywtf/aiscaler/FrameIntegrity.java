@@ -59,7 +59,7 @@ final class FrameIntegrity {
             strip[12]=((w-W)/2)/(float)w;strip[13]=((h-H)/2)/(float)h;
             a=b=Long.MIN_VALUE;cpuA=cpuB="na";phase=-1;outputId=-1;outputWidth=outputHeight=0;
             if(program==0)init();
-            started=now;next=now+2_200_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
+            started=now;next=now+8_800_000_000L;deadline=now+150_000_000L;serial++;active=true;generated=false;
         }catch(RuntimeException|LinkageError e){fail();}
     }
     private void init(){
