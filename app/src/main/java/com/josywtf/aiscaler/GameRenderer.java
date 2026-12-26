@@ -38,14 +38,14 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     " gl_version="+GLES20.glGetString(GLES20.GL_VERSION)+" glsl="+GLES20.glGetString(GLES20.GL_SHADING_LANGUAGE_VERSION)+
                     " egl_vendor="+EGL14.eglQueryString(EGL14.eglGetCurrentDisplay(),EGL14.EGL_VENDOR)+" egl_version="+EGL14.eglQueryString(EGL14.eglGetCurrentDisplay(),EGL14.EGL_VERSION));
                 if(DiagnosticLevel.frames(session.level))session.event("AUTO_TEST start visual_probe="+(DiagnosticLevel.pixels(session.level)&&es3)+" no_manual_marks=true");
-                if(DiagnosticLevel.pixels(session.level))session.event("gpu_trace=continuous strip=64x8_center tiles=64x8 tile_order=bottom_up rgba_source_only="+rgbaInput);
+                if(DiagnosticLevel.pixels(session.level))session.event("gpu_trace=continuous strip=64x8_center tiles=64x8 tile_order=bottom_up lsfg_atlas_min_ms=2000 rgba_source_only="+rgbaInput);
             }
         }
         tracing=session!=null&&es3&&DiagnosticLevel.pixels(session.level);
         frameLog=session!=null&&DiagnosticLevel.frames(session.level)?session:null;
         if(rgbaCapture!=null)rgbaCapture.traceStrips=tracing;
         gpuDiagnostics.beginFrame(session,submissionId,settings.mode>0);
-        evidence.begin(tracing?session:null,settings.mode>0?1_000_000_000L:EvidenceCodec.INTERVAL);
+        evidence.begin(tracing?session:null,settings.mode>0?2_000_000_000L:EvidenceCodec.INTERVAL);
     }
     void windowSize(int w,int h){windowSize=((long)w<<32)|(h&0xffffffffL);view.requestRender();}
     private final AtomicBoolean pending=new AtomicBoolean();

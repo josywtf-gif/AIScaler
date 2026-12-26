@@ -199,7 +199,7 @@ final class LsfgInterpolator {
     private void startPair(int tex,float[] transform,long id,long stamp,int fps,double period){
         if(id<=acceptedId)throw new IllegalStateException("LSFG source order");
         dropped=false;remainingMask=0;mask=0;
-        if(LsfgPacing.gap(acceptedStamp,stamp)){warm=3;planner.resetCredit();needsPrime=true;}
+        if(LsfgPacing.gap(acceptedStamp,stamp)){warm=LsfgPacing.gapWarmPairs();planner.resetCredit();needsPrime=true;}
         else if(acceptedId>=0&&id!=acceptedId+1){
             // Never interpolate across a real captured frame lost to FIFO overflow.
             warm=Math.max(warm,2);planner.resetCredit();
@@ -229,7 +229,8 @@ final class LsfgInterpolator {
         }else if(!LsfgPacing.sceneApproved(result))planner.cut();
         cutResult=result;planner.probe(Math.max(0,now-checkStarted));
         if(!LsfgPacing.sceneApproved(result)){
-            dropped=true;remainingMask=0;warm=Math.max(warm,2);planner.resetCredit();
+            dropped=true;remainingMask=0;warm=Math.max(warm,LsfgPacing.cutWarmPairs());
+            // Preserve the fractional remainder, not any missed phase debt.
         }
     }
     // Native completion releases foreign ownership. Keep the output AHBs in READY
