@@ -1,0 +1,7 @@
+AIScaler: GNU General Public License version 3 (see LICENSE in repository and aiscaler-gpl3.txt).
+
+Legacy lsfg-vk Android source: AlkaidLab/lsfg-vk-android-legacy, d35751e42ca44e11c46c7c33243faf7f88087081, MIT. Copyright lsfg-vk 2025; see bundled notices.
+
+Design references: Eden Emulator Project (2026) and igawa6/peanuts-native, 075173975b2d06fda1cf72c465c8d3d70d5a3538, engine/gfx/vk_android/lsfg/lsfg_pacer.c and vka_framegen.c, GPL-3.0-or-later. Source: https://github.com/igawa6/peanuts-native/tree/075173975b2d06fda1cf72c465c8d3d70d5a3538/engine/gfx/vk_android
+The standalone Android interop/pacing implementation uses equivalent ownership and load-backoff principles, not the emulator's internal game queue.
+The proprietary Lossless.dll is supplied by the user and is not distributed.

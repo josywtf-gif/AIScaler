@@ -6,14 +6,14 @@ android {
     buildFeatures { aidl true; buildConfig true }
     namespace 'com.josywtf.aiscaler'
     compileSdk 35
-    ndkVersion '27.2.12479018'
+    ndkVersion '28.2.13676358'
     externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
     defaultConfig {
         applicationId 'com.josywtf.aiscaler'
         minSdk 29
         targetSdk 34
         versionCode = ciVersion
-        versionName '0.9.106'
+        versionName '0.9.107'
     }
     signingConfigs {
         fixedDebug {

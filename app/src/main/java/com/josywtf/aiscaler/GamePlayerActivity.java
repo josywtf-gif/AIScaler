@@ -234,7 +234,6 @@ public final class GamePlayerActivity extends Activity {
             });
             return;
         }
-        if(renderer!=null)gl.queueEvent(renderer::warmGeneration);
         opening=true;final IGameDisplay service=remote;final Surface surface=inputSurface;final String name=component;final int w=sourceWidth,h=sourceHeight,d=sourceDensity;
         worker.execute(()->{
             String result;

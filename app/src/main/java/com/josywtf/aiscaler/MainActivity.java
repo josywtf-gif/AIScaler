@@ -11,7 +11,7 @@ import android.widget.*;
 import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
-    private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102;
+    private static final int SHIZUKU=100, OVERLAY=101, NOTIFY=102, LOSSLESS=103;
     private void chooseDiagnostic(){
         SharedPreferences p=Ui.prefs(this);
         new AlertDialog.Builder(this).setTitle("Уровень диагностики")
@@ -60,6 +60,14 @@ public final class MainActivity extends Activity {
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
         left=Ui.button(this,"Слева",false,()->setSide("left"));right=Ui.button(this,"Справа",false,()->setSide("right"));left.setMinHeight(Ui.dp(this,40));right.setMinHeight(Ui.dp(this,40));
         sides.addView(left,new LinearLayout.LayoutParams(0,-2,1));Ui.horizontalSpace(sides,4);sides.addView(right,new LinearLayout.LayoutParams(0,-2,1));position.addView(sides);updateSide();Ui.space(position,16);Ui.slider(position,"Высота ручки","position",50,100,"%");Ui.space(settingsPage,20);
+        Ui.section(settingsPage,"Генерация кадров (LSFG)");LinearLayout lsfg=Ui.card(settingsPage,16);
+        TextView dllStatus=Ui.text(this,"",14,Ui.TEXT);lsfg.addView(dllStatus);Ui.space(lsfg,8);
+        ProgressBar dllProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);dllProgress.setMax(100);lsfg.addView(dllProgress,new LinearLayout.LayoutParams(-1,Ui.dp(this,8)));
+        TextView dllPick=Ui.button(this,"Выбрать Lossless.dll",false,()->{Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);pick.addCategory(Intent.CATEGORY_OPENABLE);pick.setType("*/*");try{startActivityForResult(pick,LOSSLESS);}catch(ActivityNotFoundException ex){Toast.makeText(this,"Нет файлового менеджера",Toast.LENGTH_LONG).show();}});
+        Ui.space(lsfg,8);lsfg.addView(dllPick);
+        Runnable dllRefresh=()->{SharedPreferences p=Ui.prefs(this);boolean busy=LosslessFile.busy();boolean ready=LosslessFile.ready(p);dllStatus.setText(LosslessFile.label(p));dllProgress.setVisibility(busy?View.VISIBLE:View.GONE);dllProgress.setProgress(LosslessFile.progress());dllPick.setEnabled(!busy);dllPick.setAlpha(busy?.5f:1f);dllPick.setText(ready?"Заменить Lossless.dll":"Выбрать Lossless.dll");};
+        Ui.observe(dllStatus,Ui.prefs(this),dllRefresh,LosslessFile.STATUS_KEY);Ui.live(dllStatus,dllRefresh);
+        Ui.space(lsfg,8);lsfg.addView(Ui.text(this,"Ориентир интерфейса — Eden (GNU GPL v3.0 или новее). Подготовка генерации основана на lsfg-vk (MIT). DLL загружается пользователем и не исполняется.",12,Ui.MUTED));Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Логирование");LinearLayout logs=Ui.card(settingsPage,16);TextView diagnostic=Ui.button(this,"",false,this::chooseDiagnostic);logs.addView(diagnostic);
         SharedPreferences diagnosticPrefs=Ui.prefs(this);
         Runnable diagnosticLabel=()->diagnostic.setText("Диагностика: "+DiagnosticLevel.LABELS[SessionLog.level(diagnosticPrefs)]);
@@ -140,7 +148,7 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){pendingStart=false;waitingOverlay=false;waitingShizuku=false;Toast.makeText(this,"Не удалось запустить AIScaler",Toast.LENGTH_LONG).show();}
         refresh();
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==LOSSLESS){if(result==RESULT_OK&&data!=null&&data.getData()!=null)LosslessFile.install(this,data.getData());return;}if(request==OVERLAY){waitingOverlay=false;if(!Settings.canDrawOverlays(this))pendingStart=false;if(resumed)advance();refresh();}else if(updater!=null)updater.onResult(request,result);}
     private void consumeTileIntent(){Intent i=getIntent();if(i!=null&&i.getBooleanExtra("startPanelFromTile",false)){i.removeExtra("startPanelFromTile");if(!OverlayService.running&&!OverlayService.connecting){pendingStart=true;OverlayService.error=null;}}}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);consumeTileIntent();if(resumed)advance();}
     @Override protected void onResume(){super.onResume();resumed=true;consumeTileIntent();refresh();main.removeCallbacks(tick);main.post(tick);if(pendingStart&&!waitingShizuku&&!waitingOverlay)advance();if(updater!=null)updater.resume();}

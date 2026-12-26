@@ -1,6 +1,14 @@
 # Project status
 
-Current (0.9.104): the side panel offers 540 / 600 / 720 capture resolution for the next game session, preserving device aspect ratio; default 720. Quality 1–5 uses the same bounded single-pass filter, with stronger levels 3–5. See CHANGELOG.md for the Motion fix and hardware validation requirements.
+## LSFG 3.1 Vulkan (0.9.107)
+
+AIScaler replaces the custom GLES generator with the pinned Android lsfg-vk core from 0.7.7. In Settings, import your own Windows x64 Lossless.dll containing the LSFG 3.1 DXBC resources. The app copies it privately, validates PE/resources, translates to SPIR-V and prewarms 26 compute pipeline layouts. A mismatched GPU, driver, DLL digest, subgroup or damaged cache triggers rebuilding. The DLL is never executed or included in the APK. During gameplay the worker reads only cached SPIR-V and the Vulkan pipeline cache. The existing SGSR1 output shader remains unchanged; LSFG output is sampled directly from AHardwareBuffer. The existing capture path can still use CPU upload in compatibility mode; LSFG interop itself has no CPU image readback. An owned GPU hold texture and input copy preserve ordering while the Vulkan worker owns the pair.
+
+The target slider is 45–120 FPS; accuracy 25/50/75/100% sets the optical-flow extent. Fractional source-time credit chooses up to three intermediate phases with bounded work, including exact thirds for two intermediate images. A single reusable Vulkan command buffer/fence avoids waits on dropped or unsignalled binary semaphores. There is no GL/UI-thread Vulkan wait. Exact RGB identity suppresses optical flow on identical frames; scene discontinuities and a conservative isolated-center guard select originals. The built-in LSFG UI threshold stays 0.5. Severe Android thermal status and repeated over-budget work cause direct presentation. This is a conservative fallback, not proof of no artifacts or lower temperatures. GLES copy uses mediump color and highp coordinates. Proprietary DXBC arithmetic is not blindly reduced to FP16; shaderFloat16 is enabled only if the physical device supports it.
+
+Cache format `AISCLFG2`: 8-byte magic, four LE32 words (vendor, device, driver, Vulkan API), 16-byte pipelineCacheUUID, four LE32 subgroup properties (size, stages, operations, quad), 64 ASCII DLL SHA-256 characters, LE32 CRCs of the 25 numbered SPIR-V resources in ascending ID order, one LE32 CRC of the driver payload, then raw Vulkan cache bytes. Runtime verifies all checksums and actual device metadata and passes the raw payload to vkCreatePipelineCache. Android Vulkan is selected by the legacy core, not necessarily the game's Turnip driver. Real DLL/device, heat, FPS, latency and HUD testing is required.
+
+License: GNU GPL v3.0, see LICENSE. The pinned legacy lsfg-vk core/translator is MIT. The Eden/peanuts-native GPL LSFG implementation informed the bounded source-time pacing and dropped-submission ownership design; the emulator-specific queue is not used. Third-party notices are bundled. Build with `bash scripts/fetch-lsfg.sh` before Gradle.
 
 - [Roadmap / Compatibility matrix](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
