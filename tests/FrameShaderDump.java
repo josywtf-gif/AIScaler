@@ -7,6 +7,7 @@ public final class FrameShaderDump {
             java.nio.file.Files.writeString(dir.resolve(name+".frag"),source);
             if(!name.equals("SIMPLE_SYNTH"))java.nio.file.Files.writeString(dir.resolve(name+"_ES3.frag"),AIFrameGen.motionShader(source,true));
         }
+        for(String name:new String[]{"FEATURES_ES3","SEARCH_ES3","SMOOTH_ES3","SCENE_ES3"})java.nio.file.Files.writeString(dir.resolve(name+".frag"),(String)AIFrameGen.class.getDeclaredField(name).get(null));
         java.nio.file.Files.writeString(dir.resolve("TILE_TRACE.frag"),AIFrameGen.TILE_TRACE);
         java.nio.file.Files.writeString(dir.resolve("SYNTH_ES31.comp"),AIFrameGen.computeSynthesis());
         java.nio.file.Files.writeString(dir.resolve("RGBA_COPY_ES3.frag"),AIFrameGen.RGBA_COPY_ES3);
