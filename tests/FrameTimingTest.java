@@ -24,6 +24,12 @@ public final class FrameTimingTest {
         check(claimed==90,"45 on 60 without render-thread sleeps: "+claimed);
         pacer.reset();check(pacer.claim(start,60)&&pacer.claim(start+p,60),"each 60Hz tick");
         check(pacer.claim(start+5*p,60)&&!pacer.claim(start+5*p,60),"skip missed slots, never burst");
+        for(int hz:new int[]{60,90,120})for(int target:new int[]{60,90,120}){
+            int cap=FrameTiming.cap(target,hz,0),frames=0;
+            pacer.reset();
+            for(int i=0;i<2*hz;i++)if(pacer.claim(start+i*FrameTiming.period(hz),cap))frames++;
+            check(Math.abs(frames-2*cap)<=1,"display cadence "+target+" on "+hz+": "+frames);
+        }
         System.out.println("Frame timing, limiter and motion resolution policy passed");
     }
 }

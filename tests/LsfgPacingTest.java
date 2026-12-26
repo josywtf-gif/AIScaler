@@ -96,20 +96,24 @@ public final class LsfgPacingTest {
         for(int pass=0;pass<4;pass++)
             require(LsfgPacing.phaseStamp(a,b,15,pass)==a+(b-a)*(pass+1)/5,"native fifths timestamp "+pass);
         long highTick=FrameTiming.period(120);
-        require(LsfgPacing.nextPhase(15,15,false,true,highTick,120,5*highTick,false)==LsfgPacing.SKIP,"missed first fifth retains three later phases");
+        require(LsfgPacing.nextPhase(15,15,false,true,highTick,120,5*highTick,false)==LsfgPacing.WAIT,"first fifth waits for source-pair budget");
+        require(LsfgPacing.nextPhase(15,15,false,true,5*highTick,120,5*highTick,true)==LsfgPacing.SKIP,"genuinely late batch retains later phases");
         require(LsfgPacing.nextPhase(15,14,true,true,2*highTick,120,5*highTick,false)==1,"second fifth is presented next");
         require(LsfgPacing.nextPhase(15,8,true,true,4*highTick,120,5*highTick,false)==3,"fourth native phase is available");
         long tick=FrameTiming.period(60);
         require(LsfgPacing.nextPhase(2,2,false,true,0,60,2*tick,false)==LsfgPacing.WAIT,"new pair may run asynchronously");
-        require(LsfgPacing.nextPhase(2,2,false,true,tick,60,2*tick,false)==LsfgPacing.ORIGINAL,"missed slot shows B without waiting");
+        require(LsfgPacing.nextPhase(2,2,false,true,tick,60,2*tick,false)==LsfgPacing.WAIT,"one late refresh must not discard the midpoint");
+        require(LsfgPacing.nextPhase(2,2,false,true,2*tick,60,2*tick,true)==LsfgPacing.ORIGINAL,"bounded fallback after pair budget");
         require(LsfgPacing.nextPhase(2,2,true,true,tick,60,2*tick,false)==1,"ready midpoint");
         require(LsfgPacing.nextPhase(2,2,true,false,tick,60,2*tick,false)==LsfgPacing.ORIGINAL,"no phase after original B or history mismatch");
-        require(LsfgPacing.nextPhase(5,5,false,true,tick,90,3*tick,false)==LsfgPacing.SKIP,"missed first third does not discard the second");
+        require(LsfgPacing.nextPhase(5,5,false,true,tick,90,3*tick,false)==LsfgPacing.WAIT,"90 Hz waits for pair");
+        require(LsfgPacing.nextPhase(5,5,false,true,3*tick,90,3*tick,true)==LsfgPacing.SKIP,"overdue first third retains second");
         require(LsfgPacing.nextPhase(5,4,true,true,2*tick,90,3*tick,false)==2,"surviving third uses native phase 2");
-        require(LsfgPacing.nextPhase(7,7,false,true,tick,120,4*tick,false)==LsfgPacing.SKIP,"missed first quarter retains later phases");
-        require(LsfgPacing.nextPhase(7,6,false,true,2*tick,120,4*tick,false)==LsfgPacing.SKIP,"missed second quarter retains third");
+        require(LsfgPacing.nextPhase(7,7,false,true,tick,120,4*tick,false)==LsfgPacing.WAIT,"120 Hz waits for first quarter");
+        require(LsfgPacing.nextPhase(7,6,false,true,2*tick,120,4*tick,false)==LsfgPacing.WAIT,"no premature second quarter drop");
+        require(LsfgPacing.nextPhase(7,6,false,true,4*tick,120,4*tick,true)==LsfgPacing.SKIP,"overdue second quarter retains third");
         require(LsfgPacing.nextPhase(7,4,true,true,3*tick,120,4*tick,false)==2,"surviving last quarter");
-        require(LsfgPacing.nextPhase(7,4,false,true,3*tick,120,4*tick,false)==LsfgPacing.ORIGINAL,"no more phases, show B");
+        require(LsfgPacing.nextPhase(7,4,false,true,4*tick,120,4*tick,true)==LsfgPacing.ORIGINAL,"bounded final phase fallback");
         require(LsfgPacing.nextPhase(5,5,true,true,tick,60,2.4*tick,false)==0,"first third");
         require(LsfgPacing.nextPhase(5,4,true,true,2*tick,60,2.4*tick,false)==2,"second third");
         require(LsfgPacing.nextPhase(7,7,true,true,tick,120,4*tick,false)==0,"first quarter");
@@ -117,6 +121,25 @@ public final class LsfgPacingTest {
         require(LsfgPacing.nextPhase(7,4,true,true,3*tick,120,4*tick,false)==2,"third quarter");
         require(LsfgPacing.nextPhase(2,2,true,true,8*tick,60,2*tick,true)==LsfgPacing.ORIGINAL,"stale phase is dropped after a real stall");
         require(LsfgPacing.nextPhase(0,0,false,true,0,60,2*tick,false)==LsfgPacing.ORIGINAL,"history-only work never delays original");
+        // Reproduce the 20-27 ms Vulkan bursts in the 0.9.114 log, on a
+        // 30 FPS source. A batch that finishes before the next source period
+        // must survive an early output tick, for every requested target.
+        for(int target:new int[]{60,90,120}){
+            int mask=target==60?2:target==90?5:7;
+            long step=FrameTiming.period(target);double sourcePeriod=1_000_000_000./30;
+            for(long cost:new long[]{19_600_000L,23_800_000L,27_400_000L}){
+                long elapsed=0;int remaining=mask;
+                while(elapsed<cost){
+                    require(LsfgPacing.nextPhase(mask,remaining,false,true,elapsed,target,sourcePeriod,false)==LsfgPacing.WAIT,"early tick must retain phase "+target+" / "+cost);
+                    elapsed+=step;
+                }
+                while(remaining!=0){
+                    int phase=LsfgPacing.nextPhase(mask,remaining,true,true,elapsed,target,sourcePeriod,true);
+                    require(phase==Integer.numberOfTrailingZeros(remaining),"late batch retains ordered phase "+target);
+                    remaining&=~(1<<phase);elapsed+=step;
+                }
+            }
+        }
         p.submitted(2);p.completed(20_000_000L,3_000_000L,17_000_000L);p.presented();
         String stats=p.takeStats();
         require(stats.contains("lsfg_phases=1")&&stats.contains("lsfg_fence_max_us=3000")&&stats.contains("lsfg_vk_wall_max_us=17000"),"separate timing");

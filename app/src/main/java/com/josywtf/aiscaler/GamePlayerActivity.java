@@ -28,6 +28,7 @@ public final class GamePlayerActivity extends Activity {
         return new int[]{a.sourceWidth,a.sourceHeight,a.outputWidth,a.outputHeight,a.resizing?1:0,a.directOutput?1:0,a.verifiedWidth,a.verifiedHeight,a.verified?1:0};
     }
     private float requestedSurfaceRate;
+    private int lastReportedDisplayRate=-1,lastReportedModeId=-1;
     private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps,generatedFps;private boolean seenFrame;
     private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
     private int outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="",gpuMetrics="";private long ramUsed=-1,ramTotal=-1;private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
@@ -177,7 +178,16 @@ public final class GamePlayerActivity extends Activity {
         if(sessionLog!=null)sessionLog.event("virtual_display_verified="+verifiedWidth+"x"+verifiedHeight+" requested="+sourceWidth+"x"+sourceHeight+" match="+(verified&&verifiedWidth==sourceWidth&&verifiedHeight==sourceHeight));
     }
     private void updateHud(){boolean status=!seenFrame||failed||exiting;if(hud!=null)hud.setVisibility(status?View.VISIBLE:View.GONE);if(statsHud!=null)statsHud.setVisibility(!status&&Ui.prefs(this).getBoolean("fpsHud",false)&&StatsOptions.anyEnabled(Ui.prefs(this))?View.VISIBLE:View.GONE);}
-    private void updateDisplayCap(){if(renderer!=null)renderer.displayCap(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));}
+    private void updateDisplayCap(){
+        Display display=getWindowManager().getDefaultDisplay();
+        int rate=Math.round(display.getRefreshRate());
+        Display.Mode mode=display.getMode();
+        if(renderer!=null)renderer.displayCap(rate);
+        if(rate!=lastReportedDisplayRate||mode.getModeId()!=lastReportedModeId){
+            lastReportedDisplayRate=rate;lastReportedModeId=mode.getModeId();
+            if(sessionLog!=null)sessionLog.event("display_actual app_hz="+rate+" mode_hz="+mode.getRefreshRate()+" mode_id="+mode.getModeId()+" requested_hz="+requestedSurfaceRate);
+        }
+    }
     private void updatePulse(){
         Choreographer.getInstance().removeFrameCallback(pulse);
         int desired=directOutput?0:FrameGeneration.mode(Ui.prefs(this));
@@ -196,7 +206,10 @@ public final class GamePlayerActivity extends Activity {
         }
         WindowManager.LayoutParams lp=getWindow().getAttributes();
         lp.preferredRefreshRate=requested;lp.preferredDisplayModeId=modeId;getWindow().setAttributes(lp);
-        requestedSurfaceRate=desired>0?Math.min(desired,requested):0;
+        // Match the physical mode request on every surface; 90 FPS may require
+        // a 120 Hz mode on a panel that has no native 90 Hz mode.
+        requestedSurfaceRate=desired>0?requested:0;
+        if(sessionLog!=null)sessionLog.event("display_request target="+desired+" requested_hz="+requestedSurfaceRate+" mode_id="+modeId);
         applySurfaceRate();
         updateDisplayCap();
         if(resumed&&!closed&&!failed&&!exiting&&desired>0)Choreographer.getInstance().postFrameCallback(pulse);
@@ -205,8 +218,18 @@ public final class GamePlayerActivity extends Activity {
         if(Build.VERSION.SDK_INT<30||gl==null)return;
         Surface s=gl.getHolder().getSurface();
         if(s==null||!s.isValid())return;
-        try{s.setFrameRate(requestedSurfaceRate,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}
-        catch(RuntimeException e){if(sessionLog!=null)sessionLog.event("surface_frame_rate_rejected="+e);}
+        try{
+            if(Build.VERSION.SDK_INT>=31)s.setFrameRate(requestedSurfaceRate,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                requestedSurfaceRate>0?Surface.CHANGE_FRAME_RATE_ALWAYS:Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+            else s.setFrameRate(requestedSurfaceRate,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }catch(RuntimeException e){if(sessionLog!=null)sessionLog.event("surface_frame_rate_rejected="+e);}
+        if(Build.VERSION.SDK_INT>=35){
+            try{
+                float vote=requestedSurfaceRate>0?requestedSurfaceRate:View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE;
+                gl.setRequestedFrameRate(vote);
+                if(root!=null)root.setRequestedFrameRate(vote);
+            }catch(RuntimeException|LinkageError e){if(sessionLog!=null)sessionLog.event("view_frame_rate_rejected="+e);}
+        }
     }
     private void immersive(){
         if(closed||isFinishing()||isDestroyed())return;
