@@ -177,9 +177,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             long presentedId=sourceId;float[] selectedMatrix=matrix;
             if(config.mode==0)generationFault=false;
             if(config.mode>0)updateThermal(now);
-            boolean nativeRate=config.mode>0&&lsfgPacing.rateBypass(period,lastTarget,fresh);
             lsfgBypass=config.mode==0?"off":generationPaused?"paused":generationFault?"fault":!es3||!rgbaInput?"unsupported":
-                thermal.bypass()?"thermal":nativeRate?"native_rate":lsfgPacing.blocked(now)?"short_backoff":"none";
+                thermal.bypass()?"thermal":"none";
             boolean useLsfg="none".equals(lsfgBypass);
             if(!useLsfg){
                 if(config.mode==0||generationPaused||generationFault||!es3||!rgbaInput){

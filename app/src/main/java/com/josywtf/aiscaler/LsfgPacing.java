@@ -20,7 +20,10 @@ final class LsfgPacing {
     int mask(double sourcePeriod,int fps){
         if(target!=fps){target=fps;credit=0;}
         double desired=sourcePeriod*fps/1_000_000_000.;
-        if(desired<=1.02||desired>5.){credit=0;return 0;}
+        if(desired<=1.||desired>5.){credit=0;return 0;}
+        // Suppress 0/2 phase oscillation around integer cadence (e.g. 30 -> 60).
+        double integer=Math.rint(desired);
+        if(integer>=2&&Math.abs(desired-integer)<=.025)desired=integer;
         credit+=desired-1.;
         int count=Math.min(3,(int)Math.floor(credit+1e-6));
         credit=Math.max(0,credit-count);
@@ -48,16 +51,17 @@ final class LsfgPacing {
     void feedback(long cost,int fps,int mask,double sourcePeriod,long now,boolean missed){
         if(mask==0)return;
         boolean regressed=baseline>0&&sourcePeriod>baseline*1.35&&sourcePeriod>baseline*(Integer.bitCount(mask)+1)/1.15;
-        slow=cost>workBudget(fps,sourcePeriod)||regressed?slow+1:0;
-        misses=missed?misses+1:0;
-        if(slow>=4||misses>=2){
+        // Isolated fast samples must not erase recurring deadline misses.
+        slow=cost>workBudget(fps,sourcePeriod)||regressed?slow+1:Math.max(0,slow-1);
+        misses=missed?misses+2:Math.max(0,misses-1);
+        if(slow>=4||misses>=4){
             slow=misses=0;
             if(effectiveScale>25){
                 effectiveScale=effectiveScale>75?75:effectiveScale>50?50:25;
                 scaleChanges++;
-            }else if(missed){
-                blockedUntil=now+250_000_000L;backoffs++;
             }
+            // At the minimum accuracy, keep processing rather than deliberately
+            // suspending generation for 250 ms. Thermal and fault guards remain.
             baseline=0;
         }
     }
@@ -82,6 +86,7 @@ final class LsfgPacing {
     }
     static boolean gap(long previous,long next){return previous!=Long.MIN_VALUE&&(next<=previous||next-previous>100_000_000L);}
     static boolean stale(long job,long newest,double period){return newest>job&&newest-job>Math.max(50_000_000.,period*2.5);}
+    static boolean followsOriginal(long pairStartId,long previous){return pairStartId>=0&&previous==pairStartId;}
     static boolean canPresent(long jobId,long previous,long jobStamp,long newest,double period,int jobFps,int fps){
         return jobId>previous&&jobFps==fps&&!stale(jobStamp,newest,period);
     }
