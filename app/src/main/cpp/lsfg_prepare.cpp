@@ -212,7 +212,7 @@ struct Session {
     std::vector<Shared> images;
     Shaders shaders;
     int32_t context=-1;bool ownsCore=false;
-    int width=0,height=0,extra=3;
+    int width=0,height=0,extra=4;
     ~Session(){
         if(ownsCore){
             std::lock_guard<std::mutex> lock(prepareMutex);
@@ -328,7 +328,7 @@ struct Session {
         const auto start=std::chrono::steady_clock::now();
         if(!waitFence(sync))throw std::runtime_error("EGL input fence timed out");
         const auto waited=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
-        if(mask<0||mask>7||context<0)throw std::runtime_error("Invalid LSFG submission");
+        if(mask<0||mask>15||context<0)throw std::runtime_error("Invalid LSFG submission");
         LSFG_3_1::presentSelectedContext(context,uint32_t(mask));
         return static_cast<jlong>(waited);
     }

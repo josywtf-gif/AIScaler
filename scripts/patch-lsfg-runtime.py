@@ -66,7 +66,7 @@ replace("public/lsfg_3_1.hpp","    void waitIdle();",'''    void waitIdle();
     VkPhysicalDevice physicalDeviceForCache();
     VkDevice deviceForCache();
     void setPipelineCache(VkPipelineCache cache);
-    // mask bits identify 1/4, 1/2, 3/4 output phases. Zero warms history only.
+    // Four native output slots; selected bits are ranked over the source pair. Zero warms history only.
     void presentSelectedContext(int32_t id, uint32_t mask);''')
 replace("v3.1_include/v3_1/context.hpp","        // Trivially copyable, moveable and destructible",'''#ifdef __ANDROID__
         void presentSelected(Vulkan& vk,uint32_t mask);
@@ -112,7 +112,7 @@ if marker not in s:
 // AIScaler: one reusable command buffer and a fence, with no cross-submit
 // semaphore dependency. The EGL producer fence was already waited on by the worker.
 void Context::presentSelected(Vulkan& vk,uint32_t mask){
-    if(mask>7||vk.generationCount!=3)
+    if(mask>15||vk.generationCount!=4)
         throw LSFG::vulkan_error(VK_ERROR_INITIALIZATION_FAILED,"Invalid selected phases");
     if(selectedSubmitted){
         if(!selectedFence.wait(vk.device,0))
@@ -130,10 +130,10 @@ void Context::presentSelected(Vulkan& vk,uint32_t mask){
     auto& cmd=selectedCmd;
     cmd.begin();
     std::vector<VkImageMemoryBarrier2> acquire;
-    acquire.reserve(5);
+    acquire.reserve(2+vk.generationCount);
     add_external_acquire(acquire,vk,inImg_0,VK_ACCESS_2_SHADER_READ_BIT);
     add_external_acquire(acquire,vk,inImg_1,VK_ACCESS_2_SHADER_READ_BIT);
-    for(size_t pass=0;pass<3;pass++)if(mask&(1u<<pass))
+    for(size_t pass=0;pass<vk.generationCount;pass++)if(mask&(1u<<pass))
         add_external_acquire(acquire,vk,generate.getOutImages().at(pass),VK_ACCESS_2_SHADER_WRITE_BIT);
     emit_external_barriers(cmd,acquire);
     auto barrier=[&](){
@@ -153,7 +153,7 @@ void Context::presentSelected(Vulkan& vk,uint32_t mask){
     if(mask){
         barrier();
         beta.Dispatch(cmd,frameIdx);
-        for(size_t pass=0;pass<3;pass++)if(mask&(1u<<pass)){
+        for(size_t pass=0;pass<vk.generationCount;pass++)if(mask&(1u<<pass)){
             barrier();
             for(size_t i=0;i<7;i++){
                 gamma.at(i).Dispatch(cmd,frameIdx,pass);
@@ -163,10 +163,10 @@ void Context::presentSelected(Vulkan& vk,uint32_t mask){
         }
     }
     std::vector<VkImageMemoryBarrier2> release;
-    release.reserve(5);
+    release.reserve(2+vk.generationCount);
     add_external_release(release,vk,inImg_0,VK_ACCESS_2_SHADER_READ_BIT);
     add_external_release(release,vk,inImg_1,VK_ACCESS_2_SHADER_READ_BIT);
-    for(size_t pass=0;pass<3;pass++)if(mask&(1u<<pass))
+    for(size_t pass=0;pass<vk.generationCount;pass++)if(mask&(1u<<pass))
         add_external_release(release,vk,generate.getOutImages().at(pass),VK_ACCESS_2_SHADER_WRITE_BIT);
     emit_external_barriers(cmd,release);
     cmd.end();
@@ -181,7 +181,7 @@ void Context::presentSelected(Vulkan& vk,uint32_t mask){
 #endif
 ''')
 
-# Update the small host-coherent phase uniforms only when switching 2/3 phases.
+# Update small host-coherent phase uniforms only when the selected phase mask changes.
 # All shaders keep their original descriptor layouts and full-precision maths.
 replace("include/core/buffer.hpp","        [[nodiscard]] size_t getSize() const { return this->size; }","        [[nodiscard]] size_t getSize() const { return this->size; }\n        void writeFloat(const Core::Device& device,size_t offset,float value) const;")
 replace("src/core/buffer.cpp","#include <algorithm>","#include <algorithm>\n#include <cstring>")
@@ -200,23 +200,36 @@ void Buffer::writeFloat(const Core::Device& device,size_t offset,float value) co
 }
 ''')
 replace("include/pool/resourcepool.hpp","        Core::Sampler getSampler(","        void setSelectedPhases(const Core::Device& device,uint32_t mask);\n        Core::Sampler getSampler(")
-replace("include/pool/resourcepool.hpp","        bool isHdr{};","        bool thirds=false;\n        bool isHdr{};")
+replace("include/pool/resourcepool.hpp","        bool isHdr{};","        uint32_t selectedMask=0;\n        bool isHdr{};")
 replace("src/pool/resourcepool.cpp","#include <array>","#include <array>\n#include <cstddef>\n#include <cstring>")
 p=root/"src/pool/resourcepool.cpp"
 s=p.read_text()
 if "void ResourcePool::setSelectedPhases(" not in s:
     p.write_text(s+'''
-void ResourcePool::setSelectedPhases(const Core::Device& device,uint32_t mask){
-    if(mask!=5&&mask!=7)return;
-    const bool next=mask==5;
-    if(next==thirds)return;
-    const float lower=.25f,upper=.75f;
-    uint32_t lo=0,hi=0;
-    std::memcpy(&lo,&lower,sizeof(lo));std::memcpy(&hi,&upper,sizeof(hi));
-    for(auto& [key,buffer]:buffers){
-        if(uint32_t(key)==lo)buffer.writeFloat(device,offsetof(ConstantBuffer,timestamp),next?1.f/3.f:lower);
-        if(uint32_t(key)==hi)buffer.writeFloat(device,offsetof(ConstantBuffer,timestamp),next?2.f/3.f:upper);
+namespace {
+constexpr float selectedPhaseTime(uint32_t mask,uint32_t pass){
+    uint32_t count=0,rank=0;
+    for(uint32_t i=0;i<4;i++)if(mask&(1u<<i)){
+        count++;if(i<=pass)rank++;
     }
-    thirds=next;
+    return float(rank)/float(count+1);
+}
+static_assert(selectedPhaseTime(2,1)==.5f);
+static_assert(selectedPhaseTime(5,0)==1.f/3.f && selectedPhaseTime(5,2)==2.f/3.f);
+static_assert(selectedPhaseTime(7,0)==.25f && selectedPhaseTime(7,1)==.5f && selectedPhaseTime(7,2)==.75f);
+static_assert(selectedPhaseTime(15,0)==.2f && selectedPhaseTime(15,3)==.8f);
+}
+void ResourcePool::setSelectedPhases(const Core::Device& device,uint32_t mask){
+    if(mask==0||mask==selectedMask)return;
+    // The pinned core constructs phase buffer keys with (pass+1)/5.
+    // Beta uses a separate 0.5 key; never overwrite non-phase uniforms.
+    for(uint32_t pass=0;pass<4;pass++)if(mask&(1u<<pass)){
+        const float initial=float(pass+1)/5.f;
+        const float phase=selectedPhaseTime(mask,pass);
+        uint32_t keyBits=0;std::memcpy(&keyBits,&initial,sizeof(keyBits));
+        for(auto& [key,buffer]:buffers)
+            if(uint32_t(key)==keyBits)buffer.writeFloat(device,offsetof(ConstantBuffer,timestamp),phase);
+    }
+    selectedMask=mask;
 }
 ''')

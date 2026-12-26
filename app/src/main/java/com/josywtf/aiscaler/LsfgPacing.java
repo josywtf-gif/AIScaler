@@ -2,15 +2,39 @@ package com.josywtf.aiscaler;
 
 /** Source-time output credit; bounded work and hysteresis, independent of display stalls. */
 final class LsfgPacing {
+    static final int MAX_PHASES=4;
     private double credit;
     private int target,slow,misses,fastSamples,slowSamples,rateTarget,requestedScale,effectiveScale;
-    private int jobs,warmJobs,completed,phases,readyPhases,discarded,identical,cuts,scaleChanges,backoffs,inputMax,outputMax;
+    private int jobs,warmJobs,completed,phases,readyPhases,discarded,identical,cuts,scaleChanges,backoffs,inputMax,outputMax,capacityLimited;
     private long fenceMax,vulkanMax,jobMax,probeMax,delayMax;
     private String lastDrop="none";
     private boolean nativeRate;
     private long blockedUntil,baseline;
+    // Average real source timestamps without snapping to a nominal FPS.
+    // A rolling sum smooths quantized/compensated intervals with no per-frame sort.
+    private final long[] sourceIntervals=new long[14];
+    private int sourceCount,sourceIndex;
+    private long sourceStamp=Long.MIN_VALUE,sourceTotal;
+    void observeSource(long stamp){
+        if(stamp==Long.MIN_VALUE||stamp==sourceStamp)return;
+        if(sourceStamp!=Long.MIN_VALUE){
+            long delta=stamp-sourceStamp;
+            if(delta<=0||delta>100_000_000L){sourceCount=sourceIndex=0;sourceTotal=0;}
+            else if(delta>=6_000_000L){
+                if(sourceCount==sourceIntervals.length)sourceTotal-=sourceIntervals[sourceIndex];
+                else sourceCount++;
+                sourceIntervals[sourceIndex]=delta;sourceTotal+=delta;
+                sourceIndex=(sourceIndex+1)%sourceIntervals.length;
+            }
+        }
+        sourceStamp=stamp;
+    }
+    double sourcePeriod(double fallback){
+        return sourceCount<3?fallback:sourceTotal/(double)sourceCount;
+    }
+    static boolean sceneApproved(int result){return result==0;}
     void resetCredit(){credit=0;target=0;}
-    void resetWorkload(){requestedScale=effectiveScale=slow=misses=0;blockedUntil=baseline=0;resetCredit();}
+    void resetWorkload(){requestedScale=effectiveScale=slow=misses=0;blockedUntil=baseline=0;sourceCount=sourceIndex=0;sourceTotal=0;sourceStamp=Long.MIN_VALUE;resetCredit();}
     int accuracy(int requested){
         requested=FrameTiming.scale(requested);
         if(requestedScale!=requested){resetWorkload();requestedScale=effectiveScale=requested;}
@@ -20,24 +44,24 @@ final class LsfgPacing {
     int mask(double sourcePeriod,int fps){
         if(target!=fps){target=fps;credit=0;}
         double desired=sourcePeriod*fps/1_000_000_000.;
-        if(desired<=1.||desired>5.){credit=0;return 0;}
-        // Suppress 0/2 phase oscillation around integer cadence (e.g. 30 -> 60).
-        double integer=Math.rint(desired);
-        if(integer>=2&&Math.abs(desired-integer)<=.025)desired=integer;
-        credit+=desired-1.;
-        int count=Math.min(3,(int)Math.floor(credit+1e-6));
+        if(!(desired>0.)){credit=0;return 0;}
+        if(desired>MAX_PHASES+1.){capacityLimited++;desired=MAX_PHASES+1.;}
+        // Retain fractional credit across pairs, including brief faster intervals.
+        // Never round a source rate such as 29.99 or 33.21 to a nominal FPS.
+        credit=Math.max(0.,credit+desired-1.);
+        int count=Math.min(MAX_PHASES,(int)Math.floor(credit+1e-6));
         credit=Math.max(0,credit-count);
         if(credit>=1.)credit%=1.; // no burst debt when the workload cap was reached
-        return count==0?0:count==1?2:count==2?5:7;
+        return count==0?0:count==1?2:count==2?5:count==3?7:15;
     }
     boolean rateBypass(double sourcePeriod,int fps,boolean fresh){
         if(rateTarget!=fps){resetRate();rateTarget=fps;}
         if(!fresh)return nativeRate;
         double ratio=sourcePeriod*fps/1_000_000_000.;
         if(nativeRate){
-            if(ratio>1.04){if(++slowSamples>=3){nativeRate=false;slowSamples=0;fastSamples=0;}}
+            if(ratio>1.000001){if(++slowSamples>=3){nativeRate=false;slowSamples=0;fastSamples=0;}}
             else slowSamples=0;
-        }else if(ratio<1.015){if(++fastSamples>=8){nativeRate=true;fastSamples=0;slowSamples=0;}}
+        }else if(ratio<=1.000001){if(++fastSamples>=8){nativeRate=true;fastSamples=0;slowSamples=0;}}
         else fastSamples=0;
         return nativeRate;
     }
@@ -57,9 +81,11 @@ final class LsfgPacing {
         misses=missed?misses+1:Math.max(0,misses-1);
     }
     static long phaseStamp(long a,long b,int mask,int pass){
-        if(b<=a||pass<0||pass>2||(mask&(1<<pass))==0)throw new IllegalArgumentException("Invalid LSFG phase");
-        // Native resource uniforms: midpoint, thirds (mask 5), or quarters (mask 7).
-        return a+(b-a)*(mask==5?(pass==0?1:2):pass+1)/(mask==5?3:4);
+        if(b<=a||pass<0||pass>=MAX_PHASES||(mask&(1<<pass))==0||
+            (mask&~((1<<MAX_PHASES)-1))!=0)throw new IllegalArgumentException("Invalid LSFG phase");
+        // Same ordered rank/count as native phase uniforms: 1/2, thirds, quarters, fifths.
+        int rank=Integer.bitCount(mask&((1<<(pass+1))-1));
+        return a+(b-a)*rank/(Integer.bitCount(mask)+1);
     }
     static final int SKIP=-3,WAIT=-2,ORIGINAL=-1;
     // One batch, one phase per display tick. No delayed PTS queue or catch-up burst.
@@ -92,8 +118,8 @@ final class LsfgPacing {
             " lsfg_identity="+identical+" lsfg_scene_cuts="+cuts+" lsfg_scale="+effectiveScale+
             " lsfg_scale_changes="+scaleChanges+" lsfg_backoffs="+backoffs+
             " lsfg_job_max_us="+jobMax/1000+" lsfg_fence_max_us="+fenceMax/1000+
-            " lsfg_vk_wall_max_us="+vulkanMax/1000+" lsfg_probe_max_us="+probeMax/1000;
-        jobs=warmJobs=completed=phases=readyPhases=discarded=identical=cuts=scaleChanges=backoffs=inputMax=outputMax=0;
+            " lsfg_vk_wall_max_us="+vulkanMax/1000+" lsfg_probe_max_us="+probeMax/1000+" lsfg_capacity_limited="+capacityLimited;
+        jobs=warmJobs=completed=phases=readyPhases=discarded=identical=cuts=scaleChanges=backoffs=inputMax=outputMax=capacityLimited=0;
         jobMax=fenceMax=vulkanMax=probeMax=delayMax=0;lastDrop="none";return s;
     }
     static boolean gap(long previous,long next){return previous!=Long.MIN_VALUE&&(next<=previous||next-previous>100_000_000L);}

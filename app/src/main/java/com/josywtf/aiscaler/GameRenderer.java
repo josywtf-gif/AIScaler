@@ -94,22 +94,11 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private void stopLsfg(){if(lsfg!=null){lsfg.release();lsfg=null;}lsfgPacing.resetCredit();}
     private boolean generationFault;
     private String lsfgBypass="off";
-    private void scheduleProbe(LsfgInterpolator owner){
-        if(!owner.canPollProbe())return;
-        final EGLContext context=EGL14.eglGetCurrentContext();
-        owner.requestProbeWake(()->view.queueEvent(()->{
-            if(!valid||resizing||generationPaused||settings.mode==0||lsfg!=owner||
-                !context.equals(EGL14.eglGetCurrentContext())||context.equals(EGL14.EGL_NO_CONTEXT)||
-                EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
-            try{owner.pollProbe(FrameGeneration.cap(settings.mode,displayCap));}
-            catch(RuntimeException|LinkageError failure){event("lsfg_probe_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());view.requestRender();}
-        }));
-    }
     private void scheduleLsfgWork(LsfgInterpolator owner){
         view.queueEvent(()->{
             if(!valid||resizing||generationPaused||settings.mode==0||lsfg!=owner||!owner.currentContext()||
                 EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
-            try{owner.service(FrameGeneration.cap(settings.mode,displayCap),period);scheduleProbe(owner);}
+            try{owner.service(FrameGeneration.cap(settings.mode,displayCap),period);}
             catch(RuntimeException|LinkageError failure){event("lsfg_worker_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());view.requestRender();}
         });
     }
@@ -205,7 +194,6 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         selected=lsfg.select(directTexture,matrix,sourceId,lastTimestamp,System.nanoTime(),lastTarget,period,lastOriginal);
                         kind=lsfg.kind();presentedId=lsfg.selectedId();
                         if(kind>=0)selectedMatrix=SuperResolution.IDENTITY;
-                        scheduleProbe(lsfg);
                     }
                 }catch(RuntimeException|LinkageError failure){
                     event("lsfg_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());
@@ -226,7 +214,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // ahead of log/evidence GPU work; no change to AHB fence ownership.
             if(useLsfg&&lsfg!=null){
                 try{
-                    lsfg.afterPresent(lastTarget,period);scheduleProbe(lsfg);
+                    lsfg.afterPresent(lastTarget,period);
                 }catch(RuntimeException|LinkageError failure){
                     event("lsfg_after_present_error="+failure);stopLsfg();generationFault=true;listener.generationError(failure.toString());
                 }
