@@ -176,6 +176,12 @@ public final class LsfgPacingTest {
         for(long cost:new long[]{10_000_000L,24_700_000L,33_216_000L})
             require(cost<interval&&LsfgPacing.nextPhase(2,2,true,true,interval,60,interval,true)==1,"primed 30 -> 60 phase ready");
         require(LsfgPacing.gapWarmPairs()==2&&LsfgPacing.cutWarmPairs()==1,"bounded warm history recovery");
+        long recoveryDeadline=now+58_000_000L;
+        require(LsfgPacing.primeWait(true,now+33_000_000L,recoveryDeadline,false,true),"never prime out of an unfinished pair");
+        require(LsfgPacing.primeWait(true,now+33_000_000L,recoveryDeadline,true,false),"retain lookahead when no next original");
+        require(!LsfgPacing.primeWait(true,now+33_000_000L,recoveryDeadline,true,true),"ready pair with queued original can recover without redundant repeats");
+        require(!LsfgPacing.primeWait(true,recoveryDeadline,recoveryDeadline,false,false),"prime retains bounded deadline");
+        require(!LsfgPacing.primeWait(false,now,recoveryDeadline,false,false),"steady state unchanged");
         for(int target:new int[]{60,90,120}){
             long lead=LsfgPacing.initialLead(target,40_000_000.);
             require(lead>=40_000_000L+FrameTiming.period(target)&&lead<=70_000_000L,"25 FPS recovery reserve");

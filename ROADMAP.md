@@ -2,6 +2,10 @@
 
 Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno devices and compatible Qualcomm proprietary and Mesa Turnip game drivers. This is a compatibility target, not a claim that every device/driver has been tested. Turnip is a Vulkan driver; AIScaler currently presents through Android GLES/EGL. Test the game driver separately from the AIScaler GLES renderer.
 
+## P0 — 0.9.122 recovery and GL overhead
+- [ ] Compare 0.9.121/0.9.122 with the same game, 540p/600p/720p and 25–45→60 on Snapdragon/Adreno; measure useful FPS, repeats after source gaps, actual present gaps, battery power/temperature with diagnostics off and separately on.
+- [ ] Verify native and Turnip game drivers, pause/resume, rotation, direct/native-rate and CPU compatibility capture; compare scene-cut counts/HUD artifacts and confirm exact RGBA native-input blit on Adreno (fallback counter), preserve AHB ownership.
+
 ## P0 — 0.9.121 fixed 60 FPS
 - [ ] Compare 0.9.120/0.9.121 in the same scene on Adreno 830 and other supported Snapdragon GPUs, system/Turnip, 540p/600p/720p at 25–45→60 and native 59.94/60. Check periodic 33 ms present gaps, useful FPS, source gaps, Vulkan history jobs, scene guards, temperature and power with diagnostics off/on.
 - [ ] Verify 60/120 Hz cadence and fallback on unsupported displays; preserve explicit accuracy and on/off state across upgrades.
