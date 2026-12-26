@@ -88,16 +88,22 @@ final class LsfgPacing {
         return a+(b-a)*rank/(Integer.bitCount(mask)+1);
     }
     static final int SKIP=-3,WAIT=-2,ORIGINAL=-1;
-    // One batch, one phase per display tick. No delayed PTS queue or catch-up burst.
+    // One batch, one phase per display tick. Allow the worker one source interval
+    // to finish, without advancing B or reusing the output AHB prematurely.
     static int nextPhase(int expected,int remaining,boolean ready,boolean ordered,
                          long elapsed,int fps,double sourcePeriod,boolean newer){
         if(!ordered||expected==0||remaining==0)return ORIGINAL;
         long tick=FrameTiming.period(fps);
-        // A real display stall may make even a completed batch obsolete.
-        if(newer&&elapsed>Math.max(sourcePeriod+tick,(Integer.bitCount(expected)+1L)*tick))return ORIGINAL;
+        // A pair normally arrives only once per source interval. A missed display
+        // tick is not proof of overload: e.g. a 24 ms batch fits 30 Hz input.
+        long pairBudget=Math.max(2*tick,(long)Math.ceil(sourcePeriod));
+        // Reserve time to display the remaining phases after the worker finishes.
+        // One queued newer original is normal, not a stale batch by itself.
+        long staleBudget=Math.max(2*pairBudget+tick,pairBudget+(Integer.bitCount(expected)+1L)*tick);
+        if(newer&&elapsed>staleBudget)return ORIGINAL;
         if(ready)return Integer.numberOfTrailingZeros(remaining);
-        if(elapsed<tick*3/4)return WAIT;
-        // Never block or publish B before a later surviving phase.
+        if(elapsed<pairBudget)return WAIT;
+        // Bounded fallback on genuine overload; never block the GL thread.
         return Integer.bitCount(remaining)>1?SKIP:ORIGINAL;
     }
     void readyPhase(){readyPhases++;}
