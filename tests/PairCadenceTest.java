@@ -438,7 +438,7 @@ public final class PairCadenceTest {
         for(int tenths=250;tenths<=600;tenths++){
             double rate=tenths/10.;runRate(rate,false);runRate(rate,true);
         }
-        require(AIFrameGen.SYNTH.contains("confA")&&AIFrameGen.SYNTH.contains("confB")&&AIFrameGen.SYNTH.contains("mix(base,warped,weight)")&&!AIFrameGen.SYNTH.contains("useA"),"continuous independent directional synthesis");
+        require(AIFrameGen.SYNTH.contains("consistent")&&AIFrameGen.SYNTH.contains("onlyA")&&AIFrameGen.SYNTH.contains("onlyB")&&!AIFrameGen.SYNTH.contains("inverseField")&&!AIFrameGen.SYNTH.contains("photo(")&&!AIFrameGen.SYNTH.contains("anchorEvidence")&&!AIFrameGen.SYNTH.contains("mix(baseA,baseB"),"gradient synthesis uses geometry and nearest fallback");
         System.out.println("PairCadenceTest passed");
     }
 }

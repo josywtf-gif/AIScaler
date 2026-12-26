@@ -220,154 +220,35 @@ final class AIFrameGen {
     static final String SEARCH_ES3="#version 300 es\nprecision mediump float;precision mediump int;in highp vec2 vUV;out vec4 fgColor;\nuniform highp sampler2D a,b,seed,scene;uniform highp vec2 uStep,uLevelStep;\nuniform float uSeeded,uFine,uSceneValid;\n\nvec4 descriptor(highp sampler2D t,highp vec2 p){ivec2 n=textureSize(t,0);ivec2 q=clamp(ivec2(floor(p*vec2(n))),ivec2(0),n-1);return texelFetch(t,q,0);}\nfloat hamming(float a,float b){int x=int(floor(a*255.+.5))^int(floor(b*255.+.5));int n=0;for(int k=0;k<8;k++)n+=(x>>k)&1;return float(n)*.125;}\nfloat structure(vec4 a,vec4 b){return .55*dot(abs(a.rg-b.rg),vec2(.5))+.45*hamming(a.b,b.b);}\nfloat inside(highp vec2 p){return step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);}\n\nvec2 unpack(vec2 p){return (p*255.-128.)*.25;}\nvec4 pack(vec2 d,float c,float guide){return vec4((d*4.+128.)/255.,clamp(c,0.,1.),guide);}\nfloat tap(highp vec2 p,vec2 d){highp vec2 q=p+d*uStep;return structure(descriptor(a,p),descriptor(b,q))+.5*(1.-inside(q));}\nfloat cost(vec2 d){return .5*tap(vUV,d)+.25*tap(vUV+vec2(uLevelStep.x,0.),d)+.25*tap(vUV+vec2(0.,uLevelStep.y),d);}\nfloat score(vec2 d){return cost(d)+.0005*length(d);}\nvoid candidate(vec2 d,inout vec2 best,inout float s){d=clamp(d,vec2(-29.),vec2(29.));float k=score(d);if(k<s){s=k;best=d;}}\nfloat subpixel(float l,float c,float r){float den=l+r-2.*c;return den>.003?clamp(.5*(l-r)/den,-.5,.5):0.;}\nvoid main(){vec4 c=descriptor(a,vUV);float guide=.01+.99*c.a;\nif(uSceneValid>.5&&textureLod(scene,vec2(.5),0.).r>.5){fgColor=pack(vec2(0.),0.,guide);return;}\nvec2 stride=uLevelStep/uStep;float zero=cost(vec2(0.));vec2 best=vec2(0.);float s=zero;\nfloat strength=length(c.rg-vec2(.5));\nif(zero<.008){fgColor=pack(best,strength>.025?1.:0.,guide);return;}\nvec2 start=vec2(0.);\nif(uSeeded>.5){start=round(unpack(textureLod(seed,vUV,0.).rg)/stride)*stride;candidate(start,best,s);}\nint radius=uSeeded>.5?1:2;\nfor(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){if(abs(i)>radius||abs(j)>radius||(i==0&&j==0))continue;candidate(start+vec2(float(i),float(j))*stride,best,s);}\nfloat fit=cost(best);float gain=smoothstep(.02,.35,(zero-fit)/max(zero,.02));float confidence=(1.-smoothstep(.10,.40,fit))*gain;\nif(uFine>.5&&length(best)>.1&&confidence>.2){vec2 x=vec2(stride.x,0.),y=vec2(0.,stride.y);\nvec2 sub=vec2(subpixel(cost(best-x),fit,cost(best+x)),subpixel(cost(best-y),fit,cost(best+y)));\nbest=clamp(best+sub*stride,vec2(-29.),vec2(29.));}\nfgColor=pack(best,confidence,guide);}";
     static final String SMOOTH_ES3="#version 300 es\nprecision mediump float;precision mediump int;in highp vec2 vUV;out vec4 fgColor;\nuniform highp sampler2D field;uniform highp vec2 uStep;\nvec2 decode(vec2 p){return (p*255.-128.)*.25;}\nvoid main(){vec4 c=textureLod(field,vUV,0.);vec2 d=decode(c.rg),sum=d;float weights=1.;\nfor(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){if(x==0&&y==0)continue;\nvec4 n=textureLod(field,vUV+vec2(float(x),float(y))*uStep,0.);vec2 v=decode(n.rg);\nfloat w=n.b*(1.-smoothstep(.025,.12,abs(n.a-c.a)))*(1.-smoothstep(.5,2.,length(v-d)));\nsum+=w*v;weights+=w;}vec2 v=sum/weights;\nfgColor=vec4((v*4.+128.)/255.,c.ba);}";
     static final String SCENE_ES3="#version 300 es\nprecision mediump float;precision mediump int;in highp vec2 vUV;out vec4 fgColor;\nuniform highp sampler2D a,b;\n\nvec4 descriptor(highp sampler2D t,highp vec2 p){ivec2 n=textureSize(t,0);ivec2 q=clamp(ivec2(floor(p*vec2(n))),ivec2(0),n-1);return texelFetch(t,q,0);}\nfloat hamming(float a,float b){int x=int(floor(a*255.+.5))^int(floor(b*255.+.5));int n=0;for(int k=0;k<8;k++)n+=(x>>k)&1;return float(n)*.125;}\nfloat structure(vec4 a,vec4 b){return .55*dot(abs(a.rg-b.rg),vec2(.5))+.45*hamming(a.b,b.b);}\nfloat inside(highp vec2 p){return step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);}\n\nvoid main(){float cut=0.;for(int j=0;j<5;j++)for(int i=0;i<5;i++){highp vec2 p=(vec2(float(i),float(j))+1.)/6.;vec4 x=descriptor(a,p),y=descriptor(b,p);\nfloat l=abs(x.a-y.a),s=structure(x,y);cut+=step(.65,l)+ (1.-step(.65,l))*step(.24,l)*step(.32,s);}\nfgColor=vec4(step(19.,cut),0.,0.,1.);}";
-    static final String SYNTH=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow,scene;uniform vec2 uStep,uFieldSize;uniform float uPhase,uFallback,uSceneValid,uOcclusion;"+FLOW_COMMON+
-        // Joint bilinear reconstruction on the four actual texel centers.
-        // Alpha stores source luminance. Confidence and range weights are
-        // continuous across cell edges, including zero-confidence sky.
-        "float support(vec4 m,float y){float edge=abs(m.a-y);return (.01+.99*m.b)*mix(1.,.08,smoothstep(.04,.22,edge));}"+
-        "vec3 field(highp sampler2D tex,vec2 p,vec3 color){vec2 n=max(uFieldSize,vec2(1.)),uv=p*n-.5,f=fract(uv),q=(floor(uv)+.5)/n;"+
-        "vec4 l=texture2D(tex,q),r=texture2D(tex,q+vec2(1./n.x,0.)),u=texture2D(tex,q+vec2(0.,1./n.y)),v=texture2D(tex,q+1./n);"+
-        "float y=.01+.99*dot(color,vec3(.25,.5,.25));vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);"+
-        // Confidence-weighted coordinates must not manufacture confidence in unsupported tiles.
-        "float coverage=dot(w,vec4(l.b,r.b,u.b,v.b));w*=vec4(support(l,y),support(r,y),support(u,y),support(v,y));w/=dot(w,vec4(1.));"+
-        "vec3 m=l.rgb*w.x+r.rgb*w.y+u.rgb*w.z+v.rgb*w.w;vec2 d=decode(m);"+
-        "float spread=dot(w,vec4(length(decode(l.rgb)-d),length(decode(r.rgb)-d),length(decode(u.rgb)-d),length(decode(v.rgb)-d)));"+
-        "m.b=min(m.b,coverage)*(1.-smoothstep(.6,2.4,spread));return m;}"+
-        // Invert source-anchored flow: p + phase*F(p) = z. A guided
-        // reconstruction changes the vector, so the former final unchecked
-        // coordinate update could sample a different surface than its field.
-        // Solve only when the residual exceeds half a source pixel, then keep
-        // the best evaluated source anchor and its own vector/confidence.
-        "vec3 inverseField(highp sampler2D tex,highp sampler2D source,highp sampler2D targetImage,vec2 z,float phase,out vec2 p,out float geom){"+
-        "p=z-phase*decode(texture2D(tex,z).rgb)*uStep;p=z-phase*decode(texture2D(tex,p).rgb)*uStep;"+
-        "vec3 m=field(tex,p,texture2D(source,p).rgb);vec2 r=(p-z)/uStep+phase*decode(m);float error=length(r);"+
-        "if(error>.125&&m.b>FG_CONF_LOW){vec3 initial=m;vec2 projected=p-r*uStep;vec2 q=projected;vec3 n=field(tex,q,texture2D(source,q).rgb);"+
-        "vec2 s=(q-z)/uStep+phase*decode(n);float e=length(s);vec2 dr=s-r;float denom=dot(dr,dr);"+
-        // A bounded secant step solves smooth nonuniform flow without
-        // repeatedly chasing vectors across a discontinuity.
-        "if(e>.125&&denom>.0001){float k=clamp(-dot(r,dr)/denom,0.,1.5);if(k>.05&&abs(k-1.)>.10){"+
-        "vec2 v=p-k*r*uStep;vec3 f=field(tex,v,texture2D(source,v).rgb);float d=length((v-z)/uStep+phase*decode(f));"+
-        "if(d<e){q=v;n=f;e=d;}}}"+
-        "if(e<error){p=q;m=n;error=e;}"+
-        // At motion boundaries the initial vector may describe a better real
-        // correspondence than the interpolated field at the new location.
-        // Evaluate both at their own source anchors. The projected candidate
-        // is exact in time; subsequent reciprocal and evidence checks still apply.
-        "vec3 oldA=texture2D(source,projected).rgb,oldB=texture2D(targetImage,projected+decode(initial)*uStep).rgb;"+
-        "vec3 newA=texture2D(source,p).rgb,newB=texture2D(targetImage,p+decode(m)*uStep).rgb;"+
-        "float oldCost=peakRGB(abs(oldA-oldB)),newCost=peakRGB(abs(newA-newB));"+
-        "if(inside(projected)*inside(projected+decode(initial)*uStep)>0.&&oldCost+.004<newCost&&initial.b>=m.b*.8){p=projected;m=initial;error=0.;}}"+
-        "geom=1.-smoothstep(.15,1.5,error);return m;}"+
-        "float diff(vec3 x,vec3 y){return peakRGB(abs(x-y))*shadowScale(max(peakRGB(x),peakRGB(y)));}"+
-        "float consistent(vec2 d,vec2 rev){float scale=length(d);return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
-        // Shared lighting parameters must refer to the same physical path.
-        // Equal and opposite vectors alone do not establish this.
-        "float sameTrajectory(vec2 pa,vec2 matchB,vec2 pb,vec2 matchA){float separation=max(length((pa-matchA)/uStep),length((pb-matchB)/uStep));return 1.-smoothstep(.25,1.25,separation);}"+
-        "vec2 shareMotionEvidence(float evA,float evB,float trajectory,float ownership){float transfer=max(evA,evB)*trajectory*ownership;return max(vec2(evA,evB),vec2(transfer));}"+
-        "float photo(float err){return 1.-smoothstep(.025,.135,err);}"+
-        "float photoError(vec3 x,vec3 y,vec3 light,float penalty){return min(diff(x,y),diff(x,y+light)+penalty);}"+
-        "float affinePhoto(vec3 x,vec3 y,vec3 light,float penalty,float gain,float offset,float trust){float old=photoError(x,y,light,penalty);if(trust<=0.)return old;float e=diff(x,y*gain+vec3(offset))+.08*(abs(offset)+abs(gain-1.)*peakRGB(y));return mix(old,min(old,e),trust);}"+
-        "float evidence(float zero,float err){return smoothstep(.025,.40,(zero-err)/max(zero,.012));}"+
-        // Evaluate improvement at the actual source anchor, not solely at the output pixel.
-        // Low contrast matches still need positive evidence, reciprocal geometry and photometry.
-        "float anchorEvidence(float zero,float err,float geom,float fit){return max(evidence(zero,err),smoothstep(.003,.018,zero-err)*smoothstep(.65,.95,geom)*smoothstep(.65,.95,fit));}"+
+    // Gradient/Census supplies motion confidence; synthesis does not re-test RGB exposure.
+    // Final fields are linearly filtered. Each direction is projected once, with
+    // reciprocal geometry checked at its matched endpoint. Untrusted motion uses
+    // a single nearest original, never a temporal overlay of unrelated surfaces.
+    static final String SYNTH=
+        "precision highp float;varying vec2 vUV;uniform highp sampler2D a,b,forwardFlow,backwardFlow,scene;uniform vec2 uStep;uniform float uPhase,uFallback,uSceneValid;"+
+        "vec2 decode(vec3 m){return (m.rg*255.-128.)*.25;}"+
+        "float inside(vec2 p){return step(0.,p.x)*step(0.,p.y)*step(p.x,1.)*step(p.y,1.);}"+
+        "float consistent(vec2 d,vec2 rev){float scale=max(length(d),length(rev));return 1.-smoothstep(.65+.09*scale,2.8+.23*scale,length(d+rev));}"+
+        "float bounded(vec2 d){return 1.-smoothstep(24.,29.,max(abs(d.x),abs(d.y)));}"+
+        "float trusted(vec3 m,vec2 p,vec2 match){return m.b*bounded(decode(m))*inside(p)*inside(match);}"+
+        "float meta(float reason,float confidence,float weight){return (reason*32.+floor(clamp(confidence,0.,1.)*3.+.5)*8.+floor(clamp(weight,0.,1.)*7.+.5))/255.;}"+
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
-        "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
-        // A missed GPU deadline uses this pair at its true phase, not stale flow.
-        "if(uSceneValid>.5&&texture2D(scene,vec2(.5)).r>.5){gl_FragColor=vec4(t<.5?baseA:baseB,0.);return;}"+
-        "if(uFallback>.5){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
-        "vec2 pa,pb;float invA,invB;vec3 f=inverseField(forwardFlow,a,b,z,t,pa,invA),g=inverseField(backwardFlow,b,a,z,1.-t,pb,invB);"+
-        // Both weights are exactly zero below the confidence floor. Avoid
-        // reciprocal and RGB sampling in rejected regions; preserve RGB phase.
-        "if(max(f.b,g.b)<=FG_CONF_LOW){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
-        "vec2 df=decode(f),dg=decode(g);vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;float samePath=sameTrajectory(pa,matchB,pb,matchA);"+
+        "if(uFallback>.5||(uSceneValid>.5&&texture2D(scene,vec2(.5)).r>.5)){gl_FragColor=vec4(t<.5?texture2D(a,z).rgb:texture2D(b,z).rgb,meta(3.,0.,0.));return;}"+
+        "vec3 f=texture2D(forwardFlow,z).rgb,g=texture2D(backwardFlow,z).rgb;vec2 df=decode(f),dg=decode(g);"+
+        "if(max(f.b,g.b)<.22||max(length(df),length(dg))<.10){gl_FragColor=vec4(t<.5?texture2D(a,z).rgb:texture2D(b,z).rgb,meta(3.,max(f.b,g.b),0.));return;}"+
+        "vec2 pa=z-t*df*uStep,pb=z-(1.-t)*dg*uStep,matchB=pa+df*uStep,matchA=pb+dg*uStep;"+
+        "float confA=trusted(f,pa,matchB),confB=trusted(g,pb,matchA);"+
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
-        "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
-        "vec3 pairedB=texture2D(b,matchB).rgb,pairedA=texture2D(a,matchA).rgb;"+
-        // When the reciprocal sample straddles a displacement boundary,
-        // resolve the competing surfaces using the destination pixel's guide.
-        "float mismatchA=length(df+decode(rev)),mismatchB=length(dg+decode(fwd));"+
-        "if(mismatchA>1.8)rev=mix(rev,field(backwardFlow,matchB,pairedB),smoothstep(1.8,2.2,mismatchA));"+
-        "if(mismatchB>1.8)fwd=mix(fwd,field(forwardFlow,matchA,pairedA),smoothstep(1.8,2.2,mismatchB));"+
-        // Only a common signed lighting change on reciprocal paths may
-        // relax photometry. Both output colors still use the real phase.
-        "vec3 da=ca-pairedB,db=pairedA-cb;float light=dot(da+db,vec3(.125,.25,.125));"+
-        "float stable=(1.-smoothstep(.01,.05,peakRGB(abs(da-db))))*consistent(df,dg)*min(f.b,g.b)*samePath;"+
-        "vec3 sharedLight=vec3(clamp(light,-.12,.12)*stable);"+
-        "float penalty=.08*abs(light);vec3 deltaA=ca-pairedA,deltaB=pairedB-cb;float spreadB=dot(deltaB,deltaB);float gain=clamp(dot(deltaA,deltaB)/max(spreadB,.0004),.65,1.55);"+
-        "float offset=clamp(dot((ca+pairedA)-(pairedB+cb)*gain,vec3(.125,.25,.125)),-.12,.12);"+
-        "float affineFit=max(peakRGB(abs(ca-pairedB*gain-vec3(offset))),peakRGB(abs(pairedA-cb*gain-vec3(offset))));"+
-        "float affineTrust=smoothstep(.001,.008,spreadB)*(1.-smoothstep(.008,.04,affineFit))*consistent(df,dg)*min(f.b,g.b)*samePath*smoothstep(.04,.16,abs(gain-1.));"+
-        "float inverseGain=1./gain,inverseOffset=-offset*inverseGain;float ea=affinePhoto(ca,pairedB,sharedLight,penalty,gain,offset,affineTrust),eb=affinePhoto(cb,pairedA,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
-        "float ga=consistent(df,decode(rev))*inside(pa)*inside(matchB)*invA,gb=consistent(dg,decode(fwd))*inside(pb)*inside(matchA)*invB;"+
-        // A reliable direction is not vetoed by the other direction's low confidence.
-        "float confA=min(f.b,min(ga,photo(ea))),confB=min(g.b,min(gb,photo(eb)));"+
-        // Search-limit vectors are clipped hypotheses, not reliable motion.
-        "float limitA=1.-smoothstep(24.,29.,max(abs(df.x),abs(df.y))),limitB=1.-smoothstep(24.,29.,max(abs(dg.x),abs(dg.y)));confA*=limitA;confB*=limitB;"+
-        "float zero=diff(baseA,baseB),pairErr=affinePhoto(ca,cb,sharedLight,penalty,gain,offset,affineTrust);"+
-        // Compare hypotheses at the SAME source anchor under the same lighting
-        // model. The destination's exposure error cannot prove a displacement
-        // at another coordinate; even reciprocal vectors can match the wrong
-        // stationary surface. Do not promote agreement between displaced
-        // endpoints into independent motion evidence.
-        "float zeroA=affinePhoto(ca,texture2D(b,pa).rgb,sharedLight,penalty,gain,offset,affineTrust),zeroB=affinePhoto(cb,texture2D(a,pb).rgb,-sharedLight,penalty,inverseGain,inverseOffset,affineTrust);"+
-        "float evA=anchorEvidence(zeroA,ea,ga,photo(ea)),evB=anchorEvidence(zeroB,eb,gb,photo(eb));"+
-        // One side of a moving edge can be locally flat. Share positive
-        // anchor evidence only if both paths represent the same trajectory;
-        // two unproven anchors never acquire evidence from the output pixel.
-        "float trajectory=consistent(df,dg)*min(min(ga,gb),min(photo(ea),photo(eb)));"+
-        "vec2 ownedEvidence=shareMotionEvidence(evA,evB,trajectory,samePath);evA=ownedEvidence.x;evB=ownedEvidence.y;"+
-        // Flow is measured in quarter-resolution luma texels. A valid 1-2
-        // source-pixel motion must not be suppressed as though it were noise.
-        // Keep reciprocal geometry, photometry and positive evidence gates.
-        "float moveA=smoothstep(.10,.35,length(df)),moveB=smoothstep(.10,.35,length(dg));"+
-        "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*moveA;"+
-        "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*moveB;"+
-        // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
-        "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
-        "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
-        "float reciprocal=min(consistent(df,dg),min(ga,gb))*min(photo(ea),photo(eb));"+
-        "float shadowTrust=smoothstep(.60,.90,reciprocal)*smoothstep(.15,.55,min(evA,evB));shadowTrust=max(shadowTrust,affineTrust*smoothstep(.75,.95,reciprocal)*smoothstep(.25,.65,min(evA,evB)));"+
-        "wa*=mix(shadow,1.,max(confA,shadowTrust));wb*=mix(shadow,1.,max(confB,shadowTrust));"+
-        // Soft local visibility arbitration, not a hard full-screen A/B switch.
-        "float disagree=smoothstep(.035,.18,pairErr);"+
-        "float advantage=smoothstep(.04,.34,abs(confA-confB)+(1.-consistent(df,dg))*.20);"+
-        // Do not change visibility preference merely because the display phase changes.
-        "float preferA=smoothstep(-.12,.12,confA-confB);"+
-        "float va=wa*(1.-disagree*advantage*(1.-preferA)),vb=wb*(1.-disagree*advantage*preferA);"+
-        "float aWeight=(1.-t)*va,bWeight=t*vb,sum=aWeight+bWeight;"+
-        // Discarded vectors cannot select different fallback phases on adjacent blocks.
-        "float confidence=max(confA,confB),speed=max(length(df)*smoothstep(0.,FG_CONF_LOW,confA),length(dg)*smoothstep(0.,FG_CONF_LOW,confB));"+
-        // The fallback is a sample at the requested display time, not an
-        // early copy of B. Previously the local confidence changed its phase
-        // (t=.5 could become 1), so a shadow and its lit surroundings could
-        // appear at different times and then jump when the next pair arrived.
-        // Keep the accepted motion/visibility weights, but never let rejected
-        // motion change the temporal coordinate of the unwarped endpoints.
-        "float weight=max(va,vb)*smoothstep(0.,.025,sum);"+
-        // Weak, disagreeing motion must not create a flash on a locally unchanged
-        // surface. Strong reciprocal motion can still reveal a moving thin edge.
-        "float stableLocal=1.-smoothstep(.004,.035,zero);"+
-        "float conflicting=disagree*(1.-smoothstep(.35,.8,min(confA,confB)));"+
-        "weight*=1.-stableLocal*conflicting;"+
-        "weight*=1.-smoothstep(8.,16.,speed)*(1.-smoothstep(.30,.70,confidence));"+
-        // Visibility chooses geometry, not temporal phase. Each accepted path
-        // interpolates both matched endpoint colors at the display time.
-        "vec3 pathA=mix(ca,pairedB,t),pathB=mix(pairedA,cb,t);"+
-        "vec3 base=mix(baseA,baseB,t),warped=(aWeight*pathA+bWeight*pathB)/max(sum,.00001);"+
-        "if(uOcclusion>.5){float onlyA=smoothstep(.55,.85,wa)*(1.-smoothstep(.10,.30,wb))*(1.-smoothstep(.2,.45,gb));float onlyB=smoothstep(.55,.85,wb)*(1.-smoothstep(.10,.30,wa))*(1.-smoothstep(.2,.45,ga));warped=mix(warped,ca,onlyA);warped=mix(warped,cb,onlyB);weight=max(weight,max(onlyA,onlyB));}"+
-        // If a dark region has conflicting geometry, fade the displacement
-        // correction at both endpoints. Keep reliable motion untouched.
-        // RGB always shares one temporal phase and one scalar weight.
-        "float ambiguous=(1.-shadow)*disagree*(1.-shadowTrust);"+
-        "weight*=mix(1.,4.*t*(1.-t),ambiguous);"+
-        // Diagnostic byte: three bits cause, two confidence, three warp weight.
-        // 0=both valid,1=forward only,2=backward only,3=weak flow,
-        // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.
-        "float reason=7.;if(weight>=.5){reason=wa>=.5&&wb>=.5?0.:(wa>=wb?1.:2.);}"+
-        "else if(max(f.b,g.b)<FG_CONF_LOW)reason=3.;else if(max(ga,gb)<.35)reason=4.;"+
-        "else if(max(photo(ea),photo(eb))<.35)reason=5.;else if(max(evA,evB)<.35||max(length(df),length(dg))<.10)reason=6.;"+
-        "float meta=(reason*32.+floor(clamp(confidence,0.,1.)*3.+.5)*8.+floor(clamp(weight,0.,1.)*7.+.5))/255.;"+
-        "gl_FragColor=vec4(mix(base,warped,weight),meta);}";
+        "float geoA=consistent(df,decode(rev)),geoB=consistent(dg,decode(fwd));"+
+        "confA*=mix(1.,geoA,smoothstep(.15,.55,rev.b));confB*=mix(1.,geoB,smoothstep(.15,.55,fwd.b));"+
+        "bool validA=confA>=.22&&(geoA>=.45||confA>=.55),validB=confB>=.22&&(geoB>=.45||confB>=.55);"+
+        "float confidence=max(confA,confB);"+
+        "float pathError=max(length((matchB-pb)/uStep),length((matchA-pa)/uStep));"+
+        "float agreement=consistent(df,dg)*(1.-smoothstep(.35,2.2,pathError));"+
+        "if(validA&&validB&&agreement>=.45){vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;gl_FragColor=vec4(mix(ca,cb,t),meta(0.,confidence,1.));return;}"+
+        "bool onlyA=validA&&(!validB||confA>confB+.20),onlyB=validB&&(!validA||confB>confA+.20);"+
+        "if(onlyA){gl_FragColor=vec4(texture2D(a,pa).rgb,meta(1.,confA,1.));return;}"+
+        "if(onlyB){gl_FragColor=vec4(texture2D(b,pb).rgb,meta(2.,confB,1.));return;}"+
+        "gl_FragColor=vec4(t<.5?texture2D(a,z).rgb:texture2D(b,z).rgb,meta(4.,confidence,0.));}";
 }

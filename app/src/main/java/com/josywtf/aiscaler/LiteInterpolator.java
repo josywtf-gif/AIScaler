@@ -284,7 +284,8 @@ final class LiteInterpolator {
                 if(i<N||i>=SYNTH){tw=w;th=h;}else if(i<COARSE){int level=i/N-1;tw=levelW[level];th=levelH[level];}
                 else if(i< SCRATCH){int level=3-(i-COARSE);tw=gridW[level];th=gridH[level];}
                 else if(i<SCENE){tw=fw;th=fh;}else{tw=th=1;}
-                if(i>=COARSE&&i<SCENE){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);}
+                // Search seeds/scratch are discrete; only final smoothed RGBA fields are linear.
+                if(i>=COARSE&&i<FINE){GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);}
                 // Coarse fields use RG16F; final fields retain confidence and the edge guide in RGBA16F.
                 boolean fp16=halfFloat&&i>=COARSE&&i<SCENE,rgOnly=i<SCRATCH;
                 if(computeSynthesis&&(i<N||i==SYNTH))GLES30.glTexStorage2D(GLES20.GL_TEXTURE_2D,1,GLES30.GL_RGBA8,tw,th);
@@ -486,7 +487,7 @@ final class LiteInterpolator {
         if(!OriginalCadence.usefulPreparation(stamps[a],stamps[current],target,lastTime,slot,maxPair)||findFlow(a,current)>=0||samePixels(a,current))return false;
         buildFlow(a,current,false);precomputed++;eagerFlows++;return true;
     }
-    // 0: bounded RGB interpolation, 1: ready/no flow needed, 2: new flow submitted.
+    // 0: nearest original (deadline fallback), 1: ready/no flow needed, 2: new flow submitted.
     int estimate(boolean allowBuild){
         if(simple)return 1;
         pollIdentity();
@@ -524,8 +525,8 @@ final class LiteInterpolator {
             if(!simple&&!fallback&&(flowA!=stamps[selectedA]||flowB!=stamps[selectedB]))throw new IllegalStateException("FG flow does not belong to selected pair");
             if(synthA!=stamps[selectedA]||synthB!=stamps[selectedB]||Float.floatToIntBits(synthPhase)!=Float.floatToIntBits(phase)||synthFallback!=fallback){
                 try{
-                    synthBuilds++;if(computeSynthesis)computeTarget();else target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);if(!simple){bind(synth,"forwardFlow",2,textures[FINE+2*flowSlot]);bind(synth,"backwardFlow",3,textures[FINE+2*flowSlot+1]);bind(synth,"scene",4,textures[SCENE+flowSlot]);GLES20.glUniform1f(synth.u("uSceneValid"),fallback?0f:1f);GLES20.glUniform1f(synth.u("uOcclusion"),1f);}
-                    GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));if(!simple){GLES20.glUniform1f(synth.u("uFallback"),fallback?1f:0f);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);GLES20.glUniform2f(synth.u("uFieldSize"),fw,fh);}if(computeSynthesis)dispatchSynthesis();else draw(synth);check("synthesis");
+                    synthBuilds++;if(computeSynthesis)computeTarget();else target(SYNTH,w,h,synth);bind(synth,"a",0,textures[selectedA]);bind(synth,"b",1,textures[selectedB]);if(!simple){bind(synth,"forwardFlow",2,textures[FINE+2*flowSlot]);bind(synth,"backwardFlow",3,textures[FINE+2*flowSlot+1]);bind(synth,"scene",4,textures[SCENE+flowSlot]);GLES20.glUniform1f(synth.u("uSceneValid"),fallback?0f:1f);}
+                    GLES20.glUniform1f(synth.u("uPhase"),Math.max(0f,Math.min(1f,phase)));if(!simple){GLES20.glUniform1f(synth.u("uFallback"),fallback?1f:0f);GLES20.glUniform2f(synth.u("uStep"),flowStepX,flowStepY);}if(computeSynthesis)dispatchSynthesis();else draw(synth);check("synthesis");
                     synthA=stamps[selectedA];synthB=stamps[selectedB];synthPhase=phase;synthFallback=fallback;
                 }finally{GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);}
             }else synthHits++;

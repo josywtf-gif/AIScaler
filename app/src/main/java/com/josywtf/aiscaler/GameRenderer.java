@@ -322,7 +322,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     if(scheduled)interpolation.budget(gpuReady,clockDue-System.nanoTime()<slotInterval/2);
                     long flowNs=0;int flowStatus=1;
                     if(shownPhase>0f&&!simple&&!interpolation.holding()&&!interpolation.staticPair()){
-                        long t=System.nanoTime();flowStatus=interpolation.estimate(OriginalCadence.allowOnDemand(gpuReady,clockDue-t,slotInterval));flowNs=System.nanoTime()-t;maxFlowSubmit=Math.max(maxFlowSubmit,flowNs);maxMotion=Math.max(maxMotion,flowNs);
+                        long t=System.nanoTime();flowStatus=interpolation.estimate(OriginalCadence.allowOnDemand(gpuReady&&thermal.level()==0,clockDue-t,slotInterval));flowNs=System.nanoTime()-t;maxFlowSubmit=Math.max(maxFlowSubmit,flowNs);maxMotion=Math.max(maxMotion,flowNs);
                         if(flowStatus==2){trackPreparation(true);gpuReady=false;}
                     }
                     long renderStart=System.nanoTime();int frame=interpolation.render(shownPhase,flowStatus!=0);
@@ -441,7 +441,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // A pause, context replacement, resize or mode switch can run
             // ahead of this queued event. Never use its old GL textures.
             if(!valid||resizing||generationPaused||generationFault||settings.mode==0||settings.simpleSynthesis||
-                settings.motionScale!=lastAccuracy||owner!=interpolation||id!=submissionId||!context.equals(EGL14.eglGetCurrentContext())||
+                !thermal.canPrepare(settings.motionScale,lastAccuracy)||owner!=interpolation||id!=submissionId||!context.equals(EGL14.eglGetCurrentContext())||
                 context.equals(EGL14.EGL_NO_CONTEXT)||EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
             long prep=System.nanoTime();
             if(deadline-prep<slot/4){precomputeDeferred++;prepDeadline++;return;}

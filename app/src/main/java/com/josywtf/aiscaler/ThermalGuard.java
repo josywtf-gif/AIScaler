@@ -7,6 +7,8 @@ final class ThermalGuard {
     int level(){return Math.max(temperature,gpu);}
     boolean bypass(){return level()>=2;}
     int accuracy(int requested){return level()==0?FrameTiming.scale(requested):Math.max(20,Math.round(FrameTiming.scale(requested)*.8f));}
+    // Compare the queued owner's effective resolution, not the raw UI setting.
+    boolean canPrepare(int requested,int activeAccuracy){return !bypass()&&accuracy(requested)==activeAccuracy;}
     void observeTemperature(int status,long now){
         if(status>=3){temperature=2;coolSince=-1;}
         else if(status>=2){if(temperature<1)temperature=1;coolSince=-1;}

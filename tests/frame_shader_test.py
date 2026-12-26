@@ -146,7 +146,7 @@ def compute_texture(w,h):
     g("TexStorage2D",None,U,I,U,I,I)(0x0DE1,1,0x8058,w,h)
     assert g("GetError",U)()==0
     return tid.value
-def compute_synth(out,w,h,inputs,step,phase,field,fallback=False):
+def compute_synth(out,w,h,inputs,step,phase,field,fallback=False,scene_valid=False):
     g("BindFramebuffer",None,U,U)(0x8D40,0)
     g("UseProgram",None,U)(compute_pid)
     loc=lambda name:g("GetUniformLocation",I,U,C.c_char_p)(compute_pid,name.encode())
@@ -156,6 +156,7 @@ def compute_synth(out,w,h,inputs,step,phase,field,fallback=False):
     g("Uniform2f",None,I,F,F)(loc("uFieldSize"),*field)
     g("Uniform1f",None,I,F)(loc("uPhase"),phase)
     g("Uniform1f",None,I,F)(loc("uFallback"),float(fallback))
+    g("Uniform1f",None,I,F)(loc("uSceneValid"),float(scene_valid))
     g("MemoryBarrier",None,U)(0x20)
     bind_image=g("BindImageTexture",None,U,U,I,C.c_ubyte,I,U,U)
     bind_image(0,out,0,0,0,0x88B9,0x8058)
@@ -164,7 +165,88 @@ def compute_synth(out,w,h,inputs,step,phase,field,fallback=False):
     bind_image(0,0,0,0,0,0x88B9,0x8058)
     assert g("GetError",U)()==0
     return out
-# Production Global Motion path: one displacement per pair for every output phase.
+# Current runtime synthesis: test both actual production variants before running
+# the unchanged historical absolute-luma regression suite below.
+def fp16_field(dx,confidence,w=4,h=4):
+    tid=U();g("GenTextures",None,I,C.POINTER(U))(1,C.byref(tid));g("BindTexture",None,U,U)(0x0DE1,tid.value)
+    for k,v in ((0x2801,0x2601),(0x2800,0x2601),(0x2802,0x812F),(0x2803,0x812F)):
+        g("TexParameteri",None,U,U,I)(0x0DE1,k,v)
+    values=(F*(w*h*4))(*([(128+dx*4)/255,128/255,confidence,1.]*w*h))
+    g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0x881A,w,h,0,0x1908,0x1406,values)
+    assert g("GetError",U)()==0,"RGBA16F linear field allocation"
+    return tid.value
+def rgb_equal(result,expected,tolerance=1):
+    return max(abs(v-e) for i,(v,e) in enumerate(zip(result,expected)) if i%4!=3)<=tolerance
+def actual_synth(a,b,f,bw,w,h,t,fallback=False,cut=False):
+    inputs={"a":a,"b":b,"forwardFlow":f,"backwardFlow":bw}
+    if cut:inputs["scene"]=texture(1,1,bytes((255,0,0,255)))
+    step=(4/w,4/h)
+    frag=read(draw(programs["SYNTH"],w,h,inputs,step,t,floats={"uFallback":float(fallback),"uSceneValid":float(cut)}),w,h)
+    out=compute_texture(w,h);compute_synth(out,w,h,inputs,step,t,(4,4),fallback,cut)
+    actual=read(out,w,h)
+    assert rgb_equal(frag,actual,2),"new compute/fragment RGB disagreement"
+    return frag
+def pattern(dx,light):
+    return bytes(c for y in range(th) for x in range(tw)
+                 for c in (lambda v:(v,v,v,255))(round(42+12*math.sin((x-dx)*.21+y*.17)+15*math.cos((x-dx)*.13-y*.31)+9*math.sin((x-dx)*.41-y*.07))+light))
+aa,bb=pattern(0,0),pattern(8,18)
+at,bt=texture(tw,th,aa),texture(tw,th,bb)
+f,bw=fp16_field(2,1.),fp16_field(-2,1.)
+missing=fp16_field(0,0.)
+bad=fp16_field(29,1.)
+region_now=[(y*tw+x)*4 for y in range(12,th-12) for x in range(20,tw-20)]
+def mae_now(actual,expected):
+    return sum(abs(actual[i]-expected[i]) for i in region_now)/len(region_now)
+for t in (0.,.25,.499,.5,.75,1.):
+    for forward,backward,deadline,cut in ((missing,missing,False,False),(f,bw,True,False),(f,bw,False,True),(bad,bad,False,False),(f,f,False,False)):
+        result=actual_synth(at,bt,forward,backward,tw,th,t,deadline,cut)
+        assert rgb_equal(result,aa if t<.5 else bb),"untrusted/cut/deadline motion must choose one original"
+    result=actual_synth(at,bt,f,bw,tw,th,t)
+    expected=pattern(8*t,round(18*t))
+    nearest=aa if t<.5 else bb
+    assert mae_now(result,expected)<=1.5,("trusted dark moving geometry with exposure change",t,mae_now(result,expected))
+    if 0.<t<1.:assert mae_now(result,expected)<mae_now(nearest,expected),"motion must beat nearest"
+    assert result[0::4]==result[1::4]==result[2::4],"new synthesis introduced tint"
+# Single valid direction: project it, do not mix it with an untrusted surface.
+one=actual_synth(at,bt,f,missing,tw,th,.5)
+assert mae_now(one,pattern(4,0))<=1.5,"forward-only occlusion geometry"
+one=actual_synth(at,bt,missing,bw,tw,th,.5)
+assert mae_now(one,pattern(4,18))<=1.5,"backward-only occlusion geometry"
+# Test actual gradient/Census estimates followed by linearly filtered synthesis.
+at,bt=texture(tw,th,moving_pattern(0)),texture(tw,th,moving_pattern(8))
+ff,gw,gh=stage2_flow(m0,m1,tw,th);rr,_,_=stage2_flow(m1,m0,tw,th)
+for field in (ff,rr):
+    g("BindTexture",None,U,U)(0x0DE1,field)
+    for k in (0x2801,0x2800):g("TexParameteri",None,U,U,I)(0x0DE1,k,0x2601)
+result=actual_synth(at,bt,ff,rr,tw,th,.5)
+expected=moving_pattern(4)
+assert mae_now(result,expected)<mae_now(moving_pattern(8),expected),"gradient/Census runtime pipeline must improve nearest"
+assert result[0::4]==result[1::4]==result[2::4],"gradient runtime introduced tint"
+# Partial workgroups and actual capture sizes: fallback writes every pixel.
+for cw,ch in ((131,97),(1296,600),(1568,720),(1303,601)):
+    left,right=bytes((21,21,21,255))*cw*ch,bytes((87,87,87,255))*cw*ch
+    cta,ctb=texture(cw,ch,left),texture(cw,ch,right)
+    for t in (.25,.5):
+        result=actual_synth(cta,ctb,missing,missing,cw,ch,t)
+        assert rgb_equal(result,left if t<.5 else right),"new fallback incomplete workgroups"
+print("Gradient/Census synthesis: real fragment/compute, linear FP16, shadows, occlusion, fallback and partial workgroups passed")
+
+# Historical tests exercise the previous LUMA/MOTION/REFINE pipeline and its
+# intentionally different blend contract. Keep that reference out of the APK.
+import re
+legacy_source=(pathlib.Path(__file__).parent/"legacy_synth.frag").read_text()
+legacy_es3="#version 300 es\n#define fgSample(s,p) textureLod(s,p,0.0)\n"+legacy_source.replace("varying vec2 vUV;","in highp vec2 vUV;out highp vec4 fgColor;").replace("texture2D(","fgSample(").replace("gl_FragColor","fgColor")
+programs["SYNTH"]=program(legacy_es3)
+legacy_compute="#version 310 es\n#define fgSample(s,p) textureLod(s,p,0.0)\nprecision highp float;precision highp int;layout(local_size_x=8,local_size_y=8) in;layout(rgba8,binding=0) writeonly uniform highp image2D fgOutput;\n"+legacy_source.replace("varying vec2 vUV;","vec2 vUV;").replace("texture2D(","fgSample(").replace("void main(){","void main(){ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);ivec2 size=imageSize(fgOutput);if(any(greaterThanEqual(pixel,size)))return;vUV=(vec2(pixel)+.5)/vec2(size);")
+legacy_compute=re.sub(r"gl_FragColor=([^;]+);",r"imageStore(fgOutput,pixel,\1);",legacy_compute)
+compute_pid=g("CreateProgram",U)()
+g("AttachShader",None,U,U)(compute_pid,shader(0x91B9,legacy_compute))
+g("LinkProgram",None,U)(compute_pid)
+ok=I();g("GetProgramiv",None,U,U,C.POINTER(I))(compute_pid,0x8B82,C.byref(ok))
+assert ok.value,"historical compute link"
+print("Historical luma/refine shader reference checks")
+
+# Historical Global Motion path: one displacement per pair for every output phase.
 # Exercise the simple Blend path at the odd capture width used by the device.
 odd_w,odd_h=1303,17
 first=bytes(v for y in range(odd_h) for x in range(odd_w) for v in ((x*13+y*71)%256,(x*7+y*41)%256,(x*3+y*17)%256,255))
@@ -287,7 +369,7 @@ for phase in (.25,.4,.5,.75):
     assert max(weak_result[0::4])-min(weak_result[0::4])<=1,("weak-flow band",phase)
 # One confident sample among four must not promote the unsupported tiles
 # to near-perfect confidence (old result ~0.97 vs 0.25).
-field_src=(path/"SYNTH_ES3.frag").read_text().split("void main(){",1)[0]
+field_src=legacy_es3.split("void main(){",1)[0]
 field_probe=program(field_src+"void main(){float c=field(forwardFlow,vec2(.5),vec3(.5)).b;fgColor=vec4(c,c,c,1.);}")
 sparse_field=texture(2,2,bytes((128,128,255,128))+bytes((128,128,0,128))*3)
 coverage=read(draw(field_probe,1,1,{"forwardFlow":sparse_field},step,extra={"uFieldSize":(2,2)}),1,1)[0]
