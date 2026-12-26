@@ -58,7 +58,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private volatile SurfaceTexture texture;private Surface surface;
     private final boolean rgbaInput;private final int capturePath;private boolean lastSimple;private volatile RgbaCapture rgbaCapture;private RgbaCapture retiredCapture;private long resizeWaitUntil;
     private int sourceTarget(){return rgbaInput?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;}
-    private void frameAvailable(){callbacks.incrementAndGet();if(pending.getAndSet(true))coalesced.incrementAndGet();if(settings.mode==0||generationFault)view.requestRender();}
+    private void frameAvailable(){callbacks.incrementAndGet();if(pending.getAndSet(true))coalesced.incrementAndGet();if(settings.limiter==0&&(settings.mode==0||generationFault))view.requestRender();}
     private void rgbaAvailable(android.media.ImageReader reader){RgbaCapture c=rgbaCapture;if(c!=null&&c.reader==reader)frameAvailable();}
     private RgbaCapture newRgbaCapture(int w,int h){return new RgbaCapture(w,h,CapturePolicy.hardwareImport(capturePath),this::rgbaAvailable);}
     private int inputTexture(){return rgbaInput&&rgbaCapture!=null?rgbaCapture.sourceTexture(tex):tex;}
@@ -96,7 +96,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     private void allocateSpare(RgbaCapture capture){if(!es3||!rgbaInput)return;if(spareTex==0){int[] ids=new int[1];GLES20.glGenTextures(1,ids,0);spareTex=ids[0];}GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,spareTex);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);capture.allocateTexture(spareTex);}
     private int outW=1,outH=1,count,outputCount,generatedCount;private long since,lastTimestamp;private boolean valid,first;
-    private LiteInterpolator interpolation;private int lastMode,lastTarget;private long sourceId,lastOriginal=-1,submittedId=-1,submittedTimestamp=Long.MIN_VALUE;private float shownPhase;private long clockDue,slotInterval,timeAnchor,playbackDelay,presentationTarget;private double period=AIFrameGen.DEFAULT_PERIOD;
+    private LiteInterpolator interpolation;private int lastMode,lastTarget,lastAccuracy;private final FrameTiming.Pacer limiterClock=new FrameTiming.Pacer();private long sourceId,lastOriginal=-1,submittedId=-1,submittedTimestamp=Long.MIN_VALUE;private float shownPhase;private long clockDue,slotInterval,timeAnchor,playbackDelay,presentationTarget;private double period=AIFrameGen.DEFAULT_PERIOD;
     private volatile long nextDue=Long.MAX_VALUE,nextAllowed,pulseTime;private long usedPulse;private volatile int displayCap=60;private volatile boolean generationFault;
     private boolean generationPaused,gridStarted,recovering;private final OriginalCadence.SourceTimeline sourceTimeline=new OriginalCadence.SourceTimeline();private final OriginalCadence.GridPhase sourceGrid=new OriginalCadence.GridPhase();private long gridOffset;private long logicalTimestamp,maxTimelineAdjustment,recoveryUntil;private final GpuDiagnostics gpuDiagnostics=new GpuDiagnostics();private int drainedFrames,recoveryFrames;private long lastGrid,phaseDrift;
     private final long[] sourceIntervals=new long[AIFrameGen.RATE_WINDOW];private int intervalCount,intervalIndex;private long intervalSum;
@@ -112,12 +112,15 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     boolean needsPulse(long frameTime){
         // Do not swap an extra held buffer on high-refresh panels between
         // output slots. Pending capture still wakes an idle renderer.
-        long due=nextDue;
-        if(!OriginalCadence.needsPulse(frameTime,due,pending.get()))return false;
+        ImageQuality.Settings config=settings;
+        int mode=generationFault?0:config.mode;
+        if(config.limiter>0){
+            if(!limiterClock.due(frameTime,FrameGeneration.cap(mode,displayCap,config.limiter)))return false;
+        }else if(mode==0||!OriginalCadence.needsPulse(frameTime,nextDue,pending.get()))return false;
         pulseTime=frameTime;return true;
     }
     // These are GL-thread events, before pausing and after resuming GLSurfaceView.
-    void pauseGeneration(){event("pause");if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);generationPaused=true;resetGeneration();}
+    void pauseGeneration(){event("pause");if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);generationPaused=true;limiterClock.reset();resetGeneration();}
     private boolean resumeWindow;
     void resumeGeneration(){
         event("resume");
@@ -132,7 +135,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             lastOutput=lastPresentSubmit=0;
             resumeWindow=true;
         }
-        generationPaused=false;nextAllowed=0;view.requestRender();
+        generationPaused=false;limiterClock.reset();nextAllowed=0;view.requestRender();
     }
     private void resetSourceGrid(){sourceGrid.reset();gridOffset=0;}
     private void resetGeneration(){
@@ -168,10 +171,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if(!valid||resizing||interpolation!=null||generationFault||generationPaused||settings.mode<=0)return;
         long init=System.nanoTime();
         try{
-            lastSimple=!es3||settings.simpleSynthesis;
-            interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,lastSimple);
+            ImageQuality.Settings config=settings;lastSimple=!es3||config.simpleSynthesis;lastAccuracy=config.motionScale;
+            interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,lastSimple,lastAccuracy);
             if(traceRequested&&log!=null&&!lastSimple)interpolation.warmProbe();
-            lastMode=settings.mode;lastTarget=FrameGeneration.cap(lastMode,displayCap);
+            lastMode=config.mode;lastTarget=FrameGeneration.cap(lastMode,displayCap,config.limiter);
             event("fg_warmup=ok mode="+lastMode+" cap="+lastTarget+" size="+sourceWidth+"x"+sourceHeight);
         }catch(RuntimeException|LinkageError failure){
             generationFault=true;event("fg_warmup=failed "+failure);listener.generationError(failure.toString());
@@ -181,22 +184,26 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     @Override public void onDrawFrame(GL10 gl){
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glDisable(GLES20.GL_DITHER);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glColorMask(true,true,true,true);
         if(!valid||(rgbaInput?rgbaCapture==null:texture==null)||resizing){clearOutput();return;}
+        ImageQuality.Settings pacing=settings;
+        int pacingMode=generationFault||generationPaused?0:pacing.mode;
+        limiterClock.await(!generationPaused&&pacing.limiter>0?FrameGeneration.cap(pacingMode,displayCap,pacing.limiter):0,pulseTime);
         submissionId++;
         updateTrace();
         try{
             if(rgbaInput)rgbaCapture.checkAvailable();
             long now=System.nanoTime();long pulse=pulseTime;boolean newPulse=pulse>usedPulse;long tick=newPulse?pulse:now;if(newPulse){usedPulse=pulse;maxPulseDelay=Math.max(maxPulseDelay,now-pulse);}boolean fresh=false,stagingUsed=false;
             ImageQuality.Settings config=settings;frameSettings=config;int hz=displayCap;
-            int grade=config.grade;int requested=config.mode;if(requested==0)generationFault=false;
+            int grade=generationPaused?0:config.grade;int saturation=generationPaused?100:config.saturation;int requested=config.mode;if(requested==0)generationFault=false;
             updateThermal();
             int mode=generationFault||generationPaused?0:requested;
-            int cap=FrameGeneration.cap(mode,hz);
+            int cap=FrameGeneration.cap(mode,hz,config.limiter);
             boolean simple=!es3||config.simpleSynthesis; // Keep Blend on ES2.
-            if(mode!=lastMode||mode>0&&lastSimple!=simple){
-                resetGeneration();lastMode=mode;lastSimple=simple;lastTarget=cap;event("mode="+mode+" cap="+cap+" display="+displayCap+" fg_synthesis="+(lastSimple?"blend":"motion"));
-            }else if(cap!=lastTarget){
-                // Refresh-rate changes must not destroy the live frame ring or rewind playout.
-                lastTarget=cap;clockDue=0;gridStarted=false;lastGrid=0;nextAllowed=0;resetSourceGrid();event("display cap="+cap);
+            if((mode>0)!=(lastMode>0)||mode>0&&(lastSimple!=simple||lastAccuracy!=config.motionScale)){
+                resetGeneration();lastMode=mode;lastSimple=simple;lastAccuracy=config.motionScale;lastTarget=cap;
+                event("mode="+mode+" cap="+cap+" display="+displayCap+" motion_accuracy="+lastAccuracy+" fg_synthesis="+(lastSimple?"blend":"motion"));
+            }else if(cap!=lastTarget||mode!=lastMode){
+                // Timing changes do not destroy valid motion history or rewind playout.
+                lastMode=mode;lastTarget=cap;slotInterval=1_000_000_000L/cap;clockDue=0;gridStarted=false;lastGrid=0;nextAllowed=0;resetSourceGrid();event("display cap="+cap);
             }
             nextDue=Long.MAX_VALUE;
             if(mode==0)nextAllowed=0;
@@ -224,12 +231,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             long dimensions=windowSize;
             android.graphics.Rect r=fitPresentation(outW,outH,(int)(dimensions>>>32),(int)dimensions,sourceWidth,sourceHeight,stretch);
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();
-            int qualityLevel=config.quality;
+            int qualityLevel=generationPaused?0:config.quality;
             // Keep one output pipeline in FG mode even when source FPS meets the cap.
             // Only a stable 2:1 stream uses fixed midpoints. Other rates follow display time.
             if(mode>0){
                 try{
-                    if(interpolation==null){long init=System.nanoTime();interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,simple);if(traceRequested&&log!=null&&!simple)interpolation.warmProbe();maxInit=Math.max(maxInit,System.nanoTime()-init);}
+                    if(interpolation==null){long init=System.nanoTime();interpolation=new LiteInterpolator(sourceWidth,sourceHeight,rgbaInput,simple,config.motionScale);if(traceRequested&&log!=null&&!simple)interpolation.warmProbe();maxInit=Math.max(maxInit,System.nanoTime()-init);}
                     // Capture and presentation have independent clocks; a bounded
                     // six-frame ring holds only recent producer images.
                     interpolation.diagnostics(gpuDiagnostics,tracing?integrity:null);
@@ -312,14 +319,14 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     boolean gpuReady=!es3||preparationReady();
                     if(scheduled)interpolation.budget(gpuReady,clockDue-System.nanoTime()<slotInterval/2);
                     long flowNs=0;int flowStatus=1;
-                    if(shownPhase>0f&&!simple){
+                    if(shownPhase>0f&&!simple&&!interpolation.holding()&&!interpolation.staticPair()){
                         long t=System.nanoTime();flowStatus=interpolation.estimate(OriginalCadence.allowOnDemand(gpuReady,clockDue-t,slotInterval));flowNs=System.nanoTime()-t;maxFlowSubmit=Math.max(maxFlowSubmit,flowNs);maxMotion=Math.max(maxMotion,flowNs);
                         if(flowStatus==2){trackPreparation(true);gpuReady=false;}
                     }
                     long renderStart=System.nanoTime();int frame=interpolation.render(shownPhase,flowStatus!=0);
                     boolean logging=log!=null;long synthesisEnd=logging?System.nanoTime():renderStart;
                     if(tracing)interpolation.traceSelected(integrity,submissionId,shownPhase);
-                    present(frame,true,SuperResolution.IDENTITY,qualityLevel,grade,config.saturation,r);
+                    present(frame,true,SuperResolution.IDENTITY,qualityLevel,grade,saturation,r);
                     long submitted=System.nanoTime();maxRenderSubmit=Math.max(maxRenderSubmit,submitted-renderStart);
                     if(frameLog!=null)frameLog.frame("kind=output submission_id="+submissionId+" monotonic_ns="+submitted+
                         " source_id="+sourceId+" source_pts_ns="+lastTimestamp+" a_us="+interpolation.shownAUs()+" b_us="+interpolation.shownBUs()+
@@ -361,9 +368,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                         }else repeatSlots++; // Aggregate holds in the periodic CPU snapshot.
                         gpuDiagnostics.noteOutput(unique?(generated?2:1):3);
                         interpolation.presented(shownPhase);
-                        // Sleep only after a confirmed hold at the newest original.
-                        // A pending upload bypasses nextDue on the next display pulse.
-                        if(interpolation.drained(pending.get()||(rgbaCapture!=null&&rgbaCapture.hasPendingWork())))nextDue=Long.MAX_VALUE;
+                        // Keep the display clock alive while holding an unchanged image.
+                        // The interpolator returns the existing texture without motion or synthesis.
                     }
                     // Sample before optional precompute consumes the idle slot. Never wait for diagnostic fences.
                     if(es3&&!simple){
@@ -384,7 +390,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                     // the next pair here used to put its GPU commands before
                     // that swap. Keep preparation on this GL thread/context,
                     // but execute it after the current buffer is submitted.
-                    if(es3&&!simple&&!nativeRate&&(scheduled||fresh))
+                    if(es3&&!simple&&!nativeRate&&(scheduled||fresh)&&!interpolation.drained(pending.get()||(rgbaCapture!=null&&rgbaCapture.hasPendingWork())))
                         queuePreparation(scheduled?target+slotInterval:clockDue-timeAnchor-playbackDelay+gridOffset,slotInterval,maxPair,clockDue);
                     nextAllowed=clockDue;finishDraw(now,stagingUsed);report();return;
                 }catch(RuntimeException|LinkageError e){
@@ -400,7 +406,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 integrity.capture(directTexture,matrix,0,lastTimestamp,rgbaCapture);
                 integrity.selected(directTexture,matrix,false,lastTimestamp,lastTimestamp,0,submissionId);
             }
-            present(directTexture,rgbaInput,matrix,qualityLevel,grade,config.saturation,r);
+            present(directTexture,rgbaInput,matrix,qualityLevel,grade,saturation,r);
             if(frameLog!=null)frameLog.frame("kind=direct submission_id="+submissionId+" monotonic_ns="+System.nanoTime()+" source_id="+sourceId+" source_pts_ns="+lastTimestamp+" texture="+directTexture+" fresh="+fresh+" capture_age_us="+(System.nanoTime()-captureArrival)/1000);
             if(tracing&&fresh&&evidence.due(System.nanoTime())){
                 // External OES cannot be attached as a read FBO; the final viewport is still valid evidence.
@@ -416,7 +422,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             RgbaCapture capture=rgbaCapture;
             if(valid&&!resizing&&capture!=null&&capture.hasPendingWork()){
                 pending.set(true);
-                if(settings.mode==0||generationFault){
+                if(settings.limiter==0&&(settings.mode==0||generationFault)){
                     if(capture.synchronous())view.postDelayed(view::requestRender,4);
                     else view.requestRender();
                 }
@@ -432,7 +438,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // A pause, context replacement, resize or mode switch can run
             // ahead of this queued event. Never use its old GL textures.
             if(!valid||resizing||generationPaused||generationFault||settings.mode==0||settings.simpleSynthesis||
-                owner!=interpolation||id!=submissionId||!context.equals(EGL14.eglGetCurrentContext())||
+                settings.motionScale!=lastAccuracy||owner!=interpolation||id!=submissionId||!context.equals(EGL14.eglGetCurrentContext())||
                 context.equals(EGL14.EGL_NO_CONTEXT)||EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW).equals(EGL14.EGL_NO_SURFACE))return;
             long prep=System.nanoTime();
             if(deadline-prep<slot/4){precomputeDeferred++;prepDeadline++;return;}
@@ -499,7 +505,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             maxSynthesisSubmit=maxOutputSubmit=maxFlowSubmit=maxPrepSubmit=0;slowEvents=0;
             count=outputCount=generatedCount=displaySlots=gaps=skipped=redraws=probes=sourceWins=lateSlots=historyResets=repeatSlots=originalSlots=0;maxGap=maxCapture=maxMotion=maxDraw=maxCrop=maxOutputGap=maxPulseDelay=0;captureEmpty=captureSlow=drawSlow=phaseAdjusts=0;maxRingCopy=maxPhaseAdjust=maxPresentSubmitGap=maxRenderSubmit=maxInit=maxRebase=maxPlayoutLag=0;targetRebases=gpuBusy=gpuFenceSamples=0;gpuFenceMax=drawFenceMax=0;drawFenceSamples=drawFenceDropped=drawFenceObservedCount=0;maxClockError=maxCaptureToRender=clockSlewAbs=0;precomputeDeferred=prepCpuBusy=prepDeadline=prepCaptureBusy=prepNewPulse=prepGpuBusy=drainedFrames=recoveryFrames=0;maxTimelineAdjustment=0;since=now;
     }
-    private void resetTiming(){clearPreparation();resetSourceGrid();diagnosticFrame=0;sourceTimeline.reset();maxTimelineAdjustment=0;recovering=false;recoveryUntil=0;sourceClock.reset(0);captureArrival=0;gridStarted=false;lastGrid=phaseDrift=0;lastPresentSubmit=0;clearIntervals();shownPhase=0f;lastOutput=0;pairGap=AIFrameGen.DEFAULT_PERIOD;clockDue=0;count=outputCount=generatedCount=displaySlots=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=AIFrameGen.DEFAULT_PERIOD;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;}
+    private void resetTiming(){limiterClock.reset();clearPreparation();resetSourceGrid();diagnosticFrame=0;sourceTimeline.reset();maxTimelineAdjustment=0;recovering=false;recoveryUntil=0;sourceClock.reset(0);captureArrival=0;gridStarted=false;lastGrid=phaseDrift=0;lastPresentSubmit=0;clearIntervals();shownPhase=0f;lastOutput=0;pairGap=AIFrameGen.DEFAULT_PERIOD;clockDue=0;count=outputCount=generatedCount=displaySlots=0;lastTimestamp=Long.MIN_VALUE;since=SystemClock.elapsedRealtime();lastOriginal=submittedId=-1;submittedTimestamp=Long.MIN_VALUE;sourceId=0;nextDue=Long.MAX_VALUE;nextAllowed=0;period=AIFrameGen.DEFAULT_PERIOD;lastMode=lastTarget=0;slotInterval=timeAnchor=playbackDelay=presentationTarget=0;}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     Surface prepareResize(int w,int h){
         evidence.release();integrity.release();event("resize "+w+"x"+h);resizing=true;resizeWaitUntil=0;boolean changed=w!=sourceWidth||h!=sourceHeight;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);

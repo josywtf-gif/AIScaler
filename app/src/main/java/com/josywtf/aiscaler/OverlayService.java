@@ -124,8 +124,8 @@ public final class OverlayService extends Service {
             TextView heading=Ui.heading(this,"",15);body.addView(heading);
             ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
             LinearLayout content=Ui.col(this);scroll.addView(content);
-            String[] labels={"Качество и изображение","Шейдеры","Производительность"};
-            int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_sort_by_size};
+            String[] labels={"Качество и изображение","Шейдеры","Производительность","Генерация кадров"};
+            int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_sort_by_size,android.R.drawable.ic_media_play};
             ImageView[] tabs=new ImageView[labels.length];
             Runnable select=()->{
                 for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:Ui.MUTED);tabs[i].setBackgroundColor(on?Ui.PRIMARY:Ui.BG);}
@@ -134,7 +134,8 @@ public final class OverlayService extends Service {
                 LinearLayout page=Ui.col(this);
                 if(selectedTab==0){Ui.captureResolution(page);Ui.filters(page);Ui.stretch(page);}
                 else if(selectedTab==1){Ui.space(page,8);Ui.postProcessing(page);}
-                else{Ui.space(page,8);Ui.generation(page);Ui.statistics(page);}
+                else if(selectedTab==2){Ui.space(page,8);Ui.captureSettings(page);Ui.statistics(page);}
+                else{Ui.space(page,8);Ui.generation(page);}
                 content.addView(page,new LinearLayout.LayoutParams(-1,-2));
             };
             for(int i=0;i<tabs.length;i++){final int id=i;ImageView tab=new ImageView(this);tabs[i]=tab;tab.setImageResource(icons[i]);tab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);Ui.pad(tab,12);

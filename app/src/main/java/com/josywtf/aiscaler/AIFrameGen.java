@@ -80,9 +80,7 @@ final class AIFrameGen {
         "#define FG_CONF_LOW .20\n"+
         "#define FG_CONF_HIGH .62\n"+
         "#define FG_IMPROVE_LOW .006\n"+
-        "#define FG_IMPROVE_HIGH .035\n"+
-        "#define FG_GHOST_LOW .06\n"+
-        "#define FG_GHOST_HIGH .20\n";
+        "#define FG_IMPROVE_HIGH .035\n";
     static final String LUMA=P+"precision highp float;varying vec2 vUV;uniform highp sampler2D image;uniform vec2 uStep;"+
         "float y(vec2 p){return dot(texture2D(image,p).rgb,vec3(.2126,.7152,.0722));}"+
         "void main(){vec2 s=uStep;float l=.25*(y(vUV+vec2(-s.x,-s.y))+y(vUV+vec2(s.x,-s.y))+y(vUV+vec2(-s.x,s.y))+y(vUV+s));gl_FragColor=vec4(l,l,l,1.);}";
@@ -268,16 +266,15 @@ final class AIFrameGen {
         // Evaluate improvement at the actual source anchor, not solely at the output pixel.
         // Low contrast matches still need positive evidence, reciprocal geometry and photometry.
         "float anchorEvidence(float zero,float err,float geom,float fit){return max(evidence(zero,err),smoothstep(.003,.018,zero-err)*smoothstep(.65,.95,geom)*smoothstep(.65,.95,fit));}"+
-        "vec3 calm(vec3 x,vec3 y,float t){float k=smoothstep(FG_GHOST_LOW,FG_GHOST_HIGH,diff(x,y));return mix(x,y,mix(t,step(.6,t),k));}"+
         "void main(){vec2 z=vUV;float t=clamp(uPhase,0.,1.);"+
         "if(t<=.00001){gl_FragColor=vec4(texture2D(a,z).rgb,0.);return;}if(t>=.99999){gl_FragColor=vec4(texture2D(b,z).rgb,0.);return;}"+
         "vec3 baseA=texture2D(a,z).rgb,baseB=texture2D(b,z).rgb;"+
         // A missed GPU deadline uses this pair at its true phase, not stale flow.
-        "if(uFallback>.5){gl_FragColor=vec4(calm(baseA,baseB,t),96./255.);return;}"+
+        "if(uFallback>.5){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
         "vec2 pa,pb;float invA,invB;vec3 f=inverseField(forwardFlow,a,b,z,t,pa,invA),g=inverseField(backwardFlow,b,a,z,1.-t,pb,invB);"+
         // Both weights are exactly zero below the confidence floor. Avoid
         // reciprocal and RGB sampling in rejected regions; preserve RGB phase.
-        "if(max(f.b,g.b)<=FG_CONF_LOW){gl_FragColor=vec4(calm(baseA,baseB,t),96./255.);return;}"+
+        "if(max(f.b,g.b)<=FG_CONF_LOW){gl_FragColor=vec4(mix(baseA,baseB,t),96./255.);return;}"+
         "vec2 df=decode(f),dg=decode(g);vec2 matchB=pa+df*uStep,matchA=pb+dg*uStep;float samePath=sameTrajectory(pa,matchB,pb,matchA);"+
         "vec3 rev=texture2D(backwardFlow,matchB).rgb,fwd=texture2D(forwardFlow,matchA).rgb;"+
         "vec3 ca=texture2D(a,pa).rgb,cb=texture2D(b,pb).rgb;"+
@@ -318,12 +315,12 @@ final class AIFrameGen {
         // Flow is measured in quarter-resolution luma texels. A valid 1-2
         // source-pixel motion must not be suppressed as though it were noise.
         // Keep reciprocal geometry, photometry and positive evidence gates.
-        "float moveA=smoothstep(.05,.20,length(df)),moveB=smoothstep(.05,.20,length(dg));"+
+        "float moveA=smoothstep(.10,.35,length(df)),moveB=smoothstep(.10,.35,length(dg));"+
         "float wa=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confA),evA)*moveA;"+
         "float wb=min(smoothstep(FG_CONF_LOW,FG_CONF_HIGH,confB),evB)*moveB;"+
         // Shadow safety: dark, inconsistent matches stay close to the unwarped local blend.
         "float peak=max(max(peakRGB(baseA),peakRGB(baseB)),max(peakRGB(ca),peakRGB(cb)));"+
-        "float shadow=mix(.70,1.,smoothstep(.02,.10,peak));"+
+        "float shadow=mix(.25,1.,smoothstep(.035,.22,peak));"+
         "float reciprocal=min(consistent(df,dg),min(ga,gb))*min(photo(ea),photo(eb));"+
         "float shadowTrust=smoothstep(.60,.90,reciprocal)*smoothstep(.15,.55,min(evA,evB));shadowTrust=max(shadowTrust,affineTrust*smoothstep(.75,.95,reciprocal)*smoothstep(.25,.65,min(evA,evB)));"+
         "wa*=mix(shadow,1.,max(confA,shadowTrust));wb*=mix(shadow,1.,max(confB,shadowTrust));"+
@@ -352,13 +349,12 @@ final class AIFrameGen {
         // Visibility chooses geometry, not temporal phase. Each accepted path
         // interpolates both matched endpoint colors at the display time.
         "vec3 pathA=mix(ca,pairedB,t),pathB=mix(pairedA,cb,t);"+
-        "vec3 base=calm(baseA,baseB,t),warped=(aWeight*pathA+bWeight*pathB)/max(sum,.00001);"+
+        "vec3 base=mix(baseA,baseB,t),warped=(aWeight*pathA+bWeight*pathB)/max(sum,.00001);"+
         // If a dark region has conflicting geometry, fade the displacement
         // correction at both endpoints. Keep reliable motion untouched.
         // RGB always shares one temporal phase and one scalar weight.
         "float ambiguous=(1.-shadow)*disagree*(1.-shadowTrust);"+
         "weight*=mix(1.,4.*t*(1.-t),ambiguous);"+
-        "weight=smoothstep(.25,.75,weight);"+
         // Diagnostic byte: three bits cause, two confidence, three warp weight.
         // 0=both valid,1=forward only,2=backward only,3=weak flow,
         // 4=geometry/bounds,5=photometry,6=no motion evidence,7=low visibility.

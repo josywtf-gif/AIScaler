@@ -28,7 +28,7 @@ public final class GamePlayerActivity extends Activity {
         return new int[]{a.sourceWidth,a.sourceHeight,a.outputWidth,a.outputHeight,a.resizing?1:0,a.directOutput?1:0,a.verifiedWidth,a.verifiedHeight,a.verified?1:0};
     }
     private long lastFrame,lastMove,lastRefreshCheck;private int fps,outputFps,generatedFps;private boolean seenFrame;
-    private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0)return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
+    private final Choreographer.FrameCallback pulse=new Choreographer.FrameCallback(){public void doFrame(long frameTime){if(!resumed||closed||exiting||failed||(FrameGeneration.mode(Ui.prefs(GamePlayerActivity.this))==0&&FrameGeneration.limiter(Ui.prefs(GamePlayerActivity.this))==0))return;long now=System.nanoTime();if(now-lastRefreshCheck>=1_000_000_000L){lastRefreshCheck=now;updateDisplayCap();}if(renderer!=null&&renderer.needsPulse(frameTime))gl.requestRender();Choreographer.getInstance().postFrameCallback(this);}};
     private int outputWidth,outputHeight;private int sourceWidth,sourceHeight,sourceDensity,verifiedWidth,verifiedHeight;private boolean verified;private String cpuTemp="",gpuMetrics="";private long ramUsed=-1,ramTotal=-1;private int batteryTemp=Integer.MIN_VALUE,batteryPct=-1;private long lastThermal;private boolean thermalPending;
     private Surface attachedSurface;private boolean resizing,resumed,firstLayout,stopped;
     private final Runnable backgroundExit=()->{if(stopped&&!closed&&!exiting)requestExit();};
@@ -38,7 +38,7 @@ public final class GamePlayerActivity extends Activity {
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=generatedFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting){refreshThermals();if(seenFrame&&Ui.prefs(GamePlayerActivity.this).getBoolean("fpsHud",false))updateFpsText();}main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if("diagnosticLog".equals(k)||DiagnosticLevel.KEY.equals(k)||GpuDiagnostics.TRACE_KEY.equals(k)){updateSessionLog();if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if("frameMode".equals(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k))updateFpsText();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if("diagnosticLog".equals(k)||DiagnosticLevel.KEY.equals(k)||GpuDiagnostics.TRACE_KEY.equals(k)){updateSessionLog();if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if(FrameGeneration.timingKey(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if("qualityLevel".equals(k)||ImageQuality.QUALITY_ENABLED.equals(k))updateFpsText();};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -176,12 +176,22 @@ public final class GamePlayerActivity extends Activity {
     private void updatePulse(){
         Choreographer.getInstance().removeFrameCallback(pulse);
         int mode=directOutput?0:FrameGeneration.mode(Ui.prefs(this));
+        int limiter=directOutput?0:FrameGeneration.limiter(Ui.prefs(this));
+        int desired=mode>0?(limiter>0?Math.min(mode,limiter):mode):limiter;
         float requested=0;
-        if(FrameGeneration.fixed(mode))requested=mode;
-        else if(mode>0){Display screen=getWindowManager().getDefaultDisplay();requested=screen.getRefreshRate();for(Display.Mode supported:screen.getSupportedModes()){if(supported.getPhysicalWidth()==screen.getMode().getPhysicalWidth()&&supported.getPhysicalHeight()==screen.getMode().getPhysicalHeight())requested=Math.max(requested,supported.getRefreshRate());}}
+        if(desired>0){
+            Display screen=getWindowManager().getDefaultDisplay();Display.Mode current=screen.getMode();
+            float highest=screen.getRefreshRate(),best=Float.POSITIVE_INFINITY;
+            for(Display.Mode supported:screen.getSupportedModes()){
+                if(supported.getPhysicalWidth()!=current.getPhysicalWidth()||supported.getPhysicalHeight()!=current.getPhysicalHeight())continue;
+                float rate=supported.getRefreshRate();highest=Math.max(highest,rate);
+                if(rate>=desired-.5f)best=Math.min(best,rate);
+            }
+            requested=Float.isInfinite(best)?highest:best;
+        }
         WindowManager.LayoutParams lp=getWindow().getAttributes();lp.preferredRefreshRate=requested;getWindow().setAttributes(lp);
         updateDisplayCap();
-        if(resumed&&!closed&&!failed&&!exiting&&mode>0)Choreographer.getInstance().postFrameCallback(pulse);
+        if(resumed&&!closed&&!failed&&!exiting&&desired>0)Choreographer.getInstance().postFrameCallback(pulse);
     }
     private void immersive(){
         if(closed||isFinishing()||isDestroyed())return;
