@@ -134,22 +134,26 @@ final class Ui {
     // Inline dropdown avoids a second WindowManager window/token in the game overlay.
     private static void dropdown(LinearLayout parent,LinearLayout header,String label,String key,int def,int[] values,String[] names){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
-        TextView anchor=heading(c,"",12);anchor.setGravity(Gravity.CENTER);anchor.setMinHeight(dp(c,36));
+        // Both selectors use the same compact, flat button treatment as the overlay header.
+        int selectorWidth=dp(c,124);
+        TextView anchor=heading(c,"",12);anchor.setGravity(Gravity.CENTER);
         anchor.setSingleLine(true);anchor.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        anchor.setPadding(dp(c,7),0,dp(c,7),0);anchor.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),outlined(c,INNER,4),null));
-        anchor.setFocusable(true);header.addView(anchor,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout menu=col(c);menu.setBackground(outlined(c,CARD,4));menu.setVisibility(View.GONE);
+        anchor.setPadding(dp(c,6),0,dp(c,6),0);anchor.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,INNER,0),null));
+        anchor.setFocusable(true);header.addView(anchor,new LinearLayout.LayoutParams(selectorWidth,dp(c,40)));
+        LinearLayout menu=col(c);menu.setBackgroundColor(CARD);menu.setVisibility(View.GONE);
         TextView[] items=new TextView[values.length];
         java.util.function.IntSupplier selection=()->UpscaleGeometry.CAPTURE_KEY.equals(key)?UpscaleGeometry.normalize(p.getInt(key,def)):AIQuality.mode(p.getInt(key,def));
         Runnable sync=()->{int chosen=selection.getAsInt();for(int i=0;i<values.length;i++){boolean on=chosen==values[i];if(on){anchor.setText(names[i]+"  ▾");anchor.setContentDescription(label+": "+names[i]);}if(items[i]!=null){items[i].setText((on?"●  ":"    ")+names[i]);styleButton(items[i],on);items[i].setSelected(on);}}};
-        for(int i=0;i<values.length;i++){final int index=i;TextView item=heading(c,names[i],13);items[i]=item;item.setGravity(Gravity.CENTER_VERTICAL);item.setMinHeight(dp(c,38));item.setPadding(dp(c,12),dp(c,6),dp(c,12),dp(c,6));item.setFocusable(true);item.setOnClickListener(v->{p.edit().putInt(key,values[index]).apply();sync.run();menu.setVisibility(View.GONE);});menu.addView(item,new LinearLayout.LayoutParams(-1,-2));}
-        parent.addView(menu,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<values.length;i++){final int index=i;TextView item=heading(c,names[i],13);items[i]=item;item.setGravity(Gravity.CENTER_VERTICAL);item.setMinHeight(dp(c,40));item.setPadding(dp(c,8),dp(c,6),dp(c,8),dp(c,6));item.setFocusable(true);item.setOnClickListener(v->{p.edit().putInt(key,values[index]).apply();sync.run();menu.setVisibility(View.GONE);});menu.addView(item,new LinearLayout.LayoutParams(-1,-2));}
+        LinearLayout.LayoutParams menuParams=new LinearLayout.LayoutParams(selectorWidth,-2);
+        menuParams.gravity=Gravity.END;menuParams.topMargin=dp(c,4);menuParams.bottomMargin=dp(c,4);
+        parent.addView(menu,menuParams);
         anchor.setOnClickListener(v->menu.setVisibility(menu.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         observe(anchor,p,sync,key);
     }
     static void captureResolution(LinearLayout l){
         Context c=l.getContext();LinearLayout header=row(c);l.addView(header);
-        header.addView(heading(c,"Разрешение захвата",14));horizontalSpace(header,8);
+        header.addView(heading(c,"Разрешение захвата",14),new LinearLayout.LayoutParams(0,-2,1));horizontalSpace(header,8);
         dropdown(l,header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720},new String[]{"360p","480p","540p","600p","720p"});
         l.addView(text(c,"После перезапуска игры",12,MUTED));space(l,8);
     }
@@ -163,7 +167,7 @@ final class Ui {
         final Switch toggle=saturation?switchSetting(parent,title,enabled):null;
         if(!saturation){
             LinearLayout header=row(c);parent.addView(header);
-            header.addView(heading(c,title,16));horizontalSpace(header,6);
+            header.addView(heading(c,title,16),new LinearLayout.LayoutParams(0,-2,1));horizontalSpace(header,8);
             dropdown(parent,header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.ADRENO,new int[]{AIQuality.ADRENO,AIQuality.UNIVERSAL},new String[]{"Adreno","Mali и другие"});
         }
         LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
