@@ -4,19 +4,20 @@ import android.content.SharedPreferences;
 final class ImageQuality {
     static final int MIN=AIQuality.MIN,MAX=AIQuality.MAX;
     static int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
-    static final String SATURATION_ENABLED="saturationEnabled", QUALITY_ENABLED="qualityEnabled";
+    static final String SATURATION_ENABLED="saturationEnabled", QUALITY_ENABLED="qualityEnabled", QUALITY_MODE="qualityMode";
     static boolean saturationEnabled(SharedPreferences p){return PostProcess.normalize(p.getInt(PostProcess.KEY,0))==0&&p.getBoolean(SATURATION_ENABLED,p.getInt("sat",100)>100);}
     static int qualityLevel(SharedPreferences p){return clamp(p.getInt("qualityLevel",MIN),MIN,MAX);}
     static int saturationLevel(SharedPreferences p){return AIQuality.saturationLevel(p.getInt("sat",105));}
     static int effectiveQuality(SharedPreferences p){return p.getBoolean(QUALITY_ENABLED,true)?qualityLevel(p):0;}
     /** Immutable settings transaction, published to the GL thread by the activity. */
     static final class Settings {
-        final int mode,quality,grade,saturation,motionScale;final boolean stretch;
+        final int mode,quality,qualityMode,grade,saturation,motionScale;final boolean stretch;
         Settings(SharedPreferences p){
             java.util.Map<String,?> values=p.getAll();
             mode=FrameGeneration.mode(p);
             motionScale=FrameTiming.scale(integer(values,FrameGeneration.MOTION_SCALE_KEY,FrameGeneration.DEFAULT_MOTION_SCALE));
             quality=Boolean.FALSE.equals(values.get(QUALITY_ENABLED))?0:clamp(integer(values,"qualityLevel",MIN),MIN,MAX);
+            qualityMode=AIQuality.mode(integer(values,QUALITY_MODE,AIQuality.ADRENO));
             grade=PostProcess.normalize(integer(values,PostProcess.KEY,0));
             int sat=integer(values,"sat",105);
             Object enabled=values.get(SATURATION_ENABLED);

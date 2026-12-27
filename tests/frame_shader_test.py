@@ -141,7 +141,34 @@ for sat in (1.,1.2):
         actual=read(draw(bypass,27,18,{"image":texture(18,12,color)},(1/18,1/12),matrices={"uMatrix":ident,"uCrop":ident},floats={"uSat":sat,"uPost":grade}),27,18)
         expected=render(color,q=0,sat=sat,grade=grade)
         assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
-print("Single-pass adaptive detail, color, crop and orientation regressions passed")
+# Exercise the independent portable quality shader through the same GLES path.
+adreno_output=output
+output=program((path/"UNIVERSAL.frag").read_text())
+for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255),(255,0,128,255)]:
+    for level in range(6):
+        assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,strength=level/5),bytes(rgb)*27*18))<=1,"portable flat field"
+for diagonal in (False,True):
+    edge=bytes(v for y in range(12) for x in range(18) for v in ((32,32,32,255) if x<(y+3 if diagonal else 9) else (224,224,224,255)))
+    for dw,dh in ((27,18),(36,24),(40,18)):
+        for level in (1,5):
+            result=render(edge,dw=dw,dh=dh,strength=level/5)
+            assert min(result[0::4])>=31 and max(result[0::4])<=225,"portable local deringing"
+            assert any(48<v<208 for v in result[0::4]),"portable smooth subpixel edge"
+for dw,dh in ((72,48),(108,72)):
+    neutral=render(texels,72,48,dw,dh,strength=0)
+    levels=[render(texels,72,48,dw,dh,strength=i/5) for i in range(1,6)]
+    distances=[sum(abs(a-b) for a,b in zip(neutral,level)) for level in levels]
+    assert all(a<b for a,b in zip(distances,distances[1:])),"portable five distinct levels"
+    assert levels[-1]!=neutral,"portable quality active"
+    output=adreno_output
+    assert neutral==render(texels,72,48,dw,dh,q=0),"portable disabled equivalence"
+    assert levels[-1]!=render(texels,72,48,dw,dh,q=5),"different quality algorithms"
+    output=program((path/"UNIVERSAL.frag").read_text())
+for level in (0,1,5):
+    assert max(abs(a-b) for a,b in zip(render(source,strength=level/5,matrix=flip),render(flipped,strength=level/5)))<=1,"portable orientation"
+    assert render(color,sat=1.2,strength=level/5)!=render(color,strength=level/5),"portable saturation independent"
+output=adreno_output
+print("Single-pass Adreno and portable detail, color, crop and orientation regressions passed")
 
 version=g("GetString",C.c_char_p,U)(0x1F02)
 # Verify packed brightness is lossless at the original 512x256 grid.
