@@ -8,10 +8,14 @@ public final class QualityPolicyTest {
             require(AIQuality.saturationPercent(i)==100+i*5&&AIQuality.saturationLevel(100+i*5)==i,"saturation round trip");
         }
         require(AIQuality.strength(1)==.20f&&AIQuality.strength(2)==.40f,"low levels preserved");
-        require(AIQuality.strength(3)==.70f&&AIQuality.strength(4)==1.00f&&AIQuality.strength(5)==1.35f,"stronger upper levels");
+        require(AIQuality.strength(3)==.78f&&AIQuality.strength(4)==1.10f&&AIQuality.strength(5)==1.50f,"stronger upper levels");
         require(AIQuality.strength(6)==AIQuality.strength(5)&&AIQuality.strength(-1)==0f,"bounded slider");
         require(AIQuality.OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)")&&AIQuality.OUTPUT.contains("1.-smoothstep(.16,.42,range)"),"local bounds and edge protection");
         require(!AIQuality.OUTPUT_BYPASS.contains("c=detail(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"neutral output and grade");
+        require(AIQuality.mode(-1)==AIQuality.ADRENO&&AIQuality.mode(99)==AIQuality.ADRENO&&AIQuality.mode(1)==AIQuality.UNIVERSAL,"compatible quality mode");
+        require(AIQuality.universalStrength(0)==0f&&AIQuality.universalStrength(5)==1f&&AIQuality.universalStrength(6)==1f&&AIQuality.universalStrength(-1)==0f,"universal bounds");
+        for(int i=1;i<=5;i++)require(AIQuality.universalStrength(i)>AIQuality.universalStrength(i-1),"universal five levels");
+        require(!AIQuality.UNIVERSAL_OUTPUT.equals(AIQuality.OUTPUT)&&AIQuality.UNIVERSAL_OUTPUT.contains("1.-smoothstep(.10,.30,edge)")&&AIQuality.UNIVERSAL_OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)"),"independent portable shader and local bounds");
         System.out.println("QualityPolicyTest passed");
     }
 }

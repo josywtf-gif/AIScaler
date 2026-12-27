@@ -26,6 +26,17 @@ public final class UpscalePolicyTest {
             if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1],540),output))throw new AssertionError("540p stable resolution");
         }
         if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,540),new int[]{960,540}))throw new AssertionError("540p fallback");
+        for(int resolution:new int[]{360,480}){
+            int landscape=resolution==360?640:848;
+            if(UpscaleGeometry.normalize(resolution)!=resolution)throw new AssertionError("new capture selection");
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(1920,1080,resolution),new int[]{landscape,resolution}))throw new AssertionError("new 16:9 capture");
+            for(int[] source:new int[][]{{2510,1156},{1156,2510},{1920,1080},{1080,1920},{2000,2000}}){
+                int[] out=UpscaleGeometry.outputSize(source[0],source[1],resolution);
+                if(Math.min(out[0],out[1])!=resolution)throw new AssertionError("new short edge");
+                if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(out[0],out[1],resolution),out))throw new AssertionError("new stable geometry");
+                if(!java.util.Arrays.equals(UpscaleGeometry.orient(out[0],out[1],source[0]<source[1]),new int[]{out[1],out[0]}))throw new AssertionError("new rotation");
+            }
+        }
         for(int invalid:new int[]{0,900,1080,-1}){
             if(UpscaleGeometry.normalize(invalid)!=720)throw new AssertionError("legacy resolution fallback");
         }

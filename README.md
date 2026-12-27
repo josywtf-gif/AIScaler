@@ -1,5 +1,9 @@
 # Project status
 
+## Quality and capture (0.9.125)
+
+Capture: 360/480/540/600/720-pixel short edge, applied at the next game session. Quality has two selectable algorithms and the same five levels and enable switch. Adreno (default) retains the current adaptive detail shader, with stronger upper levels; Mali and others uses an independent portable five-tap GLSL luminance sharpening shader with local bounds and smooth edge protection. Both are a single final draw. The current Adreno shader is adaptive GLSL, not a full vendor-specific SGSR1 implementation. Quality mode does not change capture backend or LSFG Vulkan requirements; actual Mali/other GPU compatibility needs hardware validation.
+
 ## LSFG 3.1 Vulkan (current)
 
 AIScaler replaces the custom GLES generator with the pinned Android lsfg-vk core from 0.7.7. In Settings, import your own Windows x64 Lossless.dll containing the LSFG 3.1 DXBC resources. The app copies it privately, validates PE/resources, translates to SPIR-V and prewarms 26 compute pipeline layouts. A mismatched GPU, driver, DLL digest, subgroup or damaged cache triggers rebuilding. The DLL is never executed or included in the APK. During gameplay the worker reads only cached SPIR-V and the Vulkan pipeline cache. The existing SGSR1 shader directly samples completed Vulkan output AHardwareBuffers imported as EGLImage textures. One active pair and one latest-original mailbox replace the multi-slot PTS queue; three independent real-image GLES textures rotate roles without a presentation blit. Vulkan waits for an EGL fence covering all prior GLES reads before reusing its output AHBs. A missed slot drops only the expired phase; later thirds/quarters can still be displayed before the real B. No phase may appear after B. The existing capture path may use CPU upload in compatibility mode; LSFG interop itself has no CPU image readback.

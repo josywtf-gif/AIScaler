@@ -10,11 +10,14 @@ final class SuperResolution {
     private static final String VERTEX="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     static final float[] IDENTITY={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private Program output2D,outputOes;
+    private Program output2D,outputOes,universal2D,universalOes;
     SuperResolution(boolean rgba){
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         output2D=new Program(RgbaCapture.sampler2D(AIQuality.OUTPUT));
-        try{if(!rgba)outputOes=new Program(AIQuality.OUTPUT);}
+        try{
+            universal2D=new Program(RgbaCapture.sampler2D(AIQuality.UNIVERSAL_OUTPUT));
+            if(!rgba){outputOes=new Program(AIQuality.OUTPUT);universalOes=new Program(AIQuality.UNIVERSAL_OUTPUT);}
+        }
         catch(RuntimeException e){release();throw e;}
     }
     private static final class Program {
@@ -29,12 +32,13 @@ final class SuperResolution {
         private int u(String name){return GLES20.glGetUniformLocation(id,name);}
         void delete(){GLES20.glDeleteProgram(id);}
     }
-    void render(int input,boolean rgba,float[] matrix,float[] crop,int sw,int sh,int level,float sat,int grade,int x,int y,int w,int h,GpuDiagnostics diagnostics){
+    void render(int input,boolean rgba,float[] matrix,float[] crop,int sw,int sh,int level,int qualityMode,float sat,int grade,int x,int y,int w,int h,GpuDiagnostics diagnostics){
         if(w<=0||h<=0)return;
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,w,h);
         GLES20.glDisable(GLES20.GL_BLEND);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_STENCIL_TEST);GLES20.glDisable(GLES20.GL_CULL_FACE);GLES20.glDisable(GLES20.GL_DITHER);GLES20.glColorMask(true,true,true,true);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,0);
-        Program p=rgba?output2D:outputOes;
+        boolean universal=qualityMode==AIQuality.UNIVERSAL;
+        Program p=universal?(rgba?universal2D:universalOes):(rgba?output2D:outputOes);
         int target=rgba?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
         float px=1f/Math.max(1,Math.round(sw*Math.abs(matrix[0]))),py=1f/Math.max(1,Math.round(sh*Math.abs(matrix[5])));
         GLES20.glUseProgram(p.id);GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(target,input);
@@ -43,7 +47,7 @@ final class SuperResolution {
         if(first||!Arrays.equals(p.lastMatrix,matrix)){GLES20.glUniformMatrix4fv(p.matrix,1,false,matrix,0);System.arraycopy(matrix,0,p.lastMatrix,0,16);}
         if(first||!Arrays.equals(p.lastCrop,crop)){GLES20.glUniformMatrix4fv(p.crop,1,false,crop,0);System.arraycopy(crop,0,p.lastCrop,0,16);}
         if(first||p.lastPx!=px||p.lastPy!=py){GLES20.glUniform2f(p.step,px,py);p.lastPx=px;p.lastPy=py;}
-        float strength=AIQuality.strength(level);
+        float strength=universal?AIQuality.universalStrength(level):AIQuality.strength(level);
         if(first||p.lastQuality!=strength){GLES20.glUniform1f(p.quality,strength);p.lastQuality=strength;}
         if(first||p.lastSat!=sat){GLES20.glUniform1f(p.sat,sat);p.lastSat=sat;}
         if(first||p.lastPost!=grade){GLES20.glUniform1f(p.post,grade);p.lastPost=grade;}
@@ -57,6 +61,8 @@ final class SuperResolution {
     void release(){
         if(output2D!=null)output2D.delete();
         if(outputOes!=null)outputOes.delete();
-        output2D=outputOes=null;
+        if(universal2D!=null)universal2D.delete();
+        if(universalOes!=null)universalOes.delete();
+        output2D=outputOes=universal2D=universalOes=null;
     }
 }
