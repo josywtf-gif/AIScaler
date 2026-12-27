@@ -3,7 +3,12 @@ package com.josywtf.aiscaler;
 /** Single-pass, source-resolution adaptive detail enhancement. */
 final class AIQuality {
     private AIQuality(){}
-    static final int MIN=1,MAX=5;
+    static final int MIN=1,MAX=5,OFF=0;
+    // The old switch wins only while migrating preferences from previous versions.
+    static int selectedLevel(int stored,Boolean legacyEnabled){
+        if(Boolean.FALSE.equals(legacyEnabled))return OFF;
+        return Math.max(Boolean.TRUE.equals(legacyEnabled)?MIN:OFF,Math.min(MAX,stored));
+    }
     static int saturationLevel(int percent){return Math.max(1,Math.min(5,Math.round((percent-100)/5f)));}
     static int saturationPercent(int level){return 100+5*Math.max(1,Math.min(5,level));}
     static float strength(int level){return switch(Math.max(0,Math.min(MAX,level))){case 1->.20f;case 2->.40f;case 3->.78f;case 4->1.10f;case 5->1.50f;default->0f;};}

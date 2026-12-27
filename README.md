@@ -1,8 +1,8 @@
 # Project status
 
-## Quality and capture (0.9.125)
+## Quality and capture (0.9.126)
 
-Capture: 360/480/540/600/720-pixel short edge, applied at the next game session. Quality has two selectable algorithms and the same five levels and enable switch. Adreno (default) retains the current adaptive detail shader, with stronger upper levels; Mali and others uses an independent portable five-tap GLSL luminance sharpening shader with local bounds and smooth edge protection. Both are a single final draw. The current Adreno shader is adaptive GLSL, not a full vendor-specific SGSR1 implementation. Quality mode does not change capture backend or LSFG Vulkan requirements; actual Mali/other GPU compatibility needs hardware validation.
+Capture: 360/480/540/600/720-pixel short edge, applied at the next game session. Quality has two selectable algorithms and one common 0–5 slider; zero disables enhancement, levels 1–5 retain their existing strengths. New and reset settings default to zero; explicit legacy settings are migrated. Adreno (default) retains the current adaptive detail shader, with stronger upper levels; Mali and others uses an independent portable five-tap GLSL luminance sharpening shader with local bounds and smooth edge protection. Both are a single final draw. The current Adreno shader is adaptive GLSL, not a full vendor-specific SGSR1 implementation. Quality mode does not change capture backend or LSFG Vulkan requirements; actual Mali/other GPU compatibility needs hardware validation.
 
 ## LSFG 3.1 Vulkan (current)
 

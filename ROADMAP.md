@@ -2,6 +2,9 @@
 
 Goal: simple, stable, low-overhead frame generation across Snapdragon/Adreno devices and compatible Qualcomm proprietary and Mesa Turnip game drivers. This is a compatibility target, not a claim that every device/driver has been tested. Turnip is a Vulkan driver; AIScaler currently presents through Android GLES/EGL. Test the game driver separately from the AIScaler GLES renderer.
 
+## P0 — 0.9.126 quality slider
+- [ ] Device: verify 0 disables quality, levels 1–5 work in both modes, persistence and legacy migration, unchanged saturation and LSFG cadence.
+
 ## P0 — 0.9.125 quality modes and capture dropdown
 - [ ] Hardware: verify 360/480p capture, rotation, touch mapping, all five resolutions and LSFG 60 FPS; compare useful FPS, frame intervals, heat and latency against 0.9.124.
 - [ ] Verify both quality algorithms and all five levels, toggle, dropdown and persisted settings; test Mali/other GPUs independently, including Vulkan/AHB/EGL requirements for LSFG. No device compatibility claim until measured.

@@ -81,7 +81,7 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,TEXT,3);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,0xff747474,4),off=outlined(c,INNER,4);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key)||ImageQuality.QUALITY_ENABLED.equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.configured(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->fg?!LosslessFile.ready(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.configured(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->fg?!LosslessFile.ready(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
         Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
         toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         observe(toggle,p,sync,key,ImageQuality.SATURATION_ENABLED,PostProcess.KEY,LosslessFile.STATUS_KEY);return toggle;
@@ -157,20 +157,17 @@ final class Ui {
         steppedFilter(l,"Качество",null,"qualityLevel",false);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
     }
-    // Quality has one always-visible 1–5 slider. Saturation keeps its own switch.
+    // Quality has one always-visible 0–5 slider; zero disables only detail enhancement. Saturation keeps its switch.
     private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
-        Switch toggle;
-        if(saturation)toggle=switchSetting(parent,title,enabled);
-        else{
+        final Switch toggle=saturation?switchSetting(parent,title,enabled):null;
+        if(!saturation){
             LinearLayout header=row(c);parent.addView(header);
             header.addView(heading(c,title,16));horizontalSpace(header,6);
             dropdown(parent,header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.ADRENO,new int[]{AIQuality.ADRENO,AIQuality.UNIVERSAL},new String[]{"Adreno","Mali и другие"});
-            horizontalSpace(header,6);toggle=switchSetting(header,"",ImageQuality.QUALITY_ENABLED);
-            toggle.setContentDescription(title);
         }
         LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
-        SeekBar bar=new SeekBar(c);bar.setMin(1);bar.setMax(5);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:AIQuality.OFF);bar.setMax(AIQuality.MAX);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);
         TextView value=heading(c,"",14);value.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         row.addView(bar,new LinearLayout.LayoutParams(0,-1,1));
@@ -179,10 +176,15 @@ final class Ui {
         Runnable sync=()->{int level=saturation?ImageQuality.saturationLevel(p):ImageQuality.qualityLevel(p);
             if(bar.getProgress()!=level)bar.setProgress(level);value.setText(Integer.toString(level));
             if(saturation){boolean on=ImageQuality.saturationEnabled(p);toggle.setChecked(on);bar.setEnabled(on);reveal(detail,on);}
-            else bar.setEnabled(p.getBoolean(ImageQuality.QUALITY_ENABLED,true));
+            else bar.setEnabled(true);
         };
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean user){value.setText(Integer.toString(v));if(user&&(!saturation||ImageQuality.saturationEnabled(p)))p.edit().putInt(key,saturation?AIQuality.saturationPercent(v):v).apply();}
+            public void onProgressChanged(SeekBar b,int v,boolean user){
+                value.setText(Integer.toString(v));
+                if(!user)return;
+                if(saturation){if(ImageQuality.saturationEnabled(p))p.edit().putInt(key,AIQuality.saturationPercent(v)).apply();}
+                else p.edit().putInt(key,v).remove(ImageQuality.QUALITY_ENABLED).apply();
+            }
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
         });
@@ -223,5 +225,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void reset(Context c){SharedPreferences.Editor editor=prefs(c).edit();for(String key:StatsOptions.KEYS)editor.remove(key);editor.remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove(FrameGeneration.TARGET_KEY).remove(FrameGeneration.MOTION_SCALE_KEY).remove(FrameGeneration.LIMIT_ENABLED_KEY).remove(FrameGeneration.LIMIT_KEY).remove(ImageQuality.QUALITY_ENABLED).remove(ImageQuality.QUALITY_MODE).putBoolean("fpsHud",false).putInt("qualityLevel",1).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){SharedPreferences.Editor editor=prefs(c).edit();for(String key:StatsOptions.KEYS)editor.remove(key);editor.remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove(FrameGeneration.TARGET_KEY).remove(FrameGeneration.MOTION_SCALE_KEY).remove(FrameGeneration.LIMIT_ENABLED_KEY).remove(FrameGeneration.LIMIT_KEY).remove(ImageQuality.QUALITY_ENABLED).remove(ImageQuality.QUALITY_MODE).putBoolean("fpsHud",false).putInt("qualityLevel",AIQuality.OFF).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }
