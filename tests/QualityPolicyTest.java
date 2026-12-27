@@ -16,6 +16,10 @@ public final class QualityPolicyTest {
         require(AIQuality.universalStrength(0)==0f&&AIQuality.universalStrength(5)==1f&&AIQuality.universalStrength(6)==1f&&AIQuality.universalStrength(-1)==0f,"universal bounds");
         for(int i=1;i<=5;i++)require(AIQuality.universalStrength(i)>AIQuality.universalStrength(i-1),"universal five levels");
         require(!AIQuality.UNIVERSAL_OUTPUT.equals(AIQuality.OUTPUT)&&AIQuality.UNIVERSAL_OUTPUT.contains("1.-smoothstep(.10,.30,edge)")&&AIQuality.UNIVERSAL_OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)"),"independent portable shader and local bounds");
+        require(AIQuality.selectedLevel(3,false)==0&&AIQuality.selectedLevel(0,true)==1&&AIQuality.selectedLevel(4,true)==4,"legacy switch migration");
+        require(AIQuality.selectedLevel(-1,null)==0&&AIQuality.selectedLevel(9,null)==5,"new slider bounds");
+        for(int i=0;i<=5;i++)require(AIQuality.selectedLevel(i,null)==i,"zero and all five levels preserved");
+        require(AIQuality.selectedLevel(AIQuality.OFF,null)==0&&AIQuality.strength(AIQuality.OFF)==0f&&AIQuality.universalStrength(AIQuality.OFF)==0f,"zero disables both algorithms");
         System.out.println("QualityPolicyTest passed");
     }
 }
