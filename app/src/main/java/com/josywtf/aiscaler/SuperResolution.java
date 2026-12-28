@@ -10,15 +10,16 @@ final class SuperResolution {
     private static final String VERTEX="attribute vec2 aPos;attribute vec2 aUV;varying vec2 vUV;void main(){gl_Position=vec4(aPos,0.,1.);vUV=aUV;}";
     static final float[] IDENTITY={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private Program output2D,outputOes,easu2D,easuOes,rcas2D,rcasOes;
+    private Program output2D,outputOes,bypass2D,bypassOes,easu2D,easuOes,rcas2D,rcasOes;
     private int framebuffer,texture,width,height;
     private final int[] ids=new int[1];
     private boolean fsrFailed;private String failureMessage;
     SuperResolution(boolean rgba){
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
-        output2D=new Program(RgbaCapture.sampler2D(AIQuality.OUTPUT));
         try{
-            if(!rgba)outputOes=new Program(AIQuality.OUTPUT);
+            output2D=new Program(RgbaCapture.sampler2D(AIQuality.OUTPUT));
+            bypass2D=new Program(RgbaCapture.sampler2D(AIQuality.OUTPUT_BYPASS));
+            if(!rgba){outputOes=new Program(AIQuality.OUTPUT);bypassOes=new Program(AIQuality.OUTPUT_BYPASS);}
         }
         catch(RuntimeException e){release();throw e;}
     }
@@ -42,7 +43,9 @@ final class SuperResolution {
         int target=rgba?GLES20.GL_TEXTURE_2D:GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
         float px=1f/Math.max(1,Math.round(sw*Math.abs(matrix[0]))),py=1f/Math.max(1,Math.round(sh*Math.abs(matrix[5])));
         boolean fsr=AIQuality.fsrActive(qualityMode,level);
-        if(!fsr){releaseTarget();fsrFailed=false;draw(rgba?output2D:outputOes,target,input,matrix,crop,px,py,w,h,AIQuality.mode(qualityMode)==AIQuality.NORMAL?AIQuality.strength(level):0f,sat,grade,diagnostics);return;}
+        if(!fsr){if(texture!=0||framebuffer!=0)releaseTarget();fsrFailed=false;float strength=AIQuality.mode(qualityMode)==AIQuality.NORMAL?AIQuality.strength(level):0f;
+            Program output=strength>0f?(rgba?output2D:outputOes):(rgba?bypass2D:bypassOes);
+            draw(output,target,input,matrix,crop,px,py,w,h,strength,sat,grade,diagnostics);return;}
         if(!fsrFailed){
             try{
                 float strength=AIQuality.fsrStrength(level);
@@ -65,7 +68,7 @@ final class SuperResolution {
         }
         // Never substitute the other quality algorithm on failure.
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,w,h);
-        draw(rgba?output2D:outputOes,target,input,matrix,crop,px,py,w,h,0f,sat,grade,diagnostics);
+        draw(rgba?bypass2D:bypassOes,target,input,matrix,crop,px,py,w,h,0f,sat,grade,diagnostics);
     }
     private Program fsrProgram(boolean easu,boolean rgba){
         Program p=easu?(rgba?easu2D:easuOes):(rgba?rcas2D:rcasOes);
@@ -120,7 +123,7 @@ final class SuperResolution {
     }
     void release(){
         releaseTarget();
-        for(Program p:new Program[]{output2D,outputOes,easu2D,easuOes,rcas2D,rcasOes})if(p!=null)p.delete();
-        output2D=outputOes=easu2D=easuOes=rcas2D=rcasOes=null;
+        for(Program p:new Program[]{output2D,outputOes,bypass2D,bypassOes,easu2D,easuOes,rcas2D,rcasOes})if(p!=null)p.delete();
+        output2D=outputOes=bypass2D=bypassOes=easu2D=easuOes=rcas2D=rcasOes=null;
     }
 }

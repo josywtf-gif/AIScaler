@@ -141,6 +141,28 @@ for sat in (1.,1.2):
         actual=read(draw(bypass,27,18,{"image":texture(18,12,color)},(1/18,1/12),matrices={"uMatrix":ident,"uCrop":ident},floats={"uSat":sat,"uPost":grade}),27,18)
         expected=render(color,q=0,sat=sat,grade=grade)
         assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
+# ReShade: grayscale monotonicity, endpoints, restrained shadows, brighter highlights,
+# and selective chroma gain without shifting a neutral gray or clipping a blue sky.
+def grade_pixel(rgb):
+    pixel=bytes((*rgb,255))*18*12
+    return tuple(read(draw(post,27,18,{"image":texture(18,12,pixel)},(0,0),floats={"uPost":6}),27,18)[:3])
+gray=[grade_pixel((v,v,v)) for v in range(0,256,5)]
+assert gray[0]==(0,0,0) and gray[-1]==(255,255,255),"ReShade black/white endpoints"
+assert all(r==g==b for r,g,b in gray),"ReShade neutral balance"
+assert all(a[0]<=b[0] for a,b in zip(gray,gray[1:])),"ReShade monotonic tone curve"
+assert 0<grade_pixel((32,32,32))[0]<=32 and grade_pixel((192,192,192))[0]>192,"ReShade shadow and highlight balance"
+for rgb in ((65,120,190),(175,145,85),(105,145,90)):
+    graded=grade_pixel(rgb)
+    assert max(graded)-min(graded)>max(rgb)-min(rgb),"ReShade natural vibrance"
+    assert 0<min(graded) and max(graded)<255,"ReShade gamut preservation"
+# Verify the actual runtime bypass on textured content, crop and flipped input.
+for crop in (ident,[.75,0,0,0,0,.75,0,0,0,0,1,0,.125,.125,0,1]):
+    for matrix in (ident,flip):
+        for sat in (1.,1.2):
+            for grade in (0,1,5,6):
+                actual=read(draw(bypass,27,18,{"image":texture(18,12,source)},(1/18,1/12),matrices={"uMatrix":matrix,"uCrop":crop},floats={"uSat":sat,"uPost":grade}),27,18)
+                expected=render(source,q=0,sat=sat,grade=grade,crop=crop,matrix=matrix)
+                assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"textured bypass equivalence"
 # Exercise the independent AMD FSR1 path, EASU then RCAS.
 easu=program((path/"FSR_EASU.frag").read_text())
 rcas=program((path/"FSR_RCAS.frag").read_text())
@@ -153,6 +175,11 @@ def fsr(pixels,sw=18,sh=12,dw=27,dh=18,strength=1.,sat=1.,grade=0,crop=ident,mat
         args={"uMatrix":ident,"uCrop":ident}
         crop=ident
     return read(draw(rcas,dw,dh,{"image":original},(1/sw,1/sh),extra={"uOutputStep":(crop[0]/dw,crop[5]/dh)},matrices=args,floats={"uQuality":strength,"uSat":sat,"uPost":grade}),dw,dh)
+for rgb in ((65,120,190),(175,145,85),(32,32,32),(192,192,192)):
+    pixels=bytes((*rgb,255))*18*12
+    expected=bytes((*grade_pixel(rgb),255))*27*18
+    for strength in (.25,1.):
+        assert max(abs(a-b) for a,b in zip(fsr(pixels,strength=strength,grade=6),expected))<=1,"ReShade with FSR1"
 for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255),(255,0,128,255)]:
     for s in (0.,.01,.5,1.):
         assert max(abs(a-b) for a,b in zip(fsr(bytes(rgb)*18*12,strength=s),bytes(rgb)*27*18))<=1,"FSR flat field"

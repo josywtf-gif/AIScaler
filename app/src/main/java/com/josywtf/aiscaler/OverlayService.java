@@ -20,7 +20,7 @@ public final class OverlayService extends Service {
     static void playerStarted(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
     static void playerFinished(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
     static boolean playerBack(){OverlayService s=instance;if(s==null||!s.running||s.destroyed)return false;
-        if(s.expanded)s.collapse();
+        if(s.expanded)s.back();
         return true; // Consume Back while playing, even with the panel already closed.
     }
     private int selectedTab;private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
@@ -76,6 +76,7 @@ public final class OverlayService extends Service {
     }
     private void fail(String reason){if(destroyed)return;error=reason;connecting=false;running=false;PanelTileService.refresh(this);stopSelf();}
     private void remove(){if(window!=null){window.animate().cancel();if(sheet!=null)sheet.animate().cancel();try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}window=null;sheet=null;}closing=false;}
+    private void back(){if(!Ui.dismissDropdown(window))collapse();}
     private void collapse(){if(!expanded||closing)return;closing=true;View panel=sheet;if(panel==null){show(false);return;}boolean left="left".equals(Ui.prefs(this).getString("side","right"));if(window!=null)window.animate().alpha(0f).setDuration(190).setInterpolator(Ui.EASE).start();panel.animate().translationX(left?-panel.getWidth():panel.getWidth()).alpha(0f).setDuration(190).setInterpolator(Ui.EASE).withEndAction(()->{if(!destroyed&&sheet==panel)show(false);}).start();}
     private void show(boolean open){
         if(destroyed)return;
@@ -107,7 +108,7 @@ public final class OverlayService extends Service {
                 case MotionEvent.ACTION_CANCEL:return true;default:return true;}}});
             window=hit;
         }else{
-            FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)collapse();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
+            FrameLayout scrim=new FrameLayout(this){@Override public boolean dispatchKeyEvent(KeyEvent e){if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)back();return true;}return super.dispatchKeyEvent(e);}};scrim.setFocusableInTouchMode(true);scrim.setBackgroundColor(0x50000000);scrim.setOnClickListener(v->collapse());scrim.setContentDescription("Закрыть панель");
             LinearLayout panel=Ui.row(this);panel.setGravity(Gravity.TOP);panel.setBackgroundColor(Ui.BG);panel.setClickable(true);
             // Keep the side tabs reachable even on a short landscape display.
             ScrollView railScroll=new ScrollView(this);railScroll.setVerticalScrollBarEnabled(false);railScroll.setBackgroundColor(Ui.BG);
@@ -118,7 +119,7 @@ public final class OverlayService extends Service {
             LinearLayout title=Ui.row(this);TextView titleText=Ui.heading(this,"AIScaler",18);titleText.setSingleLine(true);titleText.setEllipsize(android.text.TextUtils.TruncateAt.END);title.addView(titleText,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout scrollBody=Ui.col(this);
             ScrollView scroll=new ScrollView(this);
-            LinearLayout resolutionMenu=Ui.captureResolution(scrollBody,title,headerButtonWidth,()->scroll.scrollTo(0,0));
+            Ui.captureResolution(title,headerButtonWidth);
             Ui.horizontalSpace(title,6);
             boolean active=GamePlayerActivity.isActive();
             TextView launch=Ui.button(this,active?"Прекратить":"Перехватить",!active,()->{
@@ -130,17 +131,16 @@ public final class OverlayService extends Service {
             TextView heading=Ui.heading(this,"",15);body.addView(heading);
             scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
             LinearLayout content=Ui.col(this);scrollBody.addView(content,new LinearLayout.LayoutParams(-1,-2));scroll.addView(scrollBody);
-            String[] labels={"Качество и изображение","Шейдеры","Производительность","Генерация кадров"};
-            int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_sort_by_size,android.R.drawable.ic_media_play};
+            String[] labels={"Качество и изображение","Производительность","Генерация кадров"};
+            int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_sort_by_size,android.R.drawable.ic_media_play};
             ImageView[] tabs=new ImageView[labels.length];
             Runnable select=()->{
                 for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:Ui.MUTED);tabs[i].setBackgroundColor(on?Ui.PRIMARY:Ui.BG);}
-                heading.setText(labels[selectedTab]);heading.setVisibility(selectedTab==0?View.GONE:View.VISIBLE);resolutionMenu.setVisibility(View.GONE);content.removeAllViews();scroll.scrollTo(0,0);
+                heading.setText(labels[selectedTab]);heading.setVisibility(selectedTab==0?View.GONE:View.VISIBLE);Ui.dismissDropdown(scrim);content.removeAllViews();scroll.scrollTo(0,0);
                 // Build detached so preference observers register on attachment, including tab switches.
                 LinearLayout page=Ui.col(this);
                 if(selectedTab==0){Ui.filters(page);Ui.stretch(page);}
-                else if(selectedTab==1){Ui.space(page,8);Ui.postProcessing(page);}
-                else if(selectedTab==2){Ui.space(page,8);Ui.captureSettings(page);Ui.statistics(page);}
+                else if(selectedTab==1){Ui.space(page,8);Ui.captureSettings(page);Ui.statistics(page);}
                 else{Ui.space(page,8);Ui.generation(page);}
                 content.addView(page,new LinearLayout.LayoutParams(-1,-2));
             };
@@ -166,7 +166,7 @@ public final class OverlayService extends Service {
             });
             window=scrim;sheet=panel;
         }
-        try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::collapse);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,360):Ui.dp(this,360)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
+        try{wm.addView(window,lp);if(open){window.requestFocus();if(Build.VERSION.SDK_INT>=33&&window.findOnBackInvokedDispatcher()!=null)window.findOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY,this::back);}running=true;PanelTileService.refresh(this);if(open&&sheet!=null){boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();window.setAlpha(animate?0f:1f);sheet.setAlpha(animate?0f:1f);sheet.setTranslationX(animate?(left?-Ui.dp(this,360):Ui.dp(this,360)):0);window.animate().alpha(1f).setDuration(220).setInterpolator(Ui.EASE).start();sheet.animate().alpha(1f).translationX(0).setDuration(290).setInterpolator(Ui.EASE).start();}}catch(RuntimeException e){remove();fail("Не удалось открыть панель");}
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(running)show(expanded);}
     @Override public void onDestroy(){destroyed=true;if(instance==this)instance=null;GamePlayerActivity.stopActive();taskWorker.shutdownNow();running=false;connecting=false;PanelTileService.refresh(this);handler.removeCallbacksAndMessages(null);Ui.prefs(this).unregisterOnSharedPreferenceChangeListener(listener);Shizuku.removeBinderDeadListener(dead);remove();if(bound)try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}bound=false;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}

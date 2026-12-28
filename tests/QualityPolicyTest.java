@@ -30,6 +30,7 @@ public final class QualityPolicyTest {
         require(!AIQuality.fsrActive(AIQuality.FSR1,0)&&AIQuality.fsrActive(AIQuality.FSR1,1),"zero bypass");
         require(AIQuality.needsEasu(1920,1080,1280,720)&&!AIQuality.needsEasu(1280,720,1280,720)&&!AIQuality.needsEasu(960,540,1280,720),"EASU only upscale");
         require(AIQuality.OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)")&&AIQuality.OUTPUT.contains("1.-smoothstep(.16,.42,range)"),"normal unchanged");
+        require(PostProcess.normalize(PostProcess.RESHADE)==PostProcess.RESHADE&&PostProcess.normalize(1)==0&&PostProcess.normalize(5)==0&&PostProcess.normalize(0)==0,"ReShade only; old presets reset");
         require(!AIQuality.OUTPUT_BYPASS.contains("c=detail(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"neutral and grade");
         require(Fsr1Quality.EASU.contains("tap(sum,weight")&&Fsr1Quality.OUTPUT.contains("vec3 rcas(")&&!Fsr1Quality.OUTPUT.contains("c=detail"),"separate shaders");
         System.out.println("QualityPolicyTest passed: independent percent settings, normal and FSR1");

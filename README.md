@@ -1,5 +1,7 @@
 # Project status
 
+0.9.128: ReShade is an independent mobile color grade inspired by [SweetFX](https://github.com/CeeJayDK/SweetFX) Vibrance, Curves and Lift Gamma Gain, not the Windows injector. It runs in the existing final GLES draw for Normal, FSR1 and zero quality, after frame generation. No depth data, extra sampling or render target. SDR tone curve preserves black/white endpoints and neutral balance, with gamut-limited chroma enhancement. Manual saturation is temporarily inactive while ReShade is on, retaining its setting. Legacy presets normalize to Off. Hardware appearance and thermals require testing.
+
 ## Quality and capture (0.9.127)
 
 Capture: 360/480/540/600/720/1080-pixel short edge, applied at the next game session, subject to the 2560-pixel long-edge limit. 1080p increases the game, capture and presentation pixel workload; hardware FPS and thermals need testing. Quality has two mutually exclusive algorithms: Normal (existing adaptive detail, one draw) and FSR1 (AMD EASU 12-tap reconstruction when enlarging, RCAS sharpening). A common 0–100% slider stores an independent value per mode. Zero bypasses both enhancement stages. Legacy levels migrate to Normal at 20% intervals; old Mali maps to Normal, FSR1 starts at zero. FSR1 enlarges only the presentation buffer up to the physical short edge/1080p and existing 2560 long-edge limit; capture and LSFG input size remain unchanged. FSR1 is an MIT-licensed GLES adaptation, not FSR2/3. FSR1 may add GPU work; verify device frame pacing and thermals.
