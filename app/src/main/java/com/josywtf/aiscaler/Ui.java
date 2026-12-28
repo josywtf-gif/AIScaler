@@ -193,17 +193,16 @@ final class Ui {
         switchSetting(l,"ReShade",PostProcess.KEY);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
     }
-    // Quality: one 0–100% slider backed by the selected algorithm only. Saturation keeps its five levels.
+    // Standard quality: off plus five strength levels. Saturation keeps its five levels.
     private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
         final Switch toggle=saturation?switchSetting(parent,title,enabled):null;
         if(!saturation){
             LinearLayout header=row(c);parent.addView(header);
             header.addView(heading(c,title,16),new LinearLayout.LayoutParams(0,-2,1));horizontalSpace(header,8);
-            dropdown(header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.NORMAL,new int[]{AIQuality.NORMAL,AIQuality.FSR1},new String[]{"Обычное","FSR1"},dp(c,94),false);
         }
         LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
-        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:AIQuality.OFF);bar.setMax(saturation?AIQuality.MAX:AIQuality.PERCENT_MAX);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:AIQuality.OFF);bar.setMax(AIQuality.MAX);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
         if(!saturation){GradientDrawable thumb=bg(c,0xff080808,12);thumb.setShape(GradientDrawable.OVAL);thumb.setSize(dp(c,22),dp(c,22));thumb.setStroke(dp(c,1),LINE);bar.setThumb(thumb);bar.setThumbOffset(dp(c,11));}
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);
         TextView value=heading(c,"",14);value.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
@@ -211,20 +210,19 @@ final class Ui {
         row.addView(value,new LinearLayout.LayoutParams(dp(c,saturation?28:48),-1));
         detail.addView(row,new LinearLayout.LayoutParams(-1,dp(c,40)));
         Runnable sync=()->{int level=saturation?ImageQuality.saturationLevel(p):ImageQuality.qualityLevel(p);
-            if(bar.getProgress()!=level)bar.setProgress(level);value.setText(level+(saturation?"":"%"));
+            if(bar.getProgress()!=level)bar.setProgress(level);value.setText(saturation?Integer.toString(level):ImageQuality.levelLabel(level));
             if(saturation){boolean on=ImageQuality.saturationEnabled(p);toggle.setChecked(on);bar.setEnabled(on);reveal(detail,on);}
             else bar.setEnabled(true);
         };
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            private int dragMode=-1;
             public void onProgressChanged(SeekBar b,int v,boolean user){
-                value.setText(v+(saturation?"":"%"));
+                value.setText(saturation?Integer.toString(v):ImageQuality.levelLabel(v));
                 if(!user)return;
                 if(saturation){if(ImageQuality.saturationEnabled(p))p.edit().putInt(key,AIQuality.saturationPercent(v)).apply();}
-                else{int selected=ImageQuality.qualityMode(p);if(dragMode<0||dragMode==selected)ImageQuality.setQuality(p,selected,v);else sync.run();}
+                else ImageQuality.setQualityLevel(p,v);
             }
-            public void onStartTrackingTouch(SeekBar b){if(!saturation)dragMode=ImageQuality.qualityMode(p);}
-            public void onStopTrackingTouch(SeekBar b){dragMode=-1;}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
         });
         if(saturation)observe(detail,p,sync,enabled,key,PostProcess.KEY);else observe(row,p,sync,key,ImageQuality.QUALITY_ENABLED,ImageQuality.QUALITY_MODE,AIQuality.NORMAL_KEY,AIQuality.FSR1_KEY);
     }

@@ -1,10 +1,10 @@
 # Project status
 
-0.9.128: ReShade is an independent mobile color grade inspired by [SweetFX](https://github.com/CeeJayDK/SweetFX) Vibrance, Curves and Lift Gamma Gain, not the Windows injector. It runs in the existing final GLES draw for Normal, FSR1 and zero quality, after frame generation. No depth data, extra sampling or render target. SDR tone curve preserves black/white endpoints and neutral balance, with gamut-limited chroma enhancement. Manual saturation is temporarily inactive while ReShade is on, retaining its setting. Legacy presets normalize to Off. Hardware appearance and thermals require testing.
+0.9.128: ReShade is an independent mobile color grade inspired by [SweetFX](https://github.com/CeeJayDK/SweetFX) Vibrance, Curves and Lift Gamma Gain, not the Windows injector. It runs in the existing final GLES draw for standard quality and zero quality, after frame generation. No depth data, extra sampling or render target. SDR tone curve preserves black/white endpoints and neutral balance, with gamut-limited chroma enhancement. Manual saturation is temporarily inactive while ReShade is on, retaining its setting. Legacy presets normalize to Off. Hardware appearance and thermals require testing.
 
-## Quality and capture (0.9.127)
+## Quality and capture (0.9.132)
 
-Capture: 480/540/600/720-pixel short edge, applied at the next game session, subject to the 2560-pixel long-edge limit. Previously selected 360p maps to 480p, 1080p maps to 720p. Quality has two mutually exclusive algorithms: Normal (existing adaptive detail, one draw) and FSR1 (AMD EASU 12-tap reconstruction when enlarging, RCAS sharpening). A common 0–100% slider stores an independent value per mode. Zero bypasses both enhancement stages. Legacy levels migrate to Normal at 20% intervals; old Mali maps to Normal, FSR1 starts at zero. FSR1 enlarges only the presentation buffer up to the physical short edge/1080p and existing 2560 long-edge limit; capture and LSFG input size remain unchanged. FSR1 is an MIT-licensed GLES adaptation, not FSR2/3. FSR1 may add GPU work; verify device frame pacing and thermals.
+Capture: 480/540/600/720-pixel short edge, applied at the next game session, subject to the 2560-pixel long-edge limit. Previously selected 360p maps to 480p, 1080p maps to 720p. Standard adaptive detail has six positions: off and levels 1–5. Existing normal percentages round to the nearest legacy level; an old FSR selection does not enable its algorithm. Presentation stays at capture resolution; only the standard single-pass shader runs. ReShade remains independent.
 
 ## LSFG 3.1 Vulkan (current)
 

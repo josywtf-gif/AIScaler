@@ -49,6 +49,10 @@ public final class QualityPolicyTest {
         require(!reuse.matches(-1,7,1920,1080,.01f,.02f,.75f,matrix,crop)&&!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"synthetic/direct invalidates");
         reuse.record(1,7,1920,1080,.01f,.02f,.75f,matrix,crop);reuse.invalidate();
         require(!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"session reset");
+        p.clear();require(AIQuality.standardLevel(p)==0,"standard off by default");
+        p.put(AIQuality.MODE_KEY,AIQuality.FSR1);p.put(AIQuality.FSR1_KEY,100);require(AIQuality.standardLevel(p)==0,"old FSR never enables standard quality");
+        for(int j=0;j<=100;j++){p.put(AIQuality.NORMAL_KEY,j);int step=AIQuality.standardLevel(p);require(step==Math.round(j/20f)&&AIQuality.standardPercent(step)==step*20,"nearest standard anchor");}
+        require(AIQuality.standardPercent(-1)==0&&AIQuality.standardPercent(6)==100,"six steps bounded");
         System.out.println("QualityPolicyTest passed: independent percent settings, normal and FSR1 reuse");
     }
 }

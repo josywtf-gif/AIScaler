@@ -125,7 +125,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Кэш геометрии вывода и повторное использование EASU FSR1 только для неизменного реального кадра LSFG. Финальный проход, частота кадров, качество и механизм захвата сохранены. Выбор захвата: 480/540/600/720p. Требуется аппаратная проверка температуры и плавности."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Кэш геометрии вывода, стандартное качество 0–5 без FSR1, одноходовый вывод в разрешении захвата. LSFG, ReShade и механизм захвата сохранены. Выбор захвата: 480/540/600/720p. Требуется аппаратная проверка температуры и плавности."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"
