@@ -4,7 +4,7 @@
 
 ## Quality and capture (0.9.127)
 
-Capture: 360/480/540/600/720/1080-pixel short edge, applied at the next game session, subject to the 2560-pixel long-edge limit. 1080p increases the game, capture and presentation pixel workload; hardware FPS and thermals need testing. Quality has two mutually exclusive algorithms: Normal (existing adaptive detail, one draw) and FSR1 (AMD EASU 12-tap reconstruction when enlarging, RCAS sharpening). A common 0–100% slider stores an independent value per mode. Zero bypasses both enhancement stages. Legacy levels migrate to Normal at 20% intervals; old Mali maps to Normal, FSR1 starts at zero. FSR1 enlarges only the presentation buffer up to the physical short edge/1080p and existing 2560 long-edge limit; capture and LSFG input size remain unchanged. FSR1 is an MIT-licensed GLES adaptation, not FSR2/3. FSR1 may add GPU work; verify device frame pacing and thermals.
+Capture: 480/540/600/720-pixel short edge, applied at the next game session, subject to the 2560-pixel long-edge limit. Previously selected 360p maps to 480p, 1080p maps to 720p. Quality has two mutually exclusive algorithms: Normal (existing adaptive detail, one draw) and FSR1 (AMD EASU 12-tap reconstruction when enlarging, RCAS sharpening). A common 0–100% slider stores an independent value per mode. Zero bypasses both enhancement stages. Legacy levels migrate to Normal at 20% intervals; old Mali maps to Normal, FSR1 starts at zero. FSR1 enlarges only the presentation buffer up to the physical short edge/1080p and existing 2560 long-edge limit; capture and LSFG input size remain unchanged. FSR1 is an MIT-licensed GLES adaptation, not FSR2/3. FSR1 may add GPU work; verify device frame pacing and thermals.
 
 ## LSFG 3.1 Vulkan (current)
 

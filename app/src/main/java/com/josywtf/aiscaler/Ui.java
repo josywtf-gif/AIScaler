@@ -186,7 +186,7 @@ final class Ui {
         observe(anchor,p,sync,key);
     }
     static void captureResolution(LinearLayout header,int buttonWidth){
-        dropdown(header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720,1080},new String[]{"360","480","540","600","720","1080"},buttonWidth,true);
+        dropdown(header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{480,540,600,720},new String[]{"480","540","600","720"},buttonWidth,true);
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);

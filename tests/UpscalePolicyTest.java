@@ -26,8 +26,8 @@ public final class UpscalePolicyTest {
             if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(output[0],output[1],540),output))throw new AssertionError("540p stable resolution");
         }
         if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,540),new int[]{960,540}))throw new AssertionError("540p fallback");
-        for(int resolution:new int[]{360,480,1080}){
-            int landscape=resolution==360?640:resolution==480?848:1920;
+        for(int resolution:new int[]{480,540,600,720}){
+            int landscape=resolution==480?848:resolution==540?960:resolution==600?1072:1280;
             if(UpscaleGeometry.normalize(resolution)!=resolution)throw new AssertionError("new capture selection");
             if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(1920,1080,resolution),new int[]{landscape,resolution}))throw new AssertionError("new 16:9 capture");
             for(int[] source:new int[][]{{2510,1156},{1156,2510},{1920,1080},{1080,1920},{2000,2000}}){
@@ -37,10 +37,11 @@ public final class UpscalePolicyTest {
                 if(!java.util.Arrays.equals(UpscaleGeometry.orient(out[0],out[1],source[0]<source[1]),new int[]{out[1],out[0]}))throw new AssertionError("new rotation");
             }
         }
-        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(4000,1000,1080),new int[]{2560,640}))throw new AssertionError("1080p long-edge cap");
-        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,1080),new int[]{1920,1080}))throw new AssertionError("1080p fallback");
-        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(2400,1080,1080),new int[]{2400,1080}))throw new AssertionError("1080p wide display");
-        if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(1080,2400,1080),new int[]{1080,2400}))throw new AssertionError("1080p portrait");
+        if(UpscaleGeometry.normalize(360)!=480||UpscaleGeometry.normalize(1080)!=720)throw new AssertionError("removed capture selection migration");
+        for(int[] source:new int[][]{{4000,1000},{0,0},{2400,1080},{1080,2400}}){
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(source[0],source[1],1080),UpscaleGeometry.outputSize(source[0],source[1],720)))throw new AssertionError("1080p migration geometry");
+            if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(source[0],source[1],360),UpscaleGeometry.outputSize(source[0],source[1],480)))throw new AssertionError("360p migration geometry");
+        }
         for(int invalid:new int[]{0,900,1440,-1}){
             if(UpscaleGeometry.normalize(invalid)!=720)throw new AssertionError("legacy resolution fallback");
         }
@@ -85,6 +86,6 @@ public final class UpscalePolicyTest {
         for(int[] geometry:new int[][]{{1280,720},{960,540},{720,1600},{1000,1000},{0,720},{1600,0},{1024,768}})
             if(UpscaleGeometry.stretchInset(geometry[0],geometry[1])!=0f)throw new AssertionError("no horizontal crop");
         if(Math.abs(UpscaleGeometry.stretchInset(1600,720)-.1f)>1e-6f)throw new AssertionError("touch and UV inset");
-        System.out.println("360p / 480p / 540p / 600p / 720p / 1080p capture, output geometry and inset regressions passed");
+        System.out.println("480p / 540p / 600p / 720p capture, migration, output geometry and inset regressions passed");
     }
 }
