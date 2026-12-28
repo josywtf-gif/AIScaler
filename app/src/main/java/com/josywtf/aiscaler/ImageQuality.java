@@ -15,7 +15,7 @@ final class ImageQuality {
     static int effectiveQuality(SharedPreferences p){return qualityLevel(p);}
     /** Immutable settings transaction, published to the GL thread by the activity. */
     static final class Settings {
-        final int mode,quality,qualityMode,grade,saturation,motionScale;final boolean stretch;
+        final int mode,quality,qualityMode,grade,saturation,motionScale;final boolean stretch,fpsHud;
         Settings(SharedPreferences p){
             java.util.Map<String,?> values=p.getAll();
             mode=FrameGeneration.mode(p);
@@ -26,6 +26,7 @@ final class ImageQuality {
             int sat=integer(values,"sat",105);
             Object enabled=values.get(SATURATION_ENABLED);
             saturation=grade==0&&(enabled instanceof Boolean?(Boolean)enabled:integer(values,"sat",100)>100)?AIQuality.saturationPercent(AIQuality.saturationLevel(sat)):100;
+            fpsHud=Boolean.TRUE.equals(values.get("fpsHud"));
             Object fit=values.get("stretch");stretch=!(fit instanceof Boolean)||((Boolean)fit);
         }
         private static int integer(java.util.Map<String,?> values,String key,int fallback){Object v=values.get(key);return v instanceof Integer?(Integer)v:fallback;}
