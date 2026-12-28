@@ -26,7 +26,7 @@ final class PostProcess {
         "vec3 chroma=c-g;float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b));"+
         "float span=mx-mn;float blue=smoothstep(.03,.20,c.b-max(c.r,c.g));"+
         "float warm=smoothstep(.025,.18,min(c.r,c.g)-c.b);"+
-        "float vibrance=1.+(.16+.075*blue+.035*warm)*(1.-smoothstep(.20,.75,span))*smoothstep(.025,.16,y);"+
+        "float vibrance=1.+(.34+.14*blue+.075*warm)*(1.-smoothstep(.20,.75,span))*smoothstep(.025,.16,y);"+
         "float scale=min(vibrance,min(t/max(y-mn,1e-5),(1.-t)/max(mx-y,1e-5)));"+
         "outColor=vec3(t)+chroma*scale;}return clamp(outColor,0.,1.);}";
 }

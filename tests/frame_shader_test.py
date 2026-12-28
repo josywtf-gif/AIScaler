@@ -153,7 +153,7 @@ assert all(a[0]<=b[0] for a,b in zip(gray,gray[1:])),"ReShade monotonic tone cur
 assert 0<grade_pixel((32,32,32))[0]<=32 and grade_pixel((192,192,192))[0]>192,"ReShade shadow and highlight balance"
 for rgb in ((65,120,190),(175,145,85),(105,145,90)):
     graded=grade_pixel(rgb)
-    assert max(graded)-min(graded)>max(rgb)-min(rgb),"ReShade natural vibrance"
+    assert max(graded)-min(graded)>=(max(rgb)-min(rgb))*1.10,"ReShade stronger natural vibrance"
     assert 0<min(graded) and max(graded)<255,"ReShade gamut preservation"
 # Verify the actual runtime bypass on textured content, crop and flipped input.
 for crop in (ident,[.75,0,0,0,0,.75,0,0,0,0,1,0,.125,.125,0,1]):

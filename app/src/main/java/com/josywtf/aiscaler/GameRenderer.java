@@ -44,7 +44,9 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         tracing=session!=null&&es3&&DiagnosticLevel.pixels(session.level);
         frameLog=session!=null&&DiagnosticLevel.frames(session.level)?session:null;
         if(rgbaCapture!=null)rgbaCapture.traceStrips=tracing;
-        gpuDiagnostics.beginFrame(session,submissionId,settings.mode>0);
+        // Actual presentation timestamps are only needed for a visible FPS HUD or a session log.
+        ImageQuality.Settings config=settings;
+        gpuDiagnostics.beginFrame(session,submissionId,config.mode>0&&config.fpsHud);
         evidence.begin(tracing?session:null,settings.mode>0?8_000_000_000L:EvidenceCodec.INTERVAL);
     }
     void windowSize(int w,int h){windowSize=((long)w<<32)|(h&0xffffffffL);view.requestRender();}
