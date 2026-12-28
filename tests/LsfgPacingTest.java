@@ -200,6 +200,14 @@ public final class LsfgPacingTest {
         String stats=p.takeStats();
         require(stats.contains("lsfg_phases=1")&&stats.contains("lsfg_fence_max_us=3000")&&stats.contains("lsfg_vk_wall_max_us=17000"),"separate timing");
         require(p.takeStats().contains("lsfg_phases=0"),"window counters reset");
+        // A disabled log may reset counters without formatting or changing pacing credit.
+        LsfgPacing noLog=new LsfgPacing(),withLog=new LsfgPacing();
+        for(int i=0;i<120;i++){
+            int m=noLog.mask(1_000_000_000./40,60);
+            require(m==withLog.mask(1_000_000_000./40,60),"log reset does not change phase credit");
+            noLog.submitted(m);withLog.submitted(m);
+            if(i%7==0){noLog.resetStats();withLog.takeStats();require(noLog.takeStats().equals(withLog.takeStats()),"same counter reset without formatting");}
+        }
         System.out.println("LSFG fractional target, phase masks, rate hysteresis, stale frames and load guard passed");
     }
 }
