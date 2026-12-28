@@ -81,9 +81,9 @@ final class Ui {
         Context c=l.getContext();SharedPreferences p=prefs(c);Switch toggle=new Switch(c);toggle.setText(label);toggle.setTextColor(TEXT);toggle.setTextSize(16);toggle.setMinHeight(dp(c,44));toggle.setSwitchMinWidth(dp(c,44));toggle.setSwitchPadding(dp(c,8));toggle.setShowText(false);toggle.setSplitTrack(false);
         GradientDrawable thumb=bg(c,TEXT,3);thumb.setSize(dp(c,22),dp(c,22));toggle.setThumbDrawable(thumb);
         StateListDrawable tracks=new StateListDrawable();GradientDrawable on=bg(c,0xff747474,4),off=outlined(c,INNER,4);on.setSize(dp(c,46),dp(c,26));off.setSize(dp(c,46),dp(c,26));tracks.addState(new int[]{android.R.attr.state_checked},on);tracks.addState(new int[]{},off);toggle.setTrackDrawable(tracks);
-        boolean def="stretch".equals(key),fg="frameMode".equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.configured(p):ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->fg?!LosslessFile.ready(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
+        boolean def="stretch".equals(key),fg="frameMode".equals(key),reshade=PostProcess.KEY.equals(key);java.util.function.BooleanSupplier checked=()->fg?FrameGeneration.configured(p):reshade?PostProcess.normalize(p.getInt(key,0))==PostProcess.RESHADE:ImageQuality.SATURATION_ENABLED.equals(key)?ImageQuality.saturationEnabled(p):p.getBoolean(key,def||StatsOptions.defaultEnabled(key));java.util.function.BooleanSupplier blocked=()->fg?!LosslessFile.ready(p):ImageQuality.SATURATION_ENABLED.equals(key)&&PostProcess.normalize(p.getInt(PostProcess.KEY,0))!=0;
         Runnable sync=()->{boolean locked=blocked.getAsBoolean();toggle.setEnabled(!locked);toggle.setAlpha(locked?.45f:1f);toggle.setChecked(checked.getAsBoolean());toggle.setTextColor(toggle.isChecked()?TEXT:MUTED);};
-        toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
+        toggle.setOnCheckedChangeListener((b,v)->{if(v&&blocked.getAsBoolean()){toggle.setChecked(false);return;}toggle.setTextColor(v?TEXT:MUTED);if(checked.getAsBoolean()!=v){if(fg)p.edit().putInt(key,v?60:0).apply();else if(reshade)p.edit().putInt(key,v?PostProcess.RESHADE:0).apply();else p.edit().putBoolean(key,v).apply();}});l.addView(toggle);
         observe(toggle,p,sync,key,ImageQuality.SATURATION_ENABLED,PostProcess.KEY,LosslessFile.STATUS_KEY);return toggle;
     }
     static void line(LinearLayout l){View v=new View(l.getContext());v.setBackgroundColor(LINE);l.addView(v,new LinearLayout.LayoutParams(-1,dp(l.getContext(),1)));}
@@ -94,21 +94,6 @@ final class Ui {
         for(int i=0;i<values.length;i++){final int value=values[i];TextView button=button(c,names[i],false,()->{p.edit().putInt(key,value).apply();sync.run();});button.setTextSize(13);button.setMinHeight(dp(c,38));button.setPadding(dp(c,4),dp(c,8),dp(c,4),dp(c,8));buttons[i]=button;if(i>0)horizontalSpace(row,3);row.addView(button,new LinearLayout.LayoutParams(0,-2,1));}
         l.addView(row);SharedPreferences.OnSharedPreferenceChangeListener observer=(settings,changed)->{if(key.equals(changed))sync.run();};
         row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(observer);sync.run();}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(observer);}});sync.run();
-    }
-    // Single selection, applied immediately without rebuilding the render pipeline.
-    static void postProcessing(LinearLayout parent){
-        Context c=parent.getContext();SharedPreferences p=prefs(c);
-        TextView[] rows=new TextView[PostProcess.NAMES.length];
-        Runnable sync=()->{int selected=PostProcess.normalize(p.getInt(PostProcess.KEY,0));
-            for(int i=0;i<rows.length;i++)if(rows[i]!=null){boolean on=i==selected;
-                rows[i].setText((on?"●  ":"○  ")+PostProcess.NAMES[i]);
-                rows[i].setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,on?PRIMARY:CARD,0),null));
-                rows[i].setSelected(on);}};
-        for(int i=0;i<rows.length;i++){final int id=i;TextView t=heading(c,PostProcess.NAMES[i],15);rows[i]=t;
-            t.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));t.setMinHeight(dp(c,44));t.setGravity(Gravity.CENTER_VERTICAL);t.setFocusable(true);
-            t.setContentDescription(PostProcess.NAMES[i]+". "+PostProcess.DETAILS[i]);t.setOnClickListener(v->{int old=PostProcess.normalize(p.getInt(PostProcess.KEY,0));SharedPreferences.Editor edit=p.edit().putInt(PostProcess.KEY,id);if(id!=0){edit.putBoolean(ImageQuality.SATURATION_ENABLED,false);if(old==0)Toast.makeText(c,"Шейдер использует свою цветокоррекцию. Насыщенность отключена.",Toast.LENGTH_LONG).show();}edit.apply();});
-            parent.addView(t,new LinearLayout.LayoutParams(-1,-2));space(parent,4);}
-        observe(parent,p,sync,PostProcess.KEY);
     }
     static void generation(LinearLayout l){
         Context c=l.getContext();SharedPreferences p=prefs(c);
@@ -205,6 +190,7 @@ final class Ui {
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);
+        switchSetting(l,"ReShade",PostProcess.KEY);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
     }
     // Quality: one 0–100% slider backed by the selected algorithm only. Saturation keeps its five levels.
