@@ -313,7 +313,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         float s=Math.min(width/(float)sourceWidth,height/(float)sourceHeight);int w=Math.round(sourceWidth*s),h=Math.round(sourceHeight*s);
         return new android.graphics.Rect((width-w)/2,(height-h)/2,(width-w)/2+w,(height-h)/2+h);
     }
-    // SurfaceFlinger scales the fixed 720p buffer to the actual window.
+    // SurfaceFlinger scales the fixed session-sized buffer to the actual window.
     // Fit in physical coordinates first so letterbox and touch agree on wide screens.
     static android.graphics.Rect fitPresentation(int bw,int bh,int vw,int vh,int sw,int sh,boolean stretch){
         if(stretch||vw<=0||vh<=0)return fit(bw,bh,sw,sh,stretch);

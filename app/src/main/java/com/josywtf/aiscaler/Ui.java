@@ -154,7 +154,7 @@ final class Ui {
     static void captureResolution(LinearLayout l){
         Context c=l.getContext();LinearLayout header=row(c);l.addView(header);
         header.addView(heading(c,"Разрешение захвата",14),new LinearLayout.LayoutParams(0,-2,1));horizontalSpace(header,8);
-        dropdown(l,header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720},new String[]{"360p","480p","540p","600p","720p"});
+        dropdown(l,header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720,1080},new String[]{"360p","480p","540p","600p","720p","1080p"});
         l.addView(text(c,"После перезапуска игры",12,MUTED));space(l,8);
     }
     static void filters(LinearLayout l){

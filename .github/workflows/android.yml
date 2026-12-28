@@ -100,7 +100,7 @@ jobs:
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/TaskTransfer.java tests/TaskTransferPolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.TaskTransferPolicyTest
-      - name: Test aspect-preserving 360p / 480p / 540p / 600p / 720p capture and session geometry
+      - name: Test aspect-preserving 360p / 480p / 540p / 600p / 720p / 1080p capture and session geometry
         run: |
           javac -d /tmp/fg-test app/src/main/java/com/josywtf/aiscaler/UpscaleGeometry.java app/src/main/java/com/josywtf/aiscaler/ContentCropPolicy.java tests/UpscalePolicyTest.java
           java -cp /tmp/fg-test com.josywtf.aiscaler.UpscalePolicyTest
@@ -125,7 +125,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" AIScaler-*.apk --clobber
           else
-            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Компактные одинаковые выпадающие кнопки разрешения и GPU в плоском монохромном стиле панели. Настройки, алгоритмы, LSFG и VSYNC не изменены."
+            gh release create "$TAG" AIScaler-*.apk --latest --target "$GITHUB_SHA" --title "AIScaler $VERSION / $TAG" --notes "Компактные одинаковые выпадающие кнопки разрешения и GPU. Добавлен режим захвата и вывода 1080p с сохранением пропорций. По умолчанию 720p; алгоритмы качества, LSFG и VSYNC не изменены."
           fi
           gh release view "$TAG" --json isDraft,isPrerelease,assets --jq 'select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.state == "uploaded" and .size > 0) | .name' | grep -Fx "AIScaler-$VERSION-build.${{ github.run_number }}.apk"
           apk="AIScaler-$VERSION-build.${{ github.run_number }}.apk"
