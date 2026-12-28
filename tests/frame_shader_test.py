@@ -141,6 +141,14 @@ for sat in (1.,1.2):
         actual=read(draw(bypass,27,18,{"image":texture(18,12,color)},(1/18,1/12),matrices={"uMatrix":ident,"uCrop":ident},floats={"uSat":sat,"uPost":grade}),27,18)
         expected=render(color,q=0,sat=sat,grade=grade)
         assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
+# Verify the actual runtime bypass on textured content, crop and flipped input.
+for crop in (ident,[.75,0,0,0,0,.75,0,0,0,0,1,0,.125,.125,0,1]):
+    for matrix in (ident,flip):
+        for sat in (1.,1.2):
+            for grade in (0,1,5):
+                actual=read(draw(bypass,27,18,{"image":texture(18,12,source)},(1/18,1/12),matrices={"uMatrix":matrix,"uCrop":crop},floats={"uSat":sat,"uPost":grade}),27,18)
+                expected=render(source,q=0,sat=sat,grade=grade,crop=crop,matrix=matrix)
+                assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"textured bypass equivalence"
 # Exercise the independent AMD FSR1 path, EASU then RCAS.
 easu=program((path/"FSR_EASU.frag").read_text())
 rcas=program((path/"FSR_RCAS.frag").read_text())

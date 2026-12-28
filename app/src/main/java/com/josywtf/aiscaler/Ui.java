@@ -131,38 +131,77 @@ final class Ui {
         for(int i=0;i<StatsOptions.KEYS.length;i++)switchSetting(detail,StatsOptions.LABELS[i],StatsOptions.KEYS[i]);
         observe(detail,p,()->detail.setVisibility(p.getBoolean("fpsHud",false)?View.VISIBLE:View.GONE),"fpsHud");
     }
-    // Inline dropdown: no second WindowManager window/token. Header capture uses numeric-only button.
-    private static LinearLayout dropdown(LinearLayout parent,LinearLayout header,String label,String key,int def,int[] values,String[] names,int selectorWidth,int endMargin,boolean capture,Runnable onOpen){
-        Context c=parent.getContext();SharedPreferences p=prefs(c);
-        TextView anchor=heading(c,"",capture?12:14);anchor.setGravity(capture?Gravity.CENTER:Gravity.CENTER_VERTICAL|Gravity.START);
-        anchor.setSingleLine(true);anchor.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        anchor.setPadding(dp(c,capture?6:10),0,dp(c,capture?6:8),0);
-        anchor.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),capture?bg(c,INNER,0):outlined(c,CARD,8),null));
-        if(!capture){
-            Drawable chevron=new Drawable(){
-                final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-                public void draw(android.graphics.Canvas canvas){android.graphics.Rect b=getBounds();float x=b.exactCenterX(),y=b.exactCenterY(),r=dp(c,4);paint.setColor(MUTED);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(dp(c,2));paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);canvas.drawLine(x-r,y-r/2,x,y+r/2,paint);canvas.drawLine(x,y+r/2,x+r,y-r/2,paint);}
-                public void setAlpha(int a){paint.setAlpha(a);}
-                public void setColorFilter(android.graphics.ColorFilter f){paint.setColorFilter(f);}
-                public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
-            };
-            chevron.setBounds(0,0,dp(c,16),dp(c,16));anchor.setCompoundDrawablesRelative(null,null,chevron,null);anchor.setCompoundDrawablePadding(dp(c,4));
-        }
-        anchor.setFocusable(true);header.addView(anchor,new LinearLayout.LayoutParams(selectorWidth,dp(c,40)));
-        LinearLayout menu=col(c);menu.setBackground(capture?bg(c,CARD,0):outlined(c,CARD,8));menu.setVisibility(View.GONE);
-        TextView[] items=new TextView[values.length];
-        java.util.function.IntSupplier selection=()->capture?UpscaleGeometry.normalize(p.getInt(key,def)):ImageQuality.qualityMode(p);
-        Runnable sync=()->{int chosen=selection.getAsInt();for(int i=0;i<values.length;i++){boolean on=chosen==values[i];if(on){anchor.setText(names[i]);anchor.setContentDescription(label+": "+names[i]+(capture?". После перезапуска игры":""));}if(items[i]!=null){items[i].setText(names[i]);styleButton(items[i],on);items[i].setSelected(on);}}};
-        for(int i=0;i<values.length;i++){final int index=i;TextView item=heading(c,names[i],13);items[i]=item;item.setGravity(capture?Gravity.CENTER:Gravity.CENTER_VERTICAL|Gravity.START);item.setMinHeight(dp(c,40));item.setPadding(dp(c,8),dp(c,6),dp(c,8),dp(c,6));item.setFocusable(true);item.setOnClickListener(v->{p.edit().putInt(key,values[index]).apply();sync.run();menu.setVisibility(View.GONE);});menu.addView(item,new LinearLayout.LayoutParams(-1,-2));}
-        LinearLayout.LayoutParams menuParams=new LinearLayout.LayoutParams(selectorWidth,-2);
-        menuParams.gravity=Gravity.END;menuParams.setMarginEnd(endMargin);menuParams.topMargin=dp(c,4);menuParams.bottomMargin=dp(c,4);
-        parent.addView(menu,menuParams);
-        anchor.setOnClickListener(v->{boolean open=menu.getVisibility()!=View.VISIBLE;menu.setVisibility(open?View.VISIBLE:View.GONE);if(open&&onOpen!=null)onOpen.run();});
-        observe(anchor,p,sync,key);
-        return menu;
+    // Floating menu lives in the existing overlay root, not in the scrolling page.
+    // No extra WindowManager token, no layout shift, and only one menu at a time.
+    private static final class DropdownLayer extends FrameLayout {
+        DropdownLayer(Context c){super(c);}
     }
-    static LinearLayout captureResolution(LinearLayout menuParent,LinearLayout header,int buttonWidth,Runnable onOpen){
-        return dropdown(menuParent,header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720,1080},new String[]{"360","480","540","600","720","1080"},buttonWidth,buttonWidth+dp(header.getContext(),6),true,onOpen);
+    static boolean dismissDropdown(View root){
+        if(!(root instanceof FrameLayout))return false;
+        FrameLayout host=(FrameLayout)root;
+        for(int i=host.getChildCount()-1;i>=0;i--){
+            if(host.getChildAt(i) instanceof DropdownLayer){host.removeViewAt(i);return true;}
+        }
+        return false;
+    }
+    private static void showDropdown(TextView anchor,int[] values,String[] names,int chosen,java.util.function.IntConsumer select){
+        View root=anchor.getRootView();
+        if(!(root instanceof FrameLayout)||!anchor.isAttachedToWindow())return;
+        FrameLayout host=(FrameLayout)root;
+        dismissDropdown(host);
+        Context c=anchor.getContext();
+        int[] a=new int[2],r=new int[2];anchor.getLocationOnScreen(a);host.getLocationOnScreen(r);
+        int x=a[0]-r[0],y=a[1]-r[1],rowHeight=dp(c,40),gap=dp(c,4);
+        int left=0,top=0,right=host.getWidth(),bottom=host.getHeight();
+        WindowInsets insets=host.getRootWindowInsets();
+        if(insets!=null){
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                left=safe.left;top=safe.top;right-=safe.right;bottom-=safe.bottom;
+            }else{
+                left=insets.getSystemWindowInsetLeft();top=insets.getSystemWindowInsetTop();
+                right-=insets.getSystemWindowInsetRight();bottom-=insets.getSystemWindowInsetBottom();
+            }
+        }
+        int width=Math.min(anchor.getWidth(),right-left),wanted=rowHeight*values.length;
+        int below=Math.max(0,bottom-y-anchor.getHeight()-gap),above=Math.max(0,y-top-gap);
+        boolean down=below>=wanted||below>=above;
+        int height=Math.min(wanted,down?below:above);
+        if(width<=0||height<=0)return;
+        DropdownLayer layer=new DropdownLayer(c);
+        layer.setOnClickListener(v->dismissDropdown(host));
+        ScrollView popup=new ScrollView(c);popup.setFillViewport(false);popup.setVerticalScrollBarEnabled(false);
+        popup.setBackground(bg(c,CARD,0));popup.setElevation(dp(c,8));popup.setClickable(true);
+        LinearLayout items=col(c);popup.addView(items,new ScrollView.LayoutParams(-1,-2));
+        for(int i=0;i<values.length;i++){
+            final int value=values[i];TextView item=heading(c,names[i],13);
+            item.setGravity(Gravity.CENTER);item.setSingleLine(true);item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            styleButton(item,value==chosen);item.setSelected(value==chosen);item.setFocusable(true);
+            item.setOnClickListener(v->{dismissDropdown(host);select.accept(value);});
+            items.addView(item,new LinearLayout.LayoutParams(-1,rowHeight));
+        }
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(width,height,Gravity.TOP|Gravity.LEFT);
+        pos.leftMargin=Math.max(left,Math.min(x,right-width));
+        pos.topMargin=down?y+anchor.getHeight()+gap:y-gap-height;
+        layer.addView(popup,pos);host.addView(layer,new FrameLayout.LayoutParams(-1,-1));
+        if(height<wanted){int index=0;for(int i=0;i<values.length;i++)if(values[i]==chosen)index=i;
+            final int scrollY=Math.max(0,index*rowHeight-(height-rowHeight)/2);popup.post(()->popup.scrollTo(0,scrollY));}
+    }
+    private static void dropdown(LinearLayout header,String label,String key,int def,int[] values,String[] names,int selectorWidth,boolean capture){
+        Context c=header.getContext();SharedPreferences p=prefs(c);
+        TextView anchor=heading(c,"",12);anchor.setGravity(Gravity.CENTER);
+        anchor.setSingleLine(true);anchor.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        anchor.setPadding(dp(c,6),0,dp(c,6),0);
+        anchor.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),bg(c,INNER,0),null));
+        anchor.setFocusable(true);header.addView(anchor,new LinearLayout.LayoutParams(selectorWidth,dp(c,40)));
+        java.util.function.IntSupplier selection=()->capture?UpscaleGeometry.normalize(p.getInt(key,def)):ImageQuality.qualityMode(p);
+        Runnable sync=()->{int chosen=selection.getAsInt();for(int i=0;i<values.length;i++)if(chosen==values[i]){
+            anchor.setText(names[i]);anchor.setContentDescription(label+": "+names[i]+(capture?". После перезапуска игры":""));break;}};
+        anchor.setOnClickListener(v->showDropdown(anchor,values,names,selection.getAsInt(),value->{p.edit().putInt(key,value).apply();sync.run();}));
+        observe(anchor,p,sync,key);
+    }
+    static void captureResolution(LinearLayout header,int buttonWidth){
+        dropdown(header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720,1080},new String[]{"360","480","540","600","720","1080"},buttonWidth,true);
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);
@@ -175,7 +214,7 @@ final class Ui {
         if(!saturation){
             LinearLayout header=row(c);parent.addView(header);
             header.addView(heading(c,title,16),new LinearLayout.LayoutParams(0,-2,1));horizontalSpace(header,8);
-            dropdown(parent,header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.NORMAL,new int[]{AIQuality.NORMAL,AIQuality.FSR1},new String[]{"Обычное","FSR1"},dp(c,124),0,false,null);
+            dropdown(header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.NORMAL,new int[]{AIQuality.NORMAL,AIQuality.FSR1},new String[]{"Обычное","FSR1"},dp(c,94),false);
         }
         LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
         SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:AIQuality.OFF);bar.setMax(saturation?AIQuality.MAX:AIQuality.PERCENT_MAX);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
