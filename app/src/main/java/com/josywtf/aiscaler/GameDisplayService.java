@@ -21,7 +21,7 @@ public final class GameDisplayService extends IGameDisplay.Stub {
     private Method setDisplay;
     public GameDisplayService(Context context){app=context;owner=context.getApplicationInfo().uid;}
     private void check(){if(android.os.Process.myUid()!=2000||Binder.getCallingUid()!=owner)throw new SecurityException("Unauthorized game session");}
-    @Override public synchronized String open(Surface surface,String flat,int width,int height,int density){
+    @Override public synchronized String open(Surface surface,String flat,int width,int height,int density,boolean generation){
         check();long token=Binder.clearCallingIdentity();
         try{
             String previousError=release();
@@ -46,8 +46,19 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             int flags=base;
             if(shell.checkSelfPermission("android.permission.ADD_TRUSTED_DISPLAY")==PackageManager.PERMISSION_GRANTED)flags|=(1<<10);
             target=surface;
-            try{display=dm.createVirtualDisplay("AIScaler Game",width,height,density,target,flags);}
-            catch(SecurityException e){if(flags==base)throw e;display=dm.createVirtualDisplay("AIScaler Game",width,height,density,target,base);}
+            int sourceRate=FrameTiming.sourceRefresh(Build.VERSION.SDK_INT,generation);
+            boolean rateRequested=false;
+            if(sourceRate>0){
+                try{display=createGameDisplay(dm,width,height,density,target,flags,sourceRate);}
+                catch(SecurityException e){if(flags!=base)try{display=createGameDisplay(dm,width,height,density,target,base,sourceRate);}catch(RuntimeException|LinkageError rejected){android.util.Log.w("AIScaler","30Hz virtual display rejected",rejected);}}
+                catch(RuntimeException|LinkageError e){android.util.Log.w("AIScaler","30Hz virtual display unavailable",e);}
+                rateRequested=display!=null;
+            }
+            // Preserve the established launch path on older or incompatible OEM builds.
+            if(display==null){
+                try{display=dm.createVirtualDisplay("AIScaler Game",width,height,density,target,flags);}
+                catch(SecurityException e){if(flags==base)throw e;display=dm.createVirtualDisplay("AIScaler Game",width,height,density,target,base);}
+            }
             if(display==null)throw new IllegalStateException("Virtual display unavailable");
             displayId=display.getDisplay().getDisplayId();
             if(displayId<=0)throw new IllegalStateException("Invalid virtual display");
@@ -62,9 +73,14 @@ public final class GameDisplayService extends IGameDisplay.Stub {
             captured=task;
             TaskTransfer.stop(task);
             TaskTransfer.launch(task,launcher.getComponent().flattenToString(),displayId);
-            return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+verifiedSize(width,height)+"|"+(inject!=null?"INPUT":"VIEW");
+            return "OK|"+displayId+"|"+display.getDisplay().getRefreshRate()+"Hz|"+verifiedSize(width,height)+"|source_requested_hz="+sourceRate+"|source_rate_configured="+rateRequested+"|"+(inject!=null?"INPUT":"VIEW");
         }catch(Exception e){if(surface!=null&&target!=surface)surface.release();release();return "ERROR|"+e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());}
         finally{Binder.restoreCallingIdentity(token);}
+    }
+    // API 34+ only. Keep the physical display and app-global settings untouched.
+    private static VirtualDisplay createGameDisplay(DisplayManager dm,int width,int height,int density,Surface surface,int flags,int hz){
+        return dm.createVirtualDisplay(new VirtualDisplayConfig.Builder("AIScaler Game",width,height,density)
+            .setSurface(surface).setFlags(flags).setRequestedRefreshRate(hz).build());
     }
     private static boolean validSize(int width,int height,int density){
         return Math.min(width,height)>=240&&Math.max(width,height)>=320&&Math.max(width,height)<=2560&&Math.min(width,height)<=1440&&density>=72&&density<=480;

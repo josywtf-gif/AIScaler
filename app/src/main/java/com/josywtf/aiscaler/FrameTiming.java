@@ -3,6 +3,8 @@ package com.josywtf.aiscaler;
 /** Monotonic pacing driven by the display callback, never by a sleeping GL thread. */
 final class FrameTiming {
     private static final long SECOND=1_000_000_000L;
+    // Request a low-rate producer display only when interpolation is active at session start.
+    static int sourceRefresh(int sdk,boolean generation){return sdk>=34&&generation?30:0;}
     static int target(int value){return Math.max(45,Math.min(120,value));}
     // Prefer a native 60 Hz mode, then an integer multiple for uniform cadence.
     static boolean evenRefresh(float hz,int fps){return fps>0&&hz>=fps-.5f&&Math.abs(hz-Math.round(hz/fps)*fps)<.5f;}

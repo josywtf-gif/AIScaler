@@ -169,9 +169,12 @@ final class LsfgPacing {
             " lsfg_vk_wall_max_us="+vulkanMax/1000+" lsfg_probe_max_us="+probeMax/1000+" lsfg_capacity_limited="+capacityLimited+
             " lsfg_native_blits="+nativeBlits+" lsfg_native_shader_copies="+nativeShaderCopies+
             " lsfg_source_blits="+sourceBlits+" lsfg_source_shader_copies="+sourceShaderCopies;
+        resetStats();return s;
+    }
+    void resetStats(){
         nativeBlits=nativeShaderCopies=sourceBlits=sourceShaderCopies=0;
         jobs=warmJobs=completed=phases=readyPhases=discarded=identical=cuts=scaleChanges=backoffs=inputMax=outputMax=capacityLimited=0;
-        jobMax=fenceMax=vulkanMax=probeMax=delayMax=0;lastDrop="none";return s;
+        jobMax=fenceMax=vulkanMax=probeMax=delayMax=0;lastDrop="none";
     }
     static boolean gap(long previous,long next){return previous!=Long.MIN_VALUE&&(next<=previous||next-previous>100_000_000L);}
     static boolean stale(long job,long newest,double period){return newest>job&&newest-job>Math.max(50_000_000.,period*2.5);}

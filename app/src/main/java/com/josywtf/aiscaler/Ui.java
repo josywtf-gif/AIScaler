@@ -102,9 +102,9 @@ final class Ui {
         observe(state,p,()->state.setText(LosslessFile.ready(p)?"Кэш готов":"Добавьте Lossless.dll"),LosslessFile.STATUS_KEY);
         space(l,12);
         options(l,"Точность генерации",FrameGeneration.MOTION_SCALE_KEY,FrameGeneration.DEFAULT_MOTION_SCALE,new int[]{25,50,75,100},new String[]{"25%","50%","75%","100%"});
-        l.addView(text(c,"75% — рекомендуется",12,MUTED));
+        l.addView(text(c,"50% — экономия, 75% — точность",12,MUTED));
         l.addView(text(c,"После перезапуска игры",12,MUTED));
-        l.addView(text(c,"До 60 FPS",12,MUTED));
+        l.addView(text(c,"Android 14+: игра 30 Гц → вывод 60 FPS",12,MUTED));
     }
     static void captureSettings(LinearLayout l){
         options(l,"Захват (после перезапуска игры)",CapturePolicy.KEY,CapturePolicy.DEFAULT,new int[]{0,1,2},new String[]{"Совместимый","RGBA async","Быстрый GPU"});

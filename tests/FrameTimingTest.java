@@ -2,6 +2,8 @@ package com.josywtf.aiscaler;
 public final class FrameTimingTest {
     private static void check(boolean value,String what){if(!value)throw new AssertionError(what);}
     public static void main(String[] args){
+        check(FrameTiming.sourceRefresh(33,true)==0&&FrameTiming.sourceRefresh(34,true)==30&&FrameTiming.sourceRefresh(37,true)==30,"producer refresh API gate");
+        check(FrameTiming.sourceRefresh(34,false)==0&&FrameTiming.sourceRefresh(37,false)==0,"FG off preserves native producer");
         check(FrameTiming.target(1)==45&&FrameTiming.target(121)==120&&FrameTiming.target(73)==73,"target bounds");
         check(FrameTiming.cap(120,90,60)==60&&FrameTiming.cap(45,120,0)==45&&FrameTiming.cap(0,120,50)==50,"combined cap");
         check(FrameTiming.cap(120,60,0)==60&&FrameTiming.cap(0,90,0)==90,"display cap");
