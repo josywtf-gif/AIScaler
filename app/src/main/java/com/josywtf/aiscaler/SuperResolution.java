@@ -14,6 +14,8 @@ final class SuperResolution {
     private int framebuffer,texture,width,height;
     private final int[] ids=new int[1];
     private boolean fsrFailed;private String failureMessage;
+    private final FsrReuse easuReuse=new FsrReuse();
+    void invalidateReuse(){easuReuse.invalidate();}
     SuperResolution(boolean rgba){
         quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).position(0);
         try{
@@ -35,7 +37,7 @@ final class SuperResolution {
         private int u(String name){return GLES20.glGetUniformLocation(id,name);}
         void delete(){GLES20.glDeleteProgram(id);}
     }
-    void render(int input,boolean rgba,float[] matrix,float[] crop,int sw,int sh,int level,int qualityMode,float sat,int grade,int x,int y,int w,int h,GpuDiagnostics diagnostics){
+    void render(int input,boolean rgba,float[] matrix,float[] crop,int sw,int sh,int level,int qualityMode,float sat,int grade,int x,int y,int w,int h,GpuDiagnostics diagnostics,long heldOriginal){
         if(w<=0||h<=0)return;
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,w,h);
         GLES20.glDisable(GLES20.GL_BLEND);GLES20.glDisable(GLES20.GL_SCISSOR_TEST);GLES20.glDisable(GLES20.GL_DEPTH_TEST);GLES20.glDisable(GLES20.GL_STENCIL_TEST);GLES20.glDisable(GLES20.GL_CULL_FACE);GLES20.glDisable(GLES20.GL_DITHER);GLES20.glColorMask(true,true,true,true);
@@ -54,9 +56,15 @@ final class SuperResolution {
                 if(upscale){
                     Program easu=fsrProgram(true,rgba);
                     boolean newTarget=ensureTarget(w,h);
-                    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,framebuffer);GLES20.glViewport(0,0,w,h);
-                    draw(easu,target,input,matrix,crop,px,py,w,h,strength,1f,0,diagnostics);
-                    if(newTarget){int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("FSR EASU draw: "+error);}
+                    // Only renderer-owned immutable LSFG real slots are eligible.
+                    // Never reuse a synthetic AHB or mutable direct capture texture.
+                    if(!easuReuse.matches(heldOriginal,input,w,h,px,py,strength,matrix,crop)){
+                        easuReuse.invalidate();
+                        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,framebuffer);GLES20.glViewport(0,0,w,h);
+                        draw(easu,target,input,matrix,crop,px,py,w,h,strength,1f,0,diagnostics);
+                        if(newTarget){int error=GLES20.glGetError();if(error!=GLES20.GL_NO_ERROR)throw new IllegalStateException("FSR EASU draw: "+error);}
+                        easuReuse.record(heldOriginal,input,w,h,px,py,strength,matrix,crop);
+                    }
                 }else releaseTarget();
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER,0);GLES20.glViewport(x,y,w,h);
                 draw(finalProgram,upscale?GLES20.GL_TEXTURE_2D:target,upscale?texture:input,upscale?IDENTITY:matrix,upscale?IDENTITY:crop,upscale?1f/w:px,upscale?1f/h:py,w,h,strength,sat,grade,diagnostics);
@@ -97,6 +105,7 @@ final class SuperResolution {
         width=w;height=h;return true;
     }
     private void releaseTarget(){
+        easuReuse.invalidate();
         if(framebuffer!=0){ids[0]=framebuffer;GLES20.glDeleteFramebuffers(1,ids,0);framebuffer=0;}
         if(texture!=0){ids[0]=texture;GLES20.glDeleteTextures(1,ids,0);texture=0;}
         width=height=0;

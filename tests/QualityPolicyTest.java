@@ -33,6 +33,22 @@ public final class QualityPolicyTest {
         require(PostProcess.normalize(PostProcess.RESHADE)==PostProcess.RESHADE&&PostProcess.normalize(1)==0&&PostProcess.normalize(5)==0&&PostProcess.normalize(0)==0,"ReShade only; old presets reset");
         require(!AIQuality.OUTPUT_BYPASS.contains("c=detail(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"neutral and grade");
         require(Fsr1Quality.EASU.contains("tap(sum,weight")&&Fsr1Quality.OUTPUT.contains("vec3 rcas(")&&!Fsr1Quality.OUTPUT.contains("c=detail"),"separate shaders");
-        System.out.println("QualityPolicyTest passed: independent percent settings, normal and FSR1");
+        FsrReuse reuse=new FsrReuse();
+        float[] matrix=new float[16],crop=new float[16];matrix[0]=crop[0]=1f;
+        require(!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"cold cache");
+        reuse.record(1,7,1920,1080,.01f,.02f,.75f,matrix,crop);
+        require(reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"same held original");
+        require(!reuse.matches(2,7,1920,1080,.01f,.02f,.75f,matrix,crop),"recycled texture");
+        require(!reuse.matches(1,8,1920,1080,.01f,.02f,.75f,matrix,crop),"different texture");
+        require(!reuse.matches(1,7,1280,720,.01f,.02f,.75f,matrix,crop),"output resize");
+        require(!reuse.matches(1,7,1920,1080,.02f,.02f,.75f,matrix,crop),"source resize");
+        require(!reuse.matches(1,7,1920,1080,.01f,.02f,.5f,matrix,crop),"quality changed");
+        matrix[0]=.5f;require(!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"mutable transform");matrix[0]=1f;
+        crop[0]=.5f;require(!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"stretch changed");crop[0]=1f;
+        reuse.record(-1,7,1920,1080,.01f,.02f,.75f,matrix,crop);
+        require(!reuse.matches(-1,7,1920,1080,.01f,.02f,.75f,matrix,crop)&&!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"synthetic/direct invalidates");
+        reuse.record(1,7,1920,1080,.01f,.02f,.75f,matrix,crop);reuse.invalidate();
+        require(!reuse.matches(1,7,1920,1080,.01f,.02f,.75f,matrix,crop),"session reset");
+        System.out.println("QualityPolicyTest passed: independent percent settings, normal and FSR1 reuse");
     }
 }

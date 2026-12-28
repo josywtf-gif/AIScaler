@@ -54,6 +54,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final java.util.concurrent.atomic.AtomicInteger callbacks=new java.util.concurrent.atomic.AtomicInteger(),coalesced=new java.util.concurrent.atomic.AtomicInteger();
     private int captureEmpty,captureSlow,drawSlow;private long captureArrival,maxCaptureToRender,maxPulseDelay;
     private final float[] matrix=new float[16],cropTransform=new float[16];
+    private android.graphics.Rect cachedFit;private long fitWindow;private int fitOutW,fitOutH,fitSourceW,fitSourceH;private boolean fitStretch;
     private boolean lastStretch;
     static android.graphics.RectF sourceCrop(int width,int height){float inset=UpscaleGeometry.stretchInset(width,height);return new android.graphics.RectF(inset,0,1f-inset,1);}
     private volatile SurfaceTexture texture;private Surface surface;
@@ -93,7 +94,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         pulseTime=frameTime;return true;
     }
     void pauseGeneration(){event("pause");stopLsfg();if(rgbaCapture!=null)rgbaCapture.retireSyncImport(true);generationPaused=true;displayClock.reset();}
-    private void stopLsfg(){if(lsfg!=null){lsfg.release();lsfg=null;}lsfgPacing.resetCredit();}
+    private void stopLsfg(){if(lsfg!=null){lsfg.release();lsfg=null;if(presentation!=null)presentation.invalidateReuse();}lsfgPacing.resetCredit();}
     private boolean generationFault;
     private String lsfgBypass="off";
     private void scheduleLsfgWork(LsfgInterpolator owner){
@@ -165,10 +166,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             // Stretch the central 16:9 region horizontally, only in final presentation.
             // Do not infer bars from dark pixels or change capture/LSFG geometry.
             lastStretch=stretch;
-            android.opengl.Matrix.setIdentityM(cropTransform,0);
-            if(stretch){float inset=UpscaleGeometry.stretchInset(sourceWidth,sourceHeight);cropTransform[0]=1f-2f*inset;cropTransform[12]=inset;}
-            long dimensions=windowSize;
-            android.graphics.Rect r=fitPresentation(outW,outH,(int)(dimensions>>>32),(int)dimensions,sourceWidth,sourceHeight,stretch);
+            android.graphics.Rect r=presentationFit(stretch);
             if(r.left!=0||r.top!=0||r.right!=outW||r.bottom!=outH)clearOutput();
             int qualityLevel=generationPaused?0:config.quality;
             int directTexture=inputTexture(),selected=directTexture,kind=-1;
@@ -214,7 +212,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 integrity.capture(directTexture,matrix,0,lastTimestamp,rgbaCapture);
                 if(!synth&&presentedId==sourceId)integrity.selected(selected,selectedMatrix,false,lastTimestamp,lastTimestamp,0,submissionId);
             }
-            present(selected,rgbaInput,selectedMatrix,qualityLevel,config.qualityMode,grade,saturation,r);
+            present(selected,rgbaInput,selectedMatrix,qualityLevel,config.qualityMode,grade,saturation,r,kind==0||kind==1?presentedId:-1);
             // Submit the next pair immediately after the final output read,
             // ahead of log/evidence GPU work; no change to AHB fence ownership.
             if(useLsfg&&lsfg!=null){
@@ -250,8 +248,18 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
 
     private void clearOutput(){GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);}
-    private void present(int texture,boolean rgba,float[] transform,int level,int qualityMode,int grade,int saturation,android.graphics.Rect r){
-        presentation.render(texture,rgba,transform,cropTransform,sourceWidth,sourceHeight,level,qualityMode,saturation/100f,grade,r.left,outH-r.bottom,r.width(),r.height(),gpuDiagnostics);
+    private android.graphics.Rect presentationFit(boolean stretch){
+        long dimensions=windowSize;
+        if(cachedFit==null||fitWindow!=dimensions||fitOutW!=outW||fitOutH!=outH||fitSourceW!=sourceWidth||fitSourceH!=sourceHeight||fitStretch!=stretch){
+            android.opengl.Matrix.setIdentityM(cropTransform,0);
+            if(stretch){float inset=UpscaleGeometry.stretchInset(sourceWidth,sourceHeight);cropTransform[0]=1f-2f*inset;cropTransform[12]=inset;}
+            cachedFit=fitPresentation(outW,outH,(int)(dimensions>>>32),(int)dimensions,sourceWidth,sourceHeight,stretch);
+            fitWindow=dimensions;fitOutW=outW;fitOutH=outH;fitSourceW=sourceWidth;fitSourceH=sourceHeight;fitStretch=stretch;
+        }
+        return cachedFit;
+    }
+    private void present(int texture,boolean rgba,float[] transform,int level,int qualityMode,int grade,int saturation,android.graphics.Rect r,long heldOriginal){
+        presentation.render(texture,rgba,transform,cropTransform,sourceWidth,sourceHeight,level,qualityMode,saturation/100f,grade,r.left,outH-r.bottom,r.width(),r.height(),gpuDiagnostics,heldOriginal);
         String failure=presentation.takeFailure();if(failure!=null)event("fsr1_error="+failure);
         if(tracing)integrity.output(r.left,outH-r.bottom,r.width(),r.height(),submissionId);
     }
@@ -291,7 +299,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         maxGap=maxCapture=maxDraw=maxOutputGap=maxPulseDelay=maxCaptureToRender=gpuFenceMax=drawFenceMax=0;
         drawFenceSamples=drawFenceDropped=drawFenceObservedCount=0;since=now;
     }
-    private void resetTiming(){stopLsfg();lsfgPacing.resetWorkload();lsfgPacing.resetRate();displayClock.reset();diagnosticFrame=0;captureArrival=lastOutput=sourceId=usedPulse=0;lastTimestamp=Long.MIN_VALUE;lastOriginal=-1;period=33_333_333.;lastTarget=0;resetReport(SystemClock.elapsedRealtime());}
+    private void resetTiming(){cachedFit=null;if(presentation!=null)presentation.invalidateReuse();stopLsfg();lsfgPacing.resetWorkload();lsfgPacing.resetRate();displayClock.reset();diagnosticFrame=0;captureArrival=lastOutput=sourceId=usedPulse=0;lastTimestamp=Long.MIN_VALUE;lastOriginal=-1;period=33_333_333.;lastTarget=0;resetReport(SystemClock.elapsedRealtime());}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     Surface prepareResize(int w,int h){
         evidence.release();integrity.release();event("resize "+w+"x"+h);resizing=true;resizeWaitUntil=0;boolean changed=w!=sourceWidth||h!=sourceHeight;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);
