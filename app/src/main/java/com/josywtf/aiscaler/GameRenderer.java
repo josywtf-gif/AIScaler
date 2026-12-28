@@ -298,7 +298,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         maxGap=maxCapture=maxDraw=maxOutputGap=maxPulseDelay=maxCaptureToRender=gpuFenceMax=drawFenceMax=0;
         drawFenceSamples=drawFenceDropped=drawFenceObservedCount=0;since=now;
     }
-    private void resetTiming(){cachedFit=null;if(presentation!=null)presentation.invalidateReuse();stopLsfg();lsfgPacing.resetWorkload();lsfgPacing.resetRate();displayClock.reset();diagnosticFrame=0;captureArrival=lastOutput=sourceId=usedPulse=0;lastTimestamp=Long.MIN_VALUE;lastOriginal=-1;period=33_333_333.;lastTarget=0;resetReport(SystemClock.elapsedRealtime());}
+    private void resetTiming(){cachedFit=null;stopLsfg();lsfgPacing.resetWorkload();lsfgPacing.resetRate();displayClock.reset();diagnosticFrame=0;captureArrival=lastOutput=sourceId=usedPulse=0;lastTimestamp=Long.MIN_VALUE;lastOriginal=-1;period=33_333_333.;lastTarget=0;resetReport(SystemClock.elapsedRealtime());}
     // GL-thread only. Keep the same SurfaceTexture and EGL context on normal rotation.
     Surface prepareResize(int w,int h){
         evidence.release();integrity.release();event("resize "+w+"x"+h);resizing=true;resizeWaitUntil=0;boolean changed=w!=sourceWidth||h!=sourceHeight;sourceWidth=w;sourceHeight=h;first=false;pending.set(false);
