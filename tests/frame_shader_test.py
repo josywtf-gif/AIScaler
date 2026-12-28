@@ -141,34 +141,37 @@ for sat in (1.,1.2):
         actual=read(draw(bypass,27,18,{"image":texture(18,12,color)},(1/18,1/12),matrices={"uMatrix":ident,"uCrop":ident},floats={"uSat":sat,"uPost":grade}),27,18)
         expected=render(color,q=0,sat=sat,grade=grade)
         assert max(abs(a-b) for a,b in zip(actual,expected))<=1,"specialized quality bypass equivalence"
-# Exercise the independent portable quality shader through the same GLES path.
-adreno_output=output
-output=program((path/"UNIVERSAL.frag").read_text())
+# Exercise the independent AMD FSR1 path, EASU then RCAS.
+easu=program((path/"FSR_EASU.frag").read_text())
+rcas=program((path/"FSR_RCAS.frag").read_text())
+def fsr(pixels,sw=18,sh=12,dw=27,dh=18,strength=1.,sat=1.,grade=0,crop=ident,matrix=ident):
+    original=texture(sw,sh,pixels)
+    args={"uMatrix":matrix,"uCrop":crop}
+    if strength>0 and dw>=sw*crop[0] and dh>=sh*crop[5] and (dw>sw*crop[0] or dh>sh*crop[5]):
+        original=draw(easu,dw,dh,{"image":original},(1/sw,1/sh),matrices=args,floats={"uQuality":strength})
+        sw,sh=dw,dh
+        args={"uMatrix":ident,"uCrop":ident}
+        crop=ident
+    return read(draw(rcas,dw,dh,{"image":original},(1/sw,1/sh),extra={"uOutputStep":(crop[0]/dw,crop[5]/dh)},matrices=args,floats={"uQuality":strength,"uSat":sat,"uPost":grade}),dw,dh)
 for rgb in [(0,0,0,255),(255,255,255,255),(40,120,200,255),(255,0,128,255)]:
-    for level in range(6):
-        assert max(abs(a-b) for a,b in zip(render(bytes(rgb)*18*12,strength=level/5),bytes(rgb)*27*18))<=1,"portable flat field"
-for diagonal in (False,True):
-    edge=bytes(v for y in range(12) for x in range(18) for v in ((32,32,32,255) if x<(y+3 if diagonal else 9) else (224,224,224,255)))
-    for dw,dh in ((27,18),(36,24),(40,18)):
-        for level in (1,5):
-            result=render(edge,dw=dw,dh=dh,strength=level/5)
-            assert min(result[0::4])>=31 and max(result[0::4])<=225,"portable local deringing"
-            assert any(48<v<208 for v in result[0::4]),"portable smooth subpixel edge"
+    for s in (0.,.01,.5,1.):
+        assert max(abs(a-b) for a,b in zip(fsr(bytes(rgb)*18*12,strength=s),bytes(rgb)*27*18))<=1,"FSR flat field"
+assert fsr(source,dw=18,dh=12,strength=0)==source,"FSR zero bypass"
 for dw,dh in ((72,48),(108,72)):
-    neutral=render(texels,72,48,dw,dh,strength=0)
-    levels=[render(texels,72,48,dw,dh,strength=i/5) for i in range(1,6)]
-    distances=[sum(abs(a-b) for a,b in zip(neutral,level)) for level in levels]
-    assert all(a<b for a,b in zip(distances,distances[1:])),"portable five distinct levels"
-    assert levels[-1]!=neutral,"portable quality active"
-    output=adreno_output
-    assert neutral==render(texels,72,48,dw,dh,q=0),"portable disabled equivalence"
-    assert levels[-1]!=render(texels,72,48,dw,dh,q=5),"different quality algorithms"
-    output=program((path/"UNIVERSAL.frag").read_text())
-for level in (0,1,5):
-    assert max(abs(a-b) for a,b in zip(render(source,strength=level/5,matrix=flip),render(flipped,strength=level/5)))<=1,"portable orientation"
-    assert render(color,sat=1.2,strength=level/5)!=render(color,strength=level/5),"portable saturation independent"
-output=adreno_output
-print("Single-pass Adreno and portable detail, color, crop and orientation regressions passed")
+    neutral=fsr(texels,72,48,dw,dh,strength=0)
+    levels=[fsr(texels,72,48,dw,dh,strength=i/5) for i in range(1,6)]
+    assert len(set(levels))==5 and levels[-1]!=neutral,"FSR strength isolation"
+    assert max(abs(a-b) for a,b in zip(neutral,render(texels,72,48,dw,dh,q=0)))<=1,"FSR neutral equals normal off"
+    assert levels[-1]!=render(texels,72,48,dw,dh,q=5),"FSR differs from normal"
+for iw,ih,ox,oy in ((12,8,2,4),(12,10,2,0)):
+    pixels=bytes(v for y in range(12) for x in range(18) for v in ((40,120,200,255) if ox<=x<ox+iw and oy<=y<oy+ih else (0,0,0,255)))
+    crop=[iw/18,0,0,0,0,ih/12,0,0,0,0,1,0,ox/18,oy/12,0,1]
+    for s in (.25,1.):
+        assert max(abs(a-b) for a,b in zip(fsr(pixels,strength=s,crop=crop),bytes((40,120,200,255))*27*18))<=1,"FSR cropped edges"
+for s in (0.,.25,1.):
+    assert max(abs(a-b) for a,b in zip(fsr(source,strength=s,matrix=flip),fsr(flipped,strength=s)))<=2,"FSR orientation"
+    assert fsr(color,sat=1.2,strength=s)!=fsr(color,strength=s),"FSR independent saturation"
+print("Normal and FSR1 quality, color, crop and orientation regressions passed")
 
 version=g("GetString",C.c_char_p,U)(0x1F02)
 # Verify packed brightness is lossless at the original 512x256 grid.

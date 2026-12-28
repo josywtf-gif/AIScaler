@@ -250,6 +250,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private void clearOutput(){GLES20.glViewport(0,0,outW,outH);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);}
     private void present(int texture,boolean rgba,float[] transform,int level,int qualityMode,int grade,int saturation,android.graphics.Rect r){
         presentation.render(texture,rgba,transform,cropTransform,sourceWidth,sourceHeight,level,qualityMode,saturation/100f,grade,r.left,outH-r.bottom,r.width(),r.height(),gpuDiagnostics);
+        String failure=presentation.takeFailure();if(failure!=null)event("fsr1_error="+failure);
         if(tracing)integrity.output(r.left,outH-r.bottom,r.width(),r.height(),submissionId);
     }
     private boolean acceptSource(long ts,long now){
@@ -277,7 +278,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             String lsfgStats=lsfgPacing.takeStats();
             String gpuStats=log!=null?gpuDiagnostics.takeStats():"";
             if(log==null)gpuDiagnostics.resetWindow();
-            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" window="+(resumeWindow?"resume":"play")+" mode="+frameSettings.mode+" cap="+lastTarget+" fg_synthesis="+(lsfg==null||!"none".equals(lsfgBypass)?"off":"lsfg_vk")+" useful_fps="+useful+" fps_basis="+(actual?"egl_present":"submission")+" lsfg_bypass="+lsfgBypass+" lsfg_state="+(lsfg==null?"off":lsfg.state())+lsfgStats+" repeat_slots="+repeatCount+" capture_path="+CapturePolicy.label(capturePath)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" quality="+frameSettings.quality+" quality_mode="+(frameSettings.qualityMode==AIQuality.UNIVERSAL?"universal":"adreno")+" sat="+frameSettings.saturation+" stretch="+lastStretch+" original_slots="+originalSlots+" gaps="+gaps+" source_period_us="+(long)(period/1000)+" capture_cpu_max_us="+maxCapture/1000+" draw_cpu_max_us="+maxDraw/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" staging_busy="+gpuBusy+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" capture_to_render_max_us="+maxCaptureToRender/1000+" capture_callbacks="+callbacks.getAndSet(0)+" coalesced_callbacks="+coalesced.getAndSet(0)+gpuStats+(tracing?evidence.stats()+integrity.stats()+" draw_fence_observed_p95_us="+observedPercentile(.95)+" draw_fence_n="+drawFenceSamples:" integrity=disabled_live")+(rgbaCapture==null?"":rgbaCapture.takeStats()));
+            SessionLog v=log;if(v!=null)v.sample("in="+in+" out="+out+" fg="+fg+" window="+(resumeWindow?"resume":"play")+" mode="+frameSettings.mode+" cap="+lastTarget+" fg_synthesis="+(lsfg==null||!"none".equals(lsfgBypass)?"off":"lsfg_vk")+" useful_fps="+useful+" fps_basis="+(actual?"egl_present":"submission")+" lsfg_bypass="+lsfgBypass+" lsfg_state="+(lsfg==null?"off":lsfg.state())+lsfgStats+" repeat_slots="+repeatCount+" capture_path="+CapturePolicy.label(capturePath)+" src="+sourceWidth+"x"+sourceHeight+" dst="+outW+"x"+outH+" quality="+frameSettings.quality+" quality_mode="+(frameSettings.qualityMode==AIQuality.FSR1?"fsr1":"normal")+" sat="+frameSettings.saturation+" stretch="+lastStretch+" original_slots="+originalSlots+" gaps="+gaps+" source_period_us="+(long)(period/1000)+" capture_cpu_max_us="+maxCapture/1000+" draw_cpu_max_us="+maxDraw/1000+" pulse_delay_max_us="+maxPulseDelay/1000+" staging_busy="+gpuBusy+" output_gap_max_us="+maxOutputGap/1000+" gap_max_us="+maxGap/1000+" capture_to_render_max_us="+maxCaptureToRender/1000+" capture_callbacks="+callbacks.getAndSet(0)+" coalesced_callbacks="+coalesced.getAndSet(0)+gpuStats+(tracing?evidence.stats()+integrity.stats()+" draw_fence_observed_p95_us="+observedPercentile(.95)+" draw_fence_n="+drawFenceSamples:" integrity=disabled_live")+(rgbaCapture==null?"":rgbaCapture.takeStats()));
             resetReport(now);
             resumeWindow=false;
         }
@@ -313,7 +314,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         float s=Math.min(width/(float)sourceWidth,height/(float)sourceHeight);int w=Math.round(sourceWidth*s),h=Math.round(sourceHeight*s);
         return new android.graphics.Rect((width-w)/2,(height-h)/2,(width-w)/2+w,(height-h)/2+h);
     }
-    // SurfaceFlinger scales the fixed 720p buffer to the actual window.
+    // SurfaceFlinger scales the fixed session-sized buffer to the actual window.
     // Fit in physical coordinates first so letterbox and touch agree on wide screens.
     static android.graphics.Rect fitPresentation(int bw,int bh,int vw,int vh,int sw,int sh,boolean stretch){
         if(stretch||vw<=0||vh<=0)return fit(bw,bh,sw,sh,stretch);

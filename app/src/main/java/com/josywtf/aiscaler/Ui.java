@@ -131,64 +131,77 @@ final class Ui {
         for(int i=0;i<StatsOptions.KEYS.length;i++)switchSetting(detail,StatsOptions.LABELS[i],StatsOptions.KEYS[i]);
         observe(detail,p,()->detail.setVisibility(p.getBoolean("fpsHud",false)?View.VISIBLE:View.GONE),"fpsHud");
     }
-    // Inline dropdown avoids a second WindowManager window/token in the game overlay.
-    private static void dropdown(LinearLayout parent,LinearLayout header,String label,String key,int def,int[] values,String[] names){
+    // Inline dropdown: no second WindowManager window/token. Header capture uses numeric-only button.
+    private static LinearLayout dropdown(LinearLayout parent,LinearLayout header,String label,String key,int def,int[] values,String[] names,int selectorWidth,int endMargin,boolean capture,Runnable onOpen){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
-        TextView anchor=heading(c,"",12);anchor.setGravity(Gravity.CENTER);anchor.setMinHeight(dp(c,36));
+        TextView anchor=heading(c,"",capture?12:14);anchor.setGravity(capture?Gravity.CENTER:Gravity.CENTER_VERTICAL|Gravity.START);
         anchor.setSingleLine(true);anchor.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        anchor.setPadding(dp(c,7),0,dp(c,7),0);anchor.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff),outlined(c,INNER,4),null));
-        anchor.setFocusable(true);header.addView(anchor,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout menu=col(c);menu.setBackground(outlined(c,CARD,4));menu.setVisibility(View.GONE);
+        anchor.setPadding(dp(c,capture?6:10),0,dp(c,capture?6:8),0);
+        anchor.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),capture?bg(c,INNER,0):outlined(c,CARD,8),null));
+        if(!capture){
+            Drawable chevron=new Drawable(){
+                final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                public void draw(android.graphics.Canvas canvas){android.graphics.Rect b=getBounds();float x=b.exactCenterX(),y=b.exactCenterY(),r=dp(c,4);paint.setColor(MUTED);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(dp(c,2));paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);canvas.drawLine(x-r,y-r/2,x,y+r/2,paint);canvas.drawLine(x,y+r/2,x+r,y-r/2,paint);}
+                public void setAlpha(int a){paint.setAlpha(a);}
+                public void setColorFilter(android.graphics.ColorFilter f){paint.setColorFilter(f);}
+                public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+            };
+            chevron.setBounds(0,0,dp(c,16),dp(c,16));anchor.setCompoundDrawablesRelative(null,null,chevron,null);anchor.setCompoundDrawablePadding(dp(c,4));
+        }
+        anchor.setFocusable(true);header.addView(anchor,new LinearLayout.LayoutParams(selectorWidth,dp(c,40)));
+        LinearLayout menu=col(c);menu.setBackground(capture?bg(c,CARD,0):outlined(c,CARD,8));menu.setVisibility(View.GONE);
         TextView[] items=new TextView[values.length];
-        java.util.function.IntSupplier selection=()->UpscaleGeometry.CAPTURE_KEY.equals(key)?UpscaleGeometry.normalize(p.getInt(key,def)):AIQuality.mode(p.getInt(key,def));
-        Runnable sync=()->{int chosen=selection.getAsInt();for(int i=0;i<values.length;i++){boolean on=chosen==values[i];if(on){anchor.setText(names[i]+"  ▾");anchor.setContentDescription(label+": "+names[i]);}if(items[i]!=null){items[i].setText((on?"●  ":"    ")+names[i]);styleButton(items[i],on);items[i].setSelected(on);}}};
-        for(int i=0;i<values.length;i++){final int index=i;TextView item=heading(c,names[i],13);items[i]=item;item.setGravity(Gravity.CENTER_VERTICAL);item.setMinHeight(dp(c,38));item.setPadding(dp(c,12),dp(c,6),dp(c,12),dp(c,6));item.setFocusable(true);item.setOnClickListener(v->{p.edit().putInt(key,values[index]).apply();sync.run();menu.setVisibility(View.GONE);});menu.addView(item,new LinearLayout.LayoutParams(-1,-2));}
-        parent.addView(menu,new LinearLayout.LayoutParams(-1,-2));
-        anchor.setOnClickListener(v->menu.setVisibility(menu.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        java.util.function.IntSupplier selection=()->capture?UpscaleGeometry.normalize(p.getInt(key,def)):ImageQuality.qualityMode(p);
+        Runnable sync=()->{int chosen=selection.getAsInt();for(int i=0;i<values.length;i++){boolean on=chosen==values[i];if(on){anchor.setText(names[i]);anchor.setContentDescription(label+": "+names[i]+(capture?". После перезапуска игры":""));}if(items[i]!=null){items[i].setText(names[i]);styleButton(items[i],on);items[i].setSelected(on);}}};
+        for(int i=0;i<values.length;i++){final int index=i;TextView item=heading(c,names[i],13);items[i]=item;item.setGravity(capture?Gravity.CENTER:Gravity.CENTER_VERTICAL|Gravity.START);item.setMinHeight(dp(c,40));item.setPadding(dp(c,8),dp(c,6),dp(c,8),dp(c,6));item.setFocusable(true);item.setOnClickListener(v->{p.edit().putInt(key,values[index]).apply();sync.run();menu.setVisibility(View.GONE);});menu.addView(item,new LinearLayout.LayoutParams(-1,-2));}
+        LinearLayout.LayoutParams menuParams=new LinearLayout.LayoutParams(selectorWidth,-2);
+        menuParams.gravity=Gravity.END;menuParams.setMarginEnd(endMargin);menuParams.topMargin=dp(c,4);menuParams.bottomMargin=dp(c,4);
+        parent.addView(menu,menuParams);
+        anchor.setOnClickListener(v->{boolean open=menu.getVisibility()!=View.VISIBLE;menu.setVisibility(open?View.VISIBLE:View.GONE);if(open&&onOpen!=null)onOpen.run();});
         observe(anchor,p,sync,key);
+        return menu;
     }
-    static void captureResolution(LinearLayout l){
-        Context c=l.getContext();LinearLayout header=row(c);l.addView(header);
-        header.addView(heading(c,"Разрешение захвата",14));horizontalSpace(header,8);
-        dropdown(l,header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720},new String[]{"360p","480p","540p","600p","720p"});
-        l.addView(text(c,"После перезапуска игры",12,MUTED));space(l,8);
+    static LinearLayout captureResolution(LinearLayout menuParent,LinearLayout header,int buttonWidth,Runnable onOpen){
+        return dropdown(menuParent,header,"Разрешение захвата",UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION,new int[]{360,480,540,600,720,1080},new String[]{"360","480","540","600","720","1080"},buttonWidth,buttonWidth+dp(header.getContext(),6),true,onOpen);
     }
     static void filters(LinearLayout l){
         steppedFilter(l,"Качество",null,"qualityLevel",false);
         steppedFilter(l,"Насыщенность",ImageQuality.SATURATION_ENABLED,"sat",true);
     }
-    // Quality has one always-visible 0–5 slider; zero disables only detail enhancement. Saturation keeps its switch.
+    // Quality: one 0–100% slider backed by the selected algorithm only. Saturation keeps its five levels.
     private static void steppedFilter(LinearLayout parent,String title,String enabled,String key,boolean saturation){
         Context c=parent.getContext();SharedPreferences p=prefs(c);
         final Switch toggle=saturation?switchSetting(parent,title,enabled):null;
         if(!saturation){
             LinearLayout header=row(c);parent.addView(header);
-            header.addView(heading(c,title,16));horizontalSpace(header,6);
-            dropdown(parent,header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.ADRENO,new int[]{AIQuality.ADRENO,AIQuality.UNIVERSAL},new String[]{"Adreno","Mali и другие"});
+            header.addView(heading(c,title,16),new LinearLayout.LayoutParams(0,-2,1));horizontalSpace(header,8);
+            dropdown(parent,header,"Алгоритм качества",ImageQuality.QUALITY_MODE,AIQuality.NORMAL,new int[]{AIQuality.NORMAL,AIQuality.FSR1},new String[]{"Обычное","FSR1"},dp(c,124),0,false,null);
         }
         LinearLayout detail=saturation?expandable(parent):parent,row=row(c);
-        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:AIQuality.OFF);bar.setMax(AIQuality.MAX);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        SeekBar bar=new SeekBar(c);bar.setMin(saturation?1:AIQuality.OFF);bar.setMax(saturation?AIQuality.MAX:AIQuality.PERCENT_MAX);bar.setKeyProgressIncrement(1);styleSlider(c,bar);
+        if(!saturation){GradientDrawable thumb=bg(c,0xff080808,12);thumb.setShape(GradientDrawable.OVAL);thumb.setSize(dp(c,22),dp(c,22));thumb.setStroke(dp(c,1),LINE);bar.setThumb(thumb);bar.setThumbOffset(dp(c,11));}
         bar.setPadding(dp(c,12),0,dp(c,12),0);bar.setContentDescription(title);
         TextView value=heading(c,"",14);value.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         row.addView(bar,new LinearLayout.LayoutParams(0,-1,1));
-        row.addView(value,new LinearLayout.LayoutParams(dp(c,28),-1));
+        row.addView(value,new LinearLayout.LayoutParams(dp(c,saturation?28:48),-1));
         detail.addView(row,new LinearLayout.LayoutParams(-1,dp(c,40)));
         Runnable sync=()->{int level=saturation?ImageQuality.saturationLevel(p):ImageQuality.qualityLevel(p);
-            if(bar.getProgress()!=level)bar.setProgress(level);value.setText(Integer.toString(level));
+            if(bar.getProgress()!=level)bar.setProgress(level);value.setText(level+(saturation?"":"%"));
             if(saturation){boolean on=ImageQuality.saturationEnabled(p);toggle.setChecked(on);bar.setEnabled(on);reveal(detail,on);}
             else bar.setEnabled(true);
         };
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            private int dragMode=-1;
             public void onProgressChanged(SeekBar b,int v,boolean user){
-                value.setText(Integer.toString(v));
+                value.setText(v+(saturation?"":"%"));
                 if(!user)return;
                 if(saturation){if(ImageQuality.saturationEnabled(p))p.edit().putInt(key,AIQuality.saturationPercent(v)).apply();}
-                else p.edit().putInt(key,v).remove(ImageQuality.QUALITY_ENABLED).apply();
+                else{int selected=ImageQuality.qualityMode(p);if(dragMode<0||dragMode==selected)ImageQuality.setQuality(p,selected,v);else sync.run();}
             }
-            public void onStartTrackingTouch(SeekBar b){}
-            public void onStopTrackingTouch(SeekBar b){}
+            public void onStartTrackingTouch(SeekBar b){if(!saturation)dragMode=ImageQuality.qualityMode(p);}
+            public void onStopTrackingTouch(SeekBar b){dragMode=-1;}
         });
-        if(saturation)observe(detail,p,sync,enabled,key,PostProcess.KEY);else observe(row,p,sync,key,ImageQuality.QUALITY_ENABLED);
+        if(saturation)observe(detail,p,sync,enabled,key,PostProcess.KEY);else observe(row,p,sync,key,ImageQuality.QUALITY_ENABLED,ImageQuality.QUALITY_MODE,AIQuality.NORMAL_KEY,AIQuality.FSR1_KEY);
     }
     private static LinearLayout expandable(LinearLayout parent){
         LinearLayout detail=col(parent.getContext());detail.setClipChildren(true);detail.setClipToPadding(true);
@@ -225,5 +238,5 @@ final class Ui {
             public void onViewDetachedFromWindow(View v){t.removeCallbacks(tick);}
         });refresh.run();
     }
-    static void reset(Context c){SharedPreferences.Editor editor=prefs(c).edit();for(String key:StatsOptions.KEYS)editor.remove(key);editor.remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove(FrameGeneration.TARGET_KEY).remove(FrameGeneration.MOTION_SCALE_KEY).remove(FrameGeneration.LIMIT_ENABLED_KEY).remove(FrameGeneration.LIMIT_KEY).remove(ImageQuality.QUALITY_ENABLED).remove(ImageQuality.QUALITY_MODE).putBoolean("fpsHud",false).putInt("qualityLevel",AIQuality.OFF).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
+    static void reset(Context c){SharedPreferences.Editor editor=prefs(c).edit();for(String key:StatsOptions.KEYS)editor.remove(key);editor.remove(UpscaleGeometry.CAPTURE_KEY).remove("scaleMode").remove(CapturePolicy.KEY).remove(CapturePolicy.SYNTH_KEY).putBoolean("stretch",true).putInt("frameMode",0).putInt(PostProcess.KEY,0).remove("frameMultiplier").remove(FrameGeneration.TARGET_KEY).remove(FrameGeneration.MOTION_SCALE_KEY).remove(FrameGeneration.LIMIT_ENABLED_KEY).remove(FrameGeneration.LIMIT_KEY).remove(ImageQuality.QUALITY_ENABLED).remove(ImageQuality.QUALITY_MODE).remove(AIQuality.NORMAL_KEY).remove(AIQuality.FSR1_KEY).putBoolean("fpsHud",false).putInt("qualityLevel",AIQuality.OFF).remove("quality").putInt("sat",100).putBoolean(ImageQuality.SATURATION_ENABLED,false).remove("sharp").remove("contrast").apply();}
 }

@@ -11,11 +11,32 @@ final class AIQuality {
     }
     static int saturationLevel(int percent){return Math.max(1,Math.min(5,Math.round((percent-100)/5f)));}
     static int saturationPercent(int level){return 100+5*Math.max(1,Math.min(5,level));}
-    static float strength(int level){return switch(Math.max(0,Math.min(MAX,level))){case 1->.20f;case 2->.40f;case 3->.78f;case 4->1.10f;case 5->1.50f;default->0f;};}
-
-    static final int ADRENO=0, UNIVERSAL=1;
-    static int mode(int value){return value==UNIVERSAL?UNIVERSAL:ADRENO;}
-    static float universalStrength(int level){return Math.max(0,Math.min(MAX,level))/5f;}
+    static final int PERCENT_MAX=100, NORMAL=0, FSR1=2;
+    static final String MODE_KEY="qualityMode", NORMAL_KEY="qualityNormalPercent", FSR1_KEY="qualityFsr1Percent";
+    static int percent(int value){return Math.max(0,Math.min(PERCENT_MAX,value));}
+    static int mode(int value){return value==FSR1?FSR1:NORMAL;} // old Mali=1 must not become FSR1
+    static String percentKey(int mode){return mode(mode)==FSR1?FSR1_KEY:NORMAL_KEY;}
+    private static int integer(java.util.Map<String,?> p,String key,int fallback){Object v=p.get(key);return v instanceof Integer?(Integer)v:fallback;}
+    static int selectedMode(java.util.Map<String,?> p){return mode(integer(p,MODE_KEY,NORMAL));}
+    static int selectedPercent(java.util.Map<String,?> p,int mode){
+        Object stored=p.get(percentKey(mode));
+        if(stored instanceof Integer)return percent((Integer)stored);
+        if(mode(mode)==FSR1)return 0;
+        Object legacy=p.get("qualityEnabled");
+        Boolean enabled=legacy instanceof Boolean?(Boolean)legacy:null;
+        return 20*selectedLevel(integer(p,"qualityLevel",Boolean.TRUE.equals(enabled)?MIN:OFF),enabled);
+    }
+    // Continuous interpolation, preserving legacy strengths at 20/40/60/80/100%.
+    static float strength(int value){
+        int p=percent(value),start=p/20;
+        if(p==100)return 1.50f;
+        float a=anchor(start),b=anchor(start+1);
+        return a+(b-a)*((p%20)/20f);
+    }
+    private static float anchor(int level){return switch(level){case 1->.20f;case 2->.40f;case 3->.78f;case 4->1.10f;case 5->1.50f;default->0f;};}
+    static float fsrStrength(int value){return percent(value)/100f;}
+    static boolean fsrActive(int mode,int value){return mode(mode)==FSR1&&percent(value)>0;}
+    static boolean needsEasu(int w,int h,float sw,float sh){return w>=sw-.01f&&h>=sh-.01f&&(w>sw+.01f||h>sh+.01f);}
 
     private static final String HEADER="""
         #extension GL_OES_EGL_image_external : require
@@ -49,24 +70,6 @@ final class AIQuality {
             return clamp(c+vec3(delta),lo,hi);
         }
         """;
-    // Portable five-tap luminance sharpening; preserve bilinear edge coverage.
-    private static final String UNIVERSAL_DETAIL="""
-        vec3 detail(vec3 c,vec2 p){
-            vec3 a=sampleSource(p-vec2(uStep.x,0.));
-            vec3 b=sampleSource(p+vec2(uStep.x,0.));
-            vec3 d=sampleSource(p-vec2(0.,uStep.y));
-            vec3 e=sampleSource(p+vec2(0.,uStep.y));
-            vec3 lo=min(c,min(min(a,b),min(d,e)));
-            vec3 hi=max(c,max(max(a,b),max(d,e)));
-            float lc=luma(c),la=luma(a),lb=luma(b),ld=luma(d),le=luma(e);
-            float range=max(lc,max(max(la,lb),max(ld,le)))-min(lc,min(min(la,lb),min(ld,le)));
-            float edge=max(abs(la-lb),abs(ld-le));
-            float high=lc-.25*(la+lb+ld+le);
-            float gain=uQuality*1.65*smoothstep(.004,.035,range)*(1.-smoothstep(.10,.30,edge));
-            float delta=clamp(high*gain,-.045,.045);
-            return clamp(c+vec3(delta),lo,hi);
-        }
-        """;
     private static final String FOOTER=PostProcess.GLSL+"""
         void main(){
             vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;
@@ -77,6 +80,5 @@ final class AIQuality {
         }
         """;
     static final String OUTPUT=HEADER+ADRENO_DETAIL+FOOTER;
-    static final String UNIVERSAL_OUTPUT=HEADER+UNIVERSAL_DETAIL+FOOTER;
     static final String OUTPUT_BYPASS=OUTPUT.replace("if(uQuality>0.)c=detail(c,p);","");
 }

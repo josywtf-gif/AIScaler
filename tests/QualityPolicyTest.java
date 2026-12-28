@@ -1,25 +1,37 @@
 package com.josywtf.aiscaler;
 public final class QualityPolicyTest {
     private static void require(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
+    private static void close(float a,float b,String msg){require(Math.abs(a-b)<1e-6f,msg);}
     public static void main(String[] args){
-        require(AIQuality.MIN==1&&AIQuality.MAX==5&&AIQuality.strength(0)==0f,"five levels and neutral bypass");
-        for(int i=1;i<=5;i++){
-            require(AIQuality.strength(i)>AIQuality.strength(i-1),"monotonic detail gain");
-            require(AIQuality.saturationPercent(i)==100+i*5&&AIQuality.saturationLevel(100+i*5)==i,"saturation round trip");
+        float[] anchors={0f,.20f,.40f,.78f,1.10f,1.50f};
+        for(int i=0;i<=5;i++)close(AIQuality.strength(i*20),anchors[i],"legacy strength");
+        for(int i=1;i<=100;i++){
+            require(AIQuality.strength(i)>AIQuality.strength(i-1),"continuous normal");
+            require(AIQuality.fsrStrength(i)>AIQuality.fsrStrength(i-1),"continuous FSR");
         }
-        require(AIQuality.strength(1)==.20f&&AIQuality.strength(2)==.40f,"low levels preserved");
-        require(AIQuality.strength(3)==.78f&&AIQuality.strength(4)==1.10f&&AIQuality.strength(5)==1.50f,"stronger upper levels");
-        require(AIQuality.strength(6)==AIQuality.strength(5)&&AIQuality.strength(-1)==0f,"bounded slider");
-        require(AIQuality.OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)")&&AIQuality.OUTPUT.contains("1.-smoothstep(.16,.42,range)"),"local bounds and edge protection");
-        require(!AIQuality.OUTPUT_BYPASS.contains("c=detail(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"neutral output and grade");
-        require(AIQuality.mode(-1)==AIQuality.ADRENO&&AIQuality.mode(99)==AIQuality.ADRENO&&AIQuality.mode(1)==AIQuality.UNIVERSAL,"compatible quality mode");
-        require(AIQuality.universalStrength(0)==0f&&AIQuality.universalStrength(5)==1f&&AIQuality.universalStrength(6)==1f&&AIQuality.universalStrength(-1)==0f,"universal bounds");
-        for(int i=1;i<=5;i++)require(AIQuality.universalStrength(i)>AIQuality.universalStrength(i-1),"universal five levels");
-        require(!AIQuality.UNIVERSAL_OUTPUT.equals(AIQuality.OUTPUT)&&AIQuality.UNIVERSAL_OUTPUT.contains("1.-smoothstep(.10,.30,edge)")&&AIQuality.UNIVERSAL_OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)"),"independent portable shader and local bounds");
-        require(AIQuality.selectedLevel(3,false)==0&&AIQuality.selectedLevel(0,true)==1&&AIQuality.selectedLevel(4,true)==4,"legacy switch migration");
-        require(AIQuality.selectedLevel(-1,null)==0&&AIQuality.selectedLevel(9,null)==5,"new slider bounds");
-        for(int i=0;i<=5;i++)require(AIQuality.selectedLevel(i,null)==i,"zero and all five levels preserved");
-        require(AIQuality.selectedLevel(AIQuality.OFF,null)==0&&AIQuality.strength(AIQuality.OFF)==0f&&AIQuality.universalStrength(AIQuality.OFF)==0f,"zero disables both algorithms");
-        System.out.println("QualityPolicyTest passed");
+        close(AIQuality.strength(-1),0f,"normal zero");close(AIQuality.strength(101),1.5f,"normal cap");
+        close(AIQuality.fsrStrength(-1),0f,"FSR zero");close(AIQuality.fsrStrength(101),1f,"FSR cap");
+        for(int i=1;i<=5;i++)require(AIQuality.saturationPercent(i)==100+i*5&&AIQuality.saturationLevel(100+i*5)==i,"saturation unchanged");
+        java.util.Map<String,Object> p=new java.util.HashMap<>();
+        require(AIQuality.selectedMode(p)==AIQuality.NORMAL&&AIQuality.selectedPercent(p,AIQuality.NORMAL)==0&&AIQuality.selectedPercent(p,AIQuality.FSR1)==0,"defaults");
+        p.put("qualityLevel",3);p.put("qualityEnabled",false);
+        require(AIQuality.selectedPercent(p,AIQuality.NORMAL)==0,"legacy off");p.put("qualityEnabled",true);
+        require(AIQuality.selectedPercent(p,AIQuality.NORMAL)==60&&AIQuality.selectedPercent(p,AIQuality.FSR1)==0,"legacy migration");
+        for(int i=0;i<=5;i++){p.put("qualityLevel",i);p.remove("qualityEnabled");require(AIQuality.selectedPercent(p,AIQuality.NORMAL)==i*20,"legacy level mapping");}
+        p.put(AIQuality.MODE_KEY,1);require(AIQuality.selectedMode(p)==AIQuality.NORMAL,"Mali removed, not silently FSR");
+        p.put(AIQuality.NORMAL_KEY,73);p.put(AIQuality.FSR1_KEY,22);
+        p.put(AIQuality.MODE_KEY,AIQuality.FSR1);
+        require(AIQuality.selectedPercent(p,AIQuality.selectedMode(p))==22,"FSR independent");
+        p.put(AIQuality.percentKey(AIQuality.FSR1),0);p.put(AIQuality.MODE_KEY,AIQuality.NORMAL);
+        require(AIQuality.selectedPercent(p,AIQuality.selectedMode(p))==73&&!AIQuality.fsrActive(AIQuality.NORMAL,73),"normal retained and FSR off");
+        p.put(AIQuality.percentKey(AIQuality.NORMAL),0);p.put(AIQuality.percentKey(AIQuality.FSR1),81);
+        p.put(AIQuality.MODE_KEY,AIQuality.FSR1);
+        require(AIQuality.selectedPercent(p,AIQuality.selectedMode(p))==81&&AIQuality.selectedPercent(p,AIQuality.NORMAL)==0,"FSR retained and normal off");
+        require(!AIQuality.fsrActive(AIQuality.FSR1,0)&&AIQuality.fsrActive(AIQuality.FSR1,1),"zero bypass");
+        require(AIQuality.needsEasu(1920,1080,1280,720)&&!AIQuality.needsEasu(1280,720,1280,720)&&!AIQuality.needsEasu(960,540,1280,720),"EASU only upscale");
+        require(AIQuality.OUTPUT.contains("return clamp(c+vec3(delta),lo,hi)")&&AIQuality.OUTPUT.contains("1.-smoothstep(.16,.42,range)"),"normal unchanged");
+        require(!AIQuality.OUTPUT_BYPASS.contains("c=detail(c,p)")&&AIQuality.OUTPUT.contains("postGrade(clamp(c,0.,1.))"),"neutral and grade");
+        require(Fsr1Quality.EASU.contains("tap(sum,weight")&&Fsr1Quality.OUTPUT.contains("vec3 rcas(")&&!Fsr1Quality.OUTPUT.contains("c=detail"),"separate shaders");
+        System.out.println("QualityPolicyTest passed: independent percent settings, normal and FSR1");
     }
 }
