@@ -46,6 +46,11 @@ public final class UpscalePolicyTest {
         }
         if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(2510,1156,720),UpscaleGeometry.outputSize(2510,1156)))throw new AssertionError("default geometry retained");
         if(!java.util.Arrays.equals(UpscaleGeometry.outputSize(0,0,600),new int[]{1072,600}))throw new AssertionError("600p fallback");
+        if(!java.util.Arrays.equals(UpscaleGeometry.presentationSize(1280,720,1080,false),new int[]{1280,720}))throw new AssertionError("normal unchanged");
+        if(!java.util.Arrays.equals(UpscaleGeometry.presentationSize(1280,720,1080,true),new int[]{1920,1080}))throw new AssertionError("FSR 1080p output");
+        if(!java.util.Arrays.equals(UpscaleGeometry.presentationSize(720,1280,1080,true),new int[]{1080,1920}))throw new AssertionError("FSR portrait output");
+        if(!java.util.Arrays.equals(UpscaleGeometry.presentationSize(1920,1080,1440,true),new int[]{1920,1080}))throw new AssertionError("FSR native capture unchanged");
+        if(!java.util.Arrays.equals(UpscaleGeometry.presentationSize(960,540,720,true),new int[]{1280,720}))throw new AssertionError("FSR physical limit");
         // Screenshot regressions: about 6% and 12% side bars, with the
         // equally scaled picture aligned to the top of the output.
         if(!ContentCropPolicy.centeredInset(new int[]{30,30,30,0},512,256))throw new AssertionError("narrow inset");

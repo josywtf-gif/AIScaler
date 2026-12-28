@@ -1,0 +1,122 @@
+package com.josywtf.aiscaler;
+
+/**
+ * AMD FidelityFX FSR 1.0, GLES 2/3 fragment adaptation of the full-precision
+ * EASU and RCAS algorithms from GPUOpen's ffx_fsr1.h (MIT).
+ * Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
+ * See assets/third_party_licenses/amd-fsr1.txt.
+ * SDR, display-encoded RGB as required by FSR1, not linear-light HDR.
+ */
+final class Fsr1Quality {
+    private Fsr1Quality(){}
+    private static final String INPUT="""
+        #extension GL_OES_EGL_image_external : require
+        precision highp float;
+        varying vec2 vUV;
+        uniform highp samplerExternalOES image;
+        uniform mat4 uMatrix,uCrop;
+        uniform vec2 uStep;
+        vec3 sampleSource(vec2 p){
+            vec2 lo=uCrop[3].xy+.5*uStep;
+            vec2 hi=uCrop[3].xy+vec2(uCrop[0].x,uCrop[1].y)-.5*uStep;
+            return texture2D(image,(uMatrix*vec4(clamp(p,lo,max(lo,hi)),0.,1.)).xy).rgb;
+        }
+        float fsrLuma(vec3 c){return .5*(c.r+c.b)+c.g;}
+        """;
+
+    // AMD's 12-tap anisotropic Lanczos approximation. Sample actual source
+    // texel centers, after the crop/producer transform, not interpolated taps.
+    static final String EASU=INPUT+"""
+        uniform float uQuality;
+        void edge(inout vec2 dir,inout float len,float w,float a,float b,float c,float d,float e){
+            vec2 g=vec2(d-b,e-a);
+            vec2 denom=max(abs(vec2(d,e)-c),abs(c-vec2(b,a)));
+            vec2 reversal=clamp(abs(g)/max(denom,vec2(1e-6)),0.,1.);
+            dir+=g*w;
+            len+=dot(reversal,reversal)*w;
+        }
+        void tap(inout vec3 color,inout float weight,vec2 delta,vec2 dir,vec2 len,float lob,float limit,vec3 rgb){
+            vec2 v=vec2(dot(delta,dir),dot(delta,vec2(-dir.y,dir.x)))*len;
+            float d2=min(dot(v,v),limit);
+            float a=lob*d2-1.,b=.4*d2-1.;
+            float w=(1.5625*b*b-.5625)*a*a;
+            color+=w*rgb;
+            weight+=w;
+        }
+        void main(){
+            vec2 source=(uCrop*vec4(vUV,0.,1.)).xy/uStep-.5;
+            vec2 f=fract(source),base=(floor(source)+.5)*uStep;
+            vec3 b=sampleSource(base+vec2(0.,-1.)*uStep);
+            vec3 c=sampleSource(base+vec2(1.,-1.)*uStep);
+            vec3 e=sampleSource(base+vec2(-1.,0.)*uStep);
+            vec3 m=sampleSource(base);
+            vec3 g=sampleSource(base+vec2(1.,0.)*uStep);
+            vec3 h=sampleSource(base+vec2(2.,0.)*uStep);
+            vec3 i=sampleSource(base+vec2(-1.,1.)*uStep);
+            vec3 j=sampleSource(base+vec2(0.,1.)*uStep);
+            vec3 k=sampleSource(base+vec2(1.,1.)*uStep);
+            vec3 l=sampleSource(base+vec2(2.,1.)*uStep);
+            vec3 n=sampleSource(base+vec2(0.,2.)*uStep);
+            vec3 o=sampleSource(base+vec2(1.,2.)*uStep);
+            vec2 dir=vec2(0.);float len=0.;
+            edge(dir,len,(1.-f.x)*(1.-f.y),fsrLuma(b),fsrLuma(e),fsrLuma(m),fsrLuma(g),fsrLuma(j));
+            edge(dir,len,f.x*(1.-f.y),fsrLuma(c),fsrLuma(m),fsrLuma(g),fsrLuma(h),fsrLuma(k));
+            edge(dir,len,(1.-f.x)*f.y,fsrLuma(m),fsrLuma(i),fsrLuma(j),fsrLuma(k),fsrLuma(n));
+            edge(dir,len,f.x*f.y,fsrLuma(g),fsrLuma(j),fsrLuma(k),fsrLuma(l),fsrLuma(o));
+            float mag=dot(dir,dir);
+            dir=mag<1./32768.?vec2(1.,0.):dir*inversesqrt(max(mag,1e-6));
+            len*=.5;len*=len;
+            float stretch=1./max(abs(dir.x),abs(dir.y));
+            vec2 anisotropy=vec2(1.+(stretch-1.)*len,1.-.5*len);
+            float lob=.5+(.21-.5)*len,limit=1./lob;
+            vec3 lo=min(min(m,g),min(j,k)),hi=max(max(m,g),max(j,k));
+            vec3 sum=vec3(0.);float weight=0.;
+            tap(sum,weight,vec2(0.,-1.)-f,dir,anisotropy,lob,limit,b);
+            tap(sum,weight,vec2(1.,-1.)-f,dir,anisotropy,lob,limit,c);
+            tap(sum,weight,vec2(-1.,1.)-f,dir,anisotropy,lob,limit,i);
+            tap(sum,weight,vec2(0.,1.)-f,dir,anisotropy,lob,limit,j);
+            tap(sum,weight,-f,dir,anisotropy,lob,limit,m);
+            tap(sum,weight,vec2(-1.,0.)-f,dir,anisotropy,lob,limit,e);
+            tap(sum,weight,vec2(1.,1.)-f,dir,anisotropy,lob,limit,k);
+            tap(sum,weight,vec2(2.,1.)-f,dir,anisotropy,lob,limit,l);
+            tap(sum,weight,vec2(2.,0.)-f,dir,anisotropy,lob,limit,h);
+            tap(sum,weight,vec2(1.,0.)-f,dir,anisotropy,lob,limit,g);
+            tap(sum,weight,vec2(1.,2.)-f,dir,anisotropy,lob,limit,o);
+            tap(sum,weight,vec2(0.,2.)-f,dir,anisotropy,lob,limit,n);
+            vec3 reconstructed=clamp(sum/max(weight,1e-6),lo,hi);
+            if(uQuality<1.)reconstructed=mix(sampleSource((uCrop*vec4(vUV,0.,1.)).xy),reconstructed,uQuality);
+            gl_FragColor=vec4(reconstructed,1.);
+        }
+        """;
+
+    // RCAS 5-tap cross, AMD range limiters and optional RCAS_DENOISE.
+    // The final draw also applies the existing independent color controls.
+    static final String OUTPUT=INPUT+"""
+        uniform float uQuality,uSat;
+        uniform vec2 uOutputStep;
+        vec3 rcas(vec3 e,vec2 p){
+            vec3 b=sampleSource(p-vec2(0.,uOutputStep.y));
+            vec3 d=sampleSource(p-vec2(uOutputStep.x,0.));
+            vec3 f=sampleSource(p+vec2(uOutputStep.x,0.));
+            vec3 h=sampleSource(p+vec2(0.,uOutputStep.y));
+            vec3 mn=min(min(b,d),min(f,h)),mx=max(max(b,d),max(f,h));
+            vec3 hitMin=min(mn,e)/max(4.*mx,vec3(1e-6));
+            vec3 hitMax=(1.-max(mx,e))/min(4.*mn-4.,vec3(-1e-6));
+            vec3 lobes=max(-hitMin,hitMax);
+            float lobe=clamp(max(lobes.r,max(lobes.g,lobes.b)),-.1875,0.)*uQuality;
+            float bl=fsrLuma(b),dl=fsrLuma(d),el=fsrLuma(e),fl=fsrLuma(f),hl=fsrLuma(h);
+            float range=max(el,max(max(bl,dl),max(fl,hl)))-min(el,min(min(bl,dl),min(fl,hl)));
+            float noise=clamp(abs(.25*(bl+dl+fl+hl)-el)/max(range,1e-6),0.,1.);
+            lobe*=1.-.5*noise;
+            return (e+lobe*(b+d+f+h))/(1.+4.*lobe);
+        }
+        """+PostProcess.GLSL+"""
+        void main(){
+            vec2 p=(uCrop*vec4(vUV,0.,1.)).xy;
+            vec3 c=sampleSource(p);
+            if(uQuality>0.)c=rcas(c,p);
+            if(uSat!=1.)c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,uSat);
+            gl_FragColor=vec4(postGrade(clamp(c,0.,1.)),1.);
+        }
+        """;
+}

@@ -113,26 +113,32 @@ public final class OverlayService extends Service {
             ScrollView railScroll=new ScrollView(this);railScroll.setVerticalScrollBarEnabled(false);railScroll.setBackgroundColor(Ui.BG);
             LinearLayout rail=Ui.col(this);railScroll.addView(rail,new ScrollView.LayoutParams(-1,-2));panel.addView(railScroll,new LinearLayout.LayoutParams(Ui.dp(this,48),-1));
             LinearLayout body=Ui.col(this);body.setBackgroundColor(Ui.BG);Ui.pad(body,10);panel.addView(body,new LinearLayout.LayoutParams(0,-1,1));
-            LinearLayout title=Ui.row(this);title.addView(Ui.heading(this,"AIScaler",18),new LinearLayout.LayoutParams(0,-2,1));
+            int panelW=Math.min(Ui.dp(this,360),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
+            int headerButtonWidth=Math.min(Ui.dp(this,94),Math.max(Ui.dp(this,44),(panelW-Ui.dp(this,68+12+76))/2));
+            LinearLayout title=Ui.row(this);TextView titleText=Ui.heading(this,"AIScaler",18);titleText.setSingleLine(true);titleText.setEllipsize(android.text.TextUtils.TruncateAt.END);title.addView(titleText,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout scrollBody=Ui.col(this);
+            ScrollView scroll=new ScrollView(this);
+            LinearLayout resolutionMenu=Ui.captureResolution(scrollBody,title,headerButtonWidth,()->scroll.scrollTo(0,0));
+            Ui.horizontalSpace(title,6);
             boolean active=GamePlayerActivity.isActive();
             TextView launch=Ui.button(this,active?"Прекратить":"Перехватить",!active,()->{
                 if(GamePlayerActivity.isActive()){GamePlayerActivity.stopActive();collapse();return;}startProcessing();
             });
             launch.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),Ui.bg(this,active?0xff803333:Ui.INNER,0),null));
-            launch.setTextColor(Ui.TEXT);launch.setTextSize(12);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");title.addView(launch);body.addView(title);
+            launch.setTextColor(Ui.TEXT);launch.setTextSize(12);launch.setMinHeight(Ui.dp(this,40));launch.setPadding(Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6),Ui.dp(this,6));launch.setContentDescription(active?"Прекратить и закрыть игру":"Перехватить игру");launch.setSingleLine(true);launch.setEllipsize(android.text.TextUtils.TruncateAt.END);title.addView(launch,new LinearLayout.LayoutParams(headerButtonWidth,Ui.dp(this,40)));body.addView(title);
             Ui.space(body,6);Ui.line(body);Ui.space(body,6);
             TextView heading=Ui.heading(this,"",15);body.addView(heading);
-            ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-            LinearLayout content=Ui.col(this);scroll.addView(content);
+            scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);body.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            LinearLayout content=Ui.col(this);scrollBody.addView(content,new LinearLayout.LayoutParams(-1,-2));scroll.addView(scrollBody);
             String[] labels={"Качество и изображение","Шейдеры","Производительность","Генерация кадров"};
             int[] icons={android.R.drawable.ic_menu_gallery,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_sort_by_size,android.R.drawable.ic_media_play};
             ImageView[] tabs=new ImageView[labels.length];
             Runnable select=()->{
                 for(int i=0;i<tabs.length;i++)if(tabs[i]!=null){boolean on=i==selectedTab;tabs[i].setSelected(on);tabs[i].setColorFilter(on?0xffffffff:Ui.MUTED);tabs[i].setBackgroundColor(on?Ui.PRIMARY:Ui.BG);}
-                heading.setText(labels[selectedTab]);heading.setVisibility(selectedTab==0?View.GONE:View.VISIBLE);content.removeAllViews();scroll.scrollTo(0,0);
+                heading.setText(labels[selectedTab]);heading.setVisibility(selectedTab==0?View.GONE:View.VISIBLE);resolutionMenu.setVisibility(View.GONE);content.removeAllViews();scroll.scrollTo(0,0);
                 // Build detached so preference observers register on attachment, including tab switches.
                 LinearLayout page=Ui.col(this);
-                if(selectedTab==0){Ui.captureResolution(page);Ui.filters(page);Ui.stretch(page);}
+                if(selectedTab==0){Ui.filters(page);Ui.stretch(page);}
                 else if(selectedTab==1){Ui.space(page,8);Ui.postProcessing(page);}
                 else if(selectedTab==2){Ui.space(page,8);Ui.captureSettings(page);Ui.statistics(page);}
                 else{Ui.space(page,8);Ui.generation(page);}
@@ -141,7 +147,6 @@ public final class OverlayService extends Service {
             for(int i=0;i<tabs.length;i++){final int id=i;ImageView tab=new ImageView(this);tabs[i]=tab;tab.setImageResource(icons[i]);tab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);Ui.pad(tab,12);
                 tab.setContentDescription(labels[i]);tab.setFocusable(true);tab.setOnClickListener(v->{selectedTab=id;select.run();});rail.addView(tab,new LinearLayout.LayoutParams(-1,Ui.dp(this,54)));}
             select.run();
-            int panelW=Math.min(Ui.dp(this,360),Math.max(Ui.dp(this,160),bounds.width()-Ui.dp(this,24)));
             // Use one rotation-independent target: half the portrait height, limited to the short edge.
             final int panelHeight=Math.max(1,Math.min(Math.max(bounds.width(),bounds.height())/2,Math.min(bounds.width(),bounds.height()))),anchor=handleTop+height/2;
             FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(panelW,panelHeight,Gravity.TOP|(left?Gravity.LEFT:Gravity.RIGHT));
