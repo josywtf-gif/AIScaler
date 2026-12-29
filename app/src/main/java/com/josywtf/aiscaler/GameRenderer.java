@@ -228,10 +228,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
                 evidence.capture(submissionId,System.nanoTime(),sourceWidth,sourceHeight,rgbaInput?directTexture:0,0,0,0,0,0,0,
                     r.left,outH-r.bottom,r.width(),r.height(),"direct="+(!synth&&presentedId==sourceId)+" source_pts_ns="+lastTimestamp+" texture="+selected+" presented_source_id="+presentedId);
             }
-            if(rgbaInput&&rgbaCapture!=null)rgbaCapture.sealSource();
-            // Protect staging writes and every actual source read. An internal
-            // LSFG output on an empty capture tick does not touch staging.
-            finishDraw(now,captureDue||fresh||kind<0||lsfgSourceCopied);report();
+            // A generated/held LSFG texture is independent of the capture slot.
+            // Keep the last read fence until the next real capture-texture use.
+            boolean captureRead=PlayerPolicy.captureRead(kind,lsfgSourceCopied,tracing&&fresh);
+            if(rgbaInput&&rgbaCapture!=null&&captureRead)rgbaCapture.sealSource();
+            // Staging writes still need protection even when the new source was not selected.
+            finishDraw(now,captureDue||fresh||captureRead);report();
         }catch(RuntimeException e){event("render error "+e);valid=false;listener.error("GPU: "+e.getMessage());}finally{
             gpuDiagnostics.endFrame();
             // WHEN_DIRTY consumes one render request, not one request per ready image.

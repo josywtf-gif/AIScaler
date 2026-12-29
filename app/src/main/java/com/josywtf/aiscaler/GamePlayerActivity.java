@@ -18,7 +18,7 @@ public final class GamePlayerActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private IGameDisplay remote;private Surface inputSurface;private Shizuku.UserServiceArgs args;private String component;
-    private boolean bound,opening,opened,inputReady,closed,touchActive,exiting,failed;
+    private boolean bound,opening,opened,inputReady,closed,touchActive,exiting,failed,backToGame;
     private static GamePlayerActivity active;
     static boolean isActive(){return active!=null&&!active.closed;}
     static void stopActive(){if(active!=null)active.requestExit();}
@@ -363,8 +363,19 @@ public final class GamePlayerActivity extends Activity {
         try{service.touch(e);if(lastTouch!=null)lastTouch.recycle();lastTouch=MotionEvent.obtainNoHistory(e);}catch(Exception ignored){}finally{e.recycle();}
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){touchActive=false;if(lastTouch!=null){lastTouch.recycle();lastTouch=null;}}return true;
     }
+    private boolean canForwardBack(){return opened&&inputReady&&!closed&&!failed&&!exiting&&remote!=null;}
     @Override public boolean dispatchKeyEvent(KeyEvent e){
-        if(e.getKeyCode()==KeyEvent.KEYCODE_BACK)return super.dispatchKeyEvent(e);
+        if(e.getKeyCode()==KeyEvent.KEYCODE_BACK){
+            // Preserve a physical Back press (including its source, down/up and cancellation).
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)
+                backToGame=PlayerPolicy.backTarget(OverlayService.playerPanelOpen(),canForwardBack(),opened)==PlayerPolicy.GAME;
+            if(backToGame){
+                if(e.getAction()==KeyEvent.ACTION_UP)backToGame=false;
+                if(canForwardBack())try{remote.key(e);}catch(Exception ignored){}
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
         if(opened&&inputReady&&!resizing&&remote!=null&&((e.getSource()&InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD||(e.getSource()&InputDevice.SOURCE_DPAD)==InputDevice.SOURCE_DPAD)){try{remote.key(e);return true;}catch(Exception ignored){}}
         return super.dispatchKeyEvent(e);
     }
@@ -372,7 +383,19 @@ public final class GamePlayerActivity extends Activity {
     private void showError(String message){if(closed||exiting||hud==null)return;SessionErrors.record(this,message);failed=true;hud.setText("Игровой режим: "+message);updateHud();Choreographer.getInstance().removeFrameCallback(pulse);inputReady=false;opened=false;opening=false;main.removeCallbacks(timeout);IGameDisplay s=remote;if(s!=null&&!worker.isShutdown())worker.execute(()->{try{s.close();}catch(Exception ignored){}});}
     @Override protected void onResume(){super.onResume();resumed=true;stopped=false;main.removeCallbacks(backgroundExit);if(gl!=null){gl.onResume();gl.queueEvent(renderer::resumeGeneration);}immersive();updatePulse();scheduleStart();scheduleGeometry();}
     @Override protected void onPause(){resumed=false;requestedSurfaceRate=0;applySurfaceRate();Choreographer.getInstance().removeFrameCallback(pulse);cancelTouch();main.removeCallbacks(startWhenStable);if(gl!=null){gl.queueEvent(renderer::pauseGeneration);gl.onPause();}super.onPause();}
-    @Override public void onBackPressed(){if(!closed&&!exiting&&!OverlayService.playerBack())requestExit();}
+    @Override public void onBackPressed(){
+        if(closed||exiting||OverlayService.playerBack())return;
+        int target=PlayerPolicy.backTarget(false,canForwardBack(),opened);
+        if(target==PlayerPolicy.GAME){
+            // Gesture Back has no KeyEvent. Inject a matched keyboard press to the game display.
+            IGameDisplay service=remote;
+            long down=SystemClock.uptimeMillis();
+            try{
+                service.key(new KeyEvent(down,down,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD));
+                service.key(new KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,KeyEvent.KEYCODE_BACK,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,InputDevice.SOURCE_KEYBOARD));
+            }catch(Exception ignored){}
+        }else if(target==PlayerPolicy.EXIT)requestExit();
+    }
     private void requestExit(){
         if(closed||exiting)return;exiting=true;if(gl!=null&&renderer!=null)gl.queueEvent(renderer::pauseGeneration);Choreographer.getInstance().removeFrameCallback(pulse);updateHud();cancelTouch();inputReady=false;main.removeCallbacks(timeout);if(hud!=null)hud.setText("Закрытие игры…");
         final IGameDisplay s=remote;

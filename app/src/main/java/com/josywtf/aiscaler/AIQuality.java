@@ -67,7 +67,8 @@ final class AIQuality {
             vec3 hi=max(c,max(max(a,b),max(d,e)));
             vec3 span=hi-lo;
             float range=max(span.r,max(span.g,span.b));
-            float high=luma(c)-.25*(luma(a)+luma(b)+luma(d)+luma(e));
+            // Luma is linear: one dot product after the RGB high-pass.
+            float high=luma(c-.25*(a+b+d+e));
             float gain=uQuality*2.1*smoothstep(.006,.04,range)*(1.-smoothstep(.16,.42,range));
             float delta=clamp(high*gain,-.050,.050);
             return clamp(c+vec3(delta),lo,hi);

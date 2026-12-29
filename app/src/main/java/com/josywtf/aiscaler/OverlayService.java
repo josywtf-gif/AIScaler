@@ -19,9 +19,10 @@ public final class OverlayService extends Service {
     // All window changes and player lifecycle callbacks run on the main thread.
     static void playerStarted(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
     static void playerFinished(){OverlayService s=instance;if(s!=null&&s.running&&!s.destroyed)s.show(false);}
-    static boolean playerBack(){OverlayService s=instance;if(s==null||!s.running||s.destroyed)return false;
-        if(s.expanded)s.back();
-        return true; // Consume Back while playing, even with the panel already closed.
+    static boolean playerPanelOpen(){OverlayService s=instance;return s!=null&&s.running&&!s.destroyed&&s.expanded;}
+    static boolean playerBack(){OverlayService s=instance;if(!playerPanelOpen())return false;
+        s.back();
+        return true;
     }
     private int selectedTab;private WindowManager wm; private View window; private View sheet; private boolean expanded,bound,closing,destroyed;
     private IEngineSession engine;private boolean activating;private final java.util.concurrent.ExecutorService taskWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
