@@ -26,6 +26,9 @@ final class AIQuality {
         Boolean enabled=legacy instanceof Boolean?(Boolean)legacy:null;
         return 20*selectedLevel(integer(p,"qualityLevel",Boolean.TRUE.equals(enabled)?MIN:OFF),enabled);
     }
+    // Standard slider: restore six legacy strength anchors; round stored Normal percentages.
+    static int standardLevel(java.util.Map<String,?> p){return Math.round(selectedPercent(p,NORMAL)/20f);}
+    static int standardPercent(int level){return 20*Math.max(OFF,Math.min(MAX,level));}
     // Continuous interpolation, preserving legacy strengths at 20/40/60/80/100%.
     static float strength(int value){
         int p=percent(value),start=p/20;

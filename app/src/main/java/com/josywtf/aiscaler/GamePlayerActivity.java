@@ -40,7 +40,7 @@ public final class GamePlayerActivity extends Activity {
     private final Runnable timeout=()->{if(!opened&&!closed)showError("Нет ответа Shizuku");};
     private final Runnable stats=new Runnable(){public void run(){if(closed)return;if(opened&&seenFrame&&(fps!=0||outputFps!=0||generatedFps!=0)&&SystemClock.elapsedRealtime()-lastFrame>2200){fps=outputFps=generatedFps=0;updateFpsText();}if(resumed&&opened&&!failed&&!exiting)refreshThermals();main.postDelayed(this,1000);}};
     private final Shizuku.OnBinderDeadListener dead=()->showError("Shizuku отключён");
-    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){if("fpsHud".equals(k)&&renderer!=null)renderer.settingsChanged();updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if("diagnosticLog".equals(k)||DiagnosticLevel.KEY.equals(k)||GpuDiagnostics.TRACE_KEY.equals(k)){updateSessionLog();if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(ImageQuality.qualityKey(k))updatePresentationSize();if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if(FrameGeneration.timingKey(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if(ImageQuality.qualityKey(k))updateFpsText();};
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k)->{if("fpsHud".equals(k)||StatsOptions.isMetric(k)){if("fpsHud".equals(k)&&renderer!=null)renderer.settingsChanged();updateFpsText();updateHud();if(p.getBoolean("fpsHud",false)){lastThermal=0;refreshThermals();}return;}if("diagnosticLog".equals(k)||DiagnosticLevel.KEY.equals(k)||GpuDiagnostics.TRACE_KEY.equals(k)){updateSessionLog();if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();return;}if(UpscaleGeometry.CAPTURE_KEY.equals(k))return;if(renderer!=null)renderer.settingsChanged();if(gl!=null)gl.requestRender();if(FrameGeneration.timingKey(k)){updatePulse();if(seenFrame&&!failed&&!exiting)updateFpsText();}if("stretch".equals(k)){cancelTouch();immersive();}if(ImageQuality.qualityKey(k))updateFpsText();};
     private final ServiceConnection connection=new ServiceConnection(){
         @Override public void onServiceConnected(ComponentName n,IBinder b){if(closed)return;remote=IGameDisplay.Stub.asInterface(b);scheduleStart();}
         @Override public void onServiceDisconnected(ComponentName n){if(!closed)showError("Служба игрового экрана отключена");}
@@ -143,7 +143,7 @@ public final class GamePlayerActivity extends Activity {
         statRow(text,p,"stat_ms","Кадр ≈",outputFps>0?String.format(java.util.Locale.US,"%.1f ms",1000.0/outputFps):"—",pink,Ui.TEXT);
         String size=sourceWidth+"×"+sourceHeight+(resizing||!verified?" …":verifiedWidth!=sourceWidth||verifiedHeight!=sourceHeight?" !":"");
         statRow(text,p,"stat_resolution","Захват",size,blue,Ui.TEXT);
-        if(p.getBoolean("stat_quality",true))statRow(text,p,"stat_quality","Качество",ImageQuality.effectiveQuality(p)+"%",blue,Ui.TEXT);
+        if(p.getBoolean("stat_quality",true))statRow(text,p,"stat_quality","Качество",ImageQuality.levelLabel(ImageQuality.effectiveQuality(p)),blue,Ui.TEXT);
         if(!text.toString().contentEquals(statsHud.getText()))statsHud.setText(text);
     }
     private static void statRow(android.text.SpannableStringBuilder text,android.content.SharedPreferences p,String key,String label,String value,int labelColor,int valueColor){
@@ -287,7 +287,7 @@ public final class GamePlayerActivity extends Activity {
     // Presentation size is independent of virtual-display/LSFG geometry.
     private void updatePresentationSize(){
         if(gl==null||outputWidth<=0||outputHeight<=0)return;
-        int[] size=UpscaleGeometry.presentationSize(outputWidth,outputHeight,displayShortEdge,ImageQuality.fsrActive(Ui.prefs(this)));
+        int[] size={outputWidth,outputHeight};
         if(size[0]==presentationWidth&&size[1]==presentationHeight)return;
         presentationWidth=size[0];presentationHeight=size[1];
         cancelTouch();gl.getHolder().setFixedSize(presentationWidth,presentationHeight);
