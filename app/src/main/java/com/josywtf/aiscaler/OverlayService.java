@@ -44,12 +44,12 @@ public final class OverlayService extends Service {
         startForeground(12,new Notification.Builder(this,"overlay").setSmallIcon(R.drawable.ic_app).setContentTitle("AIScaler").setContentText("Сессия боковой панели").setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Остановить",stop).build()).build());
         if(!Settings.canDrawOverlays(this)||!MainActivity.authorized()){fail("Требуются разрешения");return START_NOT_STICKY;}
         if(bound)return START_NOT_STICKY;
-        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(5);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
+        try{error=null;connecting=true;PanelTileService.refresh(this);args=new Shizuku.UserServiceArgs(new ComponentName(this,EngineSession.class)).processNameSuffix("engine_session").daemon(false).debuggable(false).version(6);bound=true;handler.postDelayed(timeout,12000);Shizuku.bindUserService(args,connection);}catch(RuntimeException e){fail("Ошибка подключения Shizuku");}
         return START_NOT_STICKY;
     }
     private void startProcessing(){
         if(GamePlayerActivity.isActive()||activating||engine==null||!MainActivity.authorized())return;
-        activating=true;final IEngineSession session=engine;final int capture=UpscaleGeometry.normalize(Ui.prefs(this).getInt(UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION));
+        activating=true;final IEngineSession session=engine;final boolean direct=Ui.prefs(this).getBoolean(DirectLayerCapture.ENABLED,false);final int capture=UpscaleGeometry.normalize(Ui.prefs(this).getInt(UpscaleGeometry.CAPTURE_KEY,UpscaleGeometry.SOURCE_RESOLUTION));
         taskWorker.execute(()->{
             String result;try{result=session.foreground();}catch(Exception e){result="ERROR|"+e.getClass().getSimpleName();}
             final String answer=result;
@@ -62,6 +62,7 @@ public final class OverlayService extends Service {
                     Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
                     for(android.content.pm.ResolveInfo info:pm.queryIntentActivities(home,0))if(info.activityInfo!=null&&task.pkg.equals(info.activityInfo.packageName))throw new IllegalStateException("Откройте игру, а не рабочий стол");
                     if(pm.getLaunchIntentForPackage(task.pkg)==null)throw new IllegalStateException("Откройте обычное игровое приложение");
+                    if(direct){startDirectProbe(session,token);return;}
                     int orientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
                     if(parts.length==3)try{String cls=parts[2];if(cls.startsWith("."))cls=task.pkg+cls;
                         orientation=pm.getActivityInfo(new ComponentName(task.pkg,cls),0).screenOrientation;
@@ -72,6 +73,22 @@ public final class OverlayService extends Service {
                         .putExtra("initialHeight",metrics.heightPixels).putExtra("initialDensity",metrics.densityDpi).putExtra(UpscaleGeometry.CAPTURE_KEY,capture).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
                     startActivity(player);collapse();
                 }catch(RuntimeException e){Toast.makeText(this,"Не удалось включить: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+            });
+        });
+    }
+    private void startDirectProbe(IEngineSession session,String token){
+        activating=true;collapse();
+        taskWorker.execute(()->{
+            String report;
+            try{report=DirectLayerCapture.receive(session.directProbe(token));}
+            catch(Exception|LinkageError e){report="Ошибка нового захвата: "+DirectLayerCapture.error(e);}
+            finally{try{session.releaseDirectProbe();}catch(Exception ignored){}}
+            final String result=report;
+            handler.post(()->{
+                activating=false;if(destroyed)return;
+                Ui.prefs(this).edit().putString(DirectLayerCapture.REPORT,result).apply();
+                android.util.Log.i("AIScalerDirectCapture",result);
+                Toast.makeText(this,"Тест нового захвата завершён. Результат в настройках AIScaler.",Toast.LENGTH_LONG).show();
             });
         });
     }

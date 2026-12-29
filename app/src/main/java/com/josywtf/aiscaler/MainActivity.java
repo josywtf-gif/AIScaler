@@ -55,6 +55,13 @@ public final class MainActivity extends Activity {
         heroHeader.addView(heroLabels,new LinearLayout.LayoutParams(0,-2,1));hero.addView(heroHeader);Ui.space(hero,22);
         start=Ui.button(this,"Запустить AIScaler",true,this::toggle);hero.addView(start);Ui.space(hero,12);
         TextView hint=Ui.text(this,"Откройте игру и включите обработку свайпом от боковой ручки.",13,Ui.MUTED);hint.setGravity(Gravity.CENTER);hero.addView(hint);
+        Ui.section(settingsPage,"Режим захвата");LinearLayout captureMode=Ui.card(settingsPage,16);
+        Ui.switchSetting(captureMode,"Новый режим",DirectLayerCapture.ENABLED);
+        captureMode.addView(Ui.text(this,"Выкл. — Legacy · Вкл. — тест захвата слоя",12,Ui.MUTED));
+        Ui.space(captureMode,6);
+        TextView captureReport=Ui.text(this,"",12,Ui.MUTED);captureReport.setTextIsSelectable(true);captureMode.addView(captureReport);
+        Runnable showCaptureReport=()->{String value=Ui.prefs(this).getString(DirectLayerCapture.REPORT,"");captureReport.setText(value.isEmpty()?"Откройте игру и нажмите «Перехватить».":value);};
+        Ui.observe(captureReport,Ui.prefs(this),showCaptureReport,DirectLayerCapture.REPORT);Ui.space(settingsPage,20);
         Ui.section(settingsPage,"Боковая панель");LinearLayout position=Ui.card(settingsPage,16);
         position.addView(Ui.heading(this,"Сторона экрана",15));Ui.space(position,10);
         LiquidSegments sides=new LiquidSegments(this);sideSegments=sides;
