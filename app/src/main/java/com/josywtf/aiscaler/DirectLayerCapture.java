@@ -41,21 +41,46 @@ final class DirectLayerCapture {
                 throw new SecurityException("Рабочий стол не является игрой");
         if(pm.getLaunchIntentForPackage(task.pkg)==null)throw new SecurityException("Приложение нельзя запустить");
         String pids=processIds(app,uid);
-        Class<?> sc=Class.forName("android.window.ScreenCapture");
-        Class<?> args=Class.forName("android.window.ScreenCapture$CaptureArgs");
-        Class<?> builderClass=Class.forName("android.window.ScreenCapture$CaptureArgs$Builder");
-        Class<?> listenerClass=Class.forName("android.window.ScreenCapture$ScreenCaptureListener");
-        Class<?> syncClass=Class.forName("android.window.ScreenCapture$SynchronousScreenCaptureListener");
-        Class<?> resultClass=Class.forName("android.window.ScreenCapture$ScreenshotHardwareBuffer");
+        Class<?> wmClass=Class.forName("android.view.IWindowManager");
+        // Android 16 QPR2/17 moved the internal capture types. Resolve the
+        // actual WindowManager signature before any capture is requested.
+        String api="android.window.ScreenCaptureInternal";
+        Method capture;
+        try{
+            capture=wmClass.getMethod("captureDisplay",int.class,
+                    Class.forName(api+"$CaptureArgs"),Class.forName(api+"$ScreenCaptureListener"));
+        }catch(ClassNotFoundException|NoSuchMethodException unavailable){
+            api="android.window.ScreenCapture";
+            capture=wmClass.getMethod("captureDisplay",int.class,
+                    Class.forName(api+"$CaptureArgs"),Class.forName(api+"$ScreenCaptureListener"));
+        }
+        Class<?> sc=Class.forName(api);
+        Class<?> builderClass=Class.forName(api+"$CaptureArgs$Builder");
+        Class<?> syncClass=Class.forName(api+"$SynchronousScreenCaptureListener");
+        Class<?> resultClass=Class.forName(api+"$ScreenshotHardwareBuffer");
         Object builder=builderClass.getConstructor().newInstance();
         builderClass.getMethod("setUid",long.class).invoke(builder,(long)uid);
-        builderClass.getMethod("setCaptureSecureLayers",boolean.class).invoke(builder,false);
-        builderClass.getMethod("setAllowProtected",boolean.class).invoke(builder,false);
+        // Both policies must explicitly redact protected content. Older
+        // implementations expose boolean setters instead of integer policies.
+        Method securePolicy=null,protectedPolicy=null;
+        try{
+            securePolicy=builderClass.getMethod("setSecureContentPolicy",int.class);
+            protectedPolicy=builderClass.getMethod("setProtectedContentPolicy",int.class);
+        }catch(NoSuchMethodException unavailable){
+            securePolicy=null;protectedPolicy=null;
+        }
+        if(securePolicy!=null&&protectedPolicy!=null){
+            final int redact=0; // AOSP Secure/ProtectedContentPolicy.REDACT
+            securePolicy.invoke(builder,redact);
+            protectedPolicy.invoke(builder,redact);
+        }else{
+            builderClass.getMethod("setCaptureSecureLayers",boolean.class).invoke(builder,false);
+            builderClass.getMethod("setAllowProtected",boolean.class).invoke(builder,false);
+        }
         builderClass.getMethod("setPixelFormat",int.class).invoke(builder,HardwareBuffer.RGBA_8888);
         Object captureArgs=builderClass.getMethod("build").invoke(builder);
         Object wm=Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
         if(wm==null)throw new IllegalStateException("Нет WindowManager");
-        Method capture=Class.forName("android.view.IWindowManager").getMethod("captureDisplay",int.class,args,listenerClass);
         Method makeListener=sc.getMethod("createSyncCaptureListener");
         Method getBuffer=syncClass.getMethod("getBuffer");
         Method hardware=resultClass.getMethod("getHardwareBuffer");
@@ -91,7 +116,7 @@ final class DirectLayerCapture {
             if(!task.token().equals(TaskTransfer.current(owner/100000,app.getPackageName()).token()))
                 throw new SecurityException("Игра изменилась во время теста");
             Bundle reply=new Bundle();
-            reply.putString("report",String.format(Locale.US,"Пакет: %s\nUID: %d · PID: %s · Task: %d · Display: %d\nКадры: %d · %dx%d · format=%d · usage=0x%x\nЗахват min/avg/max: %.2f / %.2f / %.2f мс\nЦвет: %s",task.pkg,uid,pids,task.child,task.display,n,last.getWidth(),last.getHeight(),last.getFormat(),last.getUsage(),min/1e6,total/(n*1e6),max/1e6,colors==null?"unknown":colors.getName()));
+            reply.putString("report","API: "+api+"\n"+String.format(Locale.US,"Пакет: %s\nUID: %d · PID: %s · Task: %d · Display: %d\nКадры: %d · %dx%d · format=%d · usage=0x%x\nЗахват min/avg/max: %.2f / %.2f / %.2f мс\nЦвет: %s",task.pkg,uid,pids,task.child,task.display,n,last.getWidth(),last.getHeight(),last.getFormat(),last.getUsage(),min/1e6,total/(n*1e6),max/1e6,colors==null?"unknown":colors.getName()));
             reply.putParcelable("buffer",last);
             if(colors!=null)reply.putInt("colorId",colors.getId());
             retained=last;last=null;
