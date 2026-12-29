@@ -155,7 +155,7 @@ final class DirectLayerCapture {
                 return report+"\nBinder: буфер не пригоден для GPU";
             image=Bitmap.wrapHardwareBuffer(buffer,null);
             if(image==null)return report+"\nBinder: буфер получен, hardware bitmap недоступен";
-            return report+"\nBinder: HardwareBuffer получен\nHardware bitmap: OK\nНепрерывный вывод LSFG пока не подключён";
+            return report+"\nBinder: HardwareBuffer получен\nHardware bitmap: OK\n"+GpuBufferProbe.run(buffer)+"\nНепрерывный вывод LSFG пока не подключён";
         }catch(RuntimeException e){return report+"\nПроверка буфера: "+error(e);}
         finally{if(image!=null)image.recycle();if(buffer!=null)buffer.close();}
     }
