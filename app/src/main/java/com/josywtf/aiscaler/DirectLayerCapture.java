@@ -79,8 +79,15 @@ final class DirectLayerCapture {
         }
         builderClass.getMethod("setPixelFormat",int.class).invoke(builder,HardwareBuffer.RGBA_8888);
         Object captureArgs=builderClass.getMethod("build").invoke(builder);
-        Object wm=Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
-        if(wm==null)throw new IllegalStateException("Нет WindowManager");
+        // app_process UserService is not bound as a normal Android application.
+        // WindowManagerGlobal initializes animator state using ApplicationSharedMemory
+        // on Android 17. Obtain the same Binder interface without that UI initialization.
+        android.os.IBinder window=(android.os.IBinder)Class.forName("android.os.ServiceManager")
+                .getMethod("getService",String.class).invoke(null,"window");
+        if(window==null)throw new IllegalStateException("Нет WindowManager");
+        Object wm=Class.forName("android.view.IWindowManager$Stub")
+                .getMethod("asInterface",android.os.IBinder.class).invoke(null,window);
+        if(wm==null)throw new IllegalStateException("Нет интерфейса WindowManager");
         Method makeListener=sc.getMethod("createSyncCaptureListener");
         Method getBuffer=syncClass.getMethod("getBuffer");
         Method hardware=resultClass.getMethod("getHardwareBuffer");
